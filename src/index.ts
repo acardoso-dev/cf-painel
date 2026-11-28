@@ -1,3 +1,4 @@
+import { runAlertChecks } from "./alerts";
 import type { Env } from "./env";
 import { accessToken, verifyAccess } from "./access";
 import { resolvePrincipal } from "./authz";
@@ -78,7 +79,8 @@ export default {
           // Correlação primeiro (barata e mais importante), depois a configuração com o orçamento que sobrar.
           const inc = budget.canReport ? await correlateAll(env, meter) : "pulada (cota de leitura)";
           const cfg = await syncAllConfig(env, budget);
-          console.log("hourly", JSON.stringify({ storage: st, incidents: inc, config: cfg, subrequests: meter.subrequests }));
+          const al = await runAlertChecks(env).catch((e) => `erro: ${(e as Error).message}`);
+          console.log("hourly", JSON.stringify({ storage: st, incidents: inc, config: cfg, alerts: al, subrequests: meter.subrequests }));
         } else {
           const r = await syncAllEvents(env, budget);
           console.log("events", JSON.stringify({ ...r, subrequests: meter.subrequests, written: meter.rowsWritten }));

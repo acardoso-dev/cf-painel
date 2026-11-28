@@ -348,6 +348,9 @@ await post(\`/api/zones/\${ZONA}/write/dns/\${www.id}\`, "PATCH", { proxied: tru
           ["PUT", "/api/config/:chave", "analista", "Corpo: value. Chaves: HUNT_ALLOWLIST, INCIDENT_MIN_EVENTS, RETENTION_DAYS, ANALYSTS, ZONE_ACL"],
           ["DELETE", "/api/config/:chave", "analista", "Volta ao valor do wrangler.toml"],
           ["GET", "/api/audit?days=30", "analista", "Auditoria das alterações (até 300 linhas)"],
+          ["GET", "/api/alerts", "analista", "Canais de alerta (URLs mascaradas), tipos ativos e últimos envios"],
+          ["PUT", "/api/alerts", "analista", "Corpo parcial: email_to, email_from, teams_url, slack_url (vazio remove), events, min_severity, panel_url. Exige acesso a todas as zonas"],
+          ["POST", "/api/alerts/test", "analista", "Corpo: channel (email, teams, slack ou all). Até 5 testes por hora"],
           ["GET", "/api/token", "analista", "Tipo, status e validade dos tokens da Cloudflare em uso"],
           ["POST", "/api/sync e /api/zones/:id/sync", "analista", "Coleta agora. Uma vez a cada 5 minutos por usuário"],
         ]} />

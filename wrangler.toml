@@ -29,6 +29,11 @@ database_id = "COLE_AQUI_O_ID_DO_D1"   # saída de: npx wrangler d1 create cf-wa
 [triggers]
 crons = ["*/10 * * * *"]
 
+# Alertas por e-mail (opcional): descomente depois de configurar o Cloudflare Email Service
+# (Email Routing ativo, domínio do remetente verificado e destinatários verificados). Sem isto, só Teams e Slack funcionam.
+# [[send_email]]
+# name = "EMAIL"
+
 [vars]
 # Domínio do time no Zero Trust, ex.: "minhaempresa.cloudflareaccess.com"
 ACCESS_TEAM_DOMAIN = "SEU-TIME.cloudflareaccess.com"

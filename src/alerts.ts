@@ -1,0 +1,395 @@
+// Alertas por e-mail, Teams e Slack.
+//
+//  - E-mail: Cloudflare Email Service (binding send_email "EMAIL").
+//  - Teams: webhook do Workflows (Power Automate), com Adaptive Card. Os conectores do Office 365 foram desativados.
+//  - Slack: Incoming Webhook (hooks.slack.com).
+//
+// Eventos: incident (incidente novo), write (alteração feita pelo painel, inclusive de configuração e de alertas),
+// token (token da Cloudflare perto de expirar), ingest (coleta parada), test (botão de teste).
+// Toda falha de envio é engolida e registrada: alerta nunca pode derrubar a ação que o gerou.
+
+import type { Env } from "./env";
+import { tokenInfo } from "./cf";
+
+export const ALERT_TYPES = ["incident", "write", "token", "ingest"] as const;
+export type AlertType = (typeof ALERT_TYPES)[number] | "test";
+export const SEVERITIES = ["Crítica", "Alta", "Média", "Baixa"] as const;
+const SEV_RANK: Record<string, number> = { Crítica: 4, Alta: 3, Média: 2, Baixa: 1 };
+
+const MAX_ALERTS_PER_HOUR = 40;
+const MAX_TESTS_PER_HOUR = 5;
+const SEND_TIMEOUT_MS = 4000;
+
+export interface AlertCfg {
+  emailTo: string[];
+  emailFrom: string;
+  teamsUrl: string;
+  slackUrl: string;
+  /** de onde vem cada URL: segredo do Worker (não editável no painel) ou o painel */
+  teamsFromSecret: boolean;
+  slackFromSecret: boolean;
+  events: string[];
+  minSeverity: string;
+  panelUrl: string;
+}
+
+export interface AlertMsg {
+  type: AlertType;
+  title: string;
+  lines: [string, string][];
+  /** não repete a mesma chave dentro da janela */
+  dedupe?: string;
+  dedupeHours?: number;
+}
+
+const bad = (m: string) => Object.assign(new Error(m), { status: 400 });
+
+// ------------------------------------------------------------------ validação
+
+const EMAIL_RE = /^[A-Za-z0-9._%+-]{1,64}@[A-Za-z0-9-]+(\.[A-Za-z0-9-]+)+$/;
+
+export function parseEmails(v: unknown): string[] {
+  const list = (Array.isArray(v) ? v : String(v ?? "").split(/[,;\s]+/)).map((s) => String(s).trim().toLowerCase()).filter(Boolean);
+  const uniq = [...new Set(list)];
+  if (uniq.length > 5) throw bad("No máximo 5 destinatários de e-mail.");
+  for (const e of uniq) if (!EMAIL_RE.test(e) || e.length > 120) throw bad(`E-mail inválido: ${e.slice(0, 60)}`);
+  return uniq;
+}
+
+export function checkSlackUrl(u: string): string {
+  if (!/^https:\/\/hooks\.slack\.com\/(services|triggers|workflows)\/[A-Za-z0-9/_-]{8,200}$/.test(u)) {
+    throw bad("URL do Slack inválida. Use um Incoming Webhook: https://hooks.slack.com/services/…");
+  }
+  return u;
+}
+
+export function checkTeamsUrl(u: string): string {
+  let url: URL;
+  try { url = new URL(u); } catch { throw bad("URL do Teams inválida."); }
+  const okHost = /(\.logic\.azure\.com|\.api\.powerplatform\.com|\.webhook\.office\.com)$/.test(url.hostname);
+  if (url.protocol !== "https:" || !okHost || (url.port && url.port !== "443") || url.username || url.password || u.length > 1800) {
+    throw bad("URL do Teams inválida. Use o webhook do Workflows (…logic.azure.com ou …api.powerplatform.com).");
+  }
+  return u;
+}
+
+/** Mostra só o host e o fim da URL (o resto é credencial). */
+export function maskUrl(u: string): string {
+  try { return `${new URL(u).hostname}/…${u.slice(-4)}`; } catch { return "configurado"; }
+}
+
+const checkHttps = (u: string) => {
+  try { const x = new URL(u); if (x.protocol === "https:" && !x.username && u.length <= 300) return u; } catch { /* cai no erro */ }
+  throw bad("Endereço do painel inválido (use https://…).");
+};
+
+// ------------------------------------------------------------------ configuração
+
+const KEYS = ["email_to", "email_from", "teams_url", "slack_url", "events", "min_severity", "panel_url"] as const;
+type Key = (typeof KEYS)[number];
+
+async function rows(env: Env): Promise<Map<string, string>> {
+  try {
+    const r = await env.DB.prepare("SELECT key, value FROM alert_config").all<{ key: string; value: string }>();
+    return new Map(r.results.map((x) => [x.key, x.value]));
+  } catch {
+    return new Map(); // migração 0006 ainda não aplicada
+  }
+}
+
+export async function loadAlertCfg(env: Env): Promise<AlertCfg> {
+  const m = await rows(env);
+  const teamsSecret = (env.ALERT_TEAMS_WEBHOOK || "").trim();
+  const slackSecret = (env.ALERT_SLACK_WEBHOOK || "").trim();
+  return {
+    emailTo: (m.get("email_to") || "").split(",").map((s) => s.trim()).filter(Boolean),
+    emailFrom: m.get("email_from") || "",
+    teamsUrl: teamsSecret || m.get("teams_url") || "",
+    slackUrl: slackSecret || m.get("slack_url") || "",
+    teamsFromSecret: !!teamsSecret,
+    slackFromSecret: !!slackSecret,
+    events: m.has("events") ? (m.get("events") || "").split(",").filter(Boolean) : [...ALERT_TYPES],
+    minSeverity: m.get("min_severity") || "Alta",
+    panelUrl: m.get("panel_url") || "",
+  };
+}
+
+export const hasChannel = (c: AlertCfg) => !!(c.teamsUrl || c.slackUrl || (c.emailTo.length && c.emailFrom));
+
+/** Visão para a tela: nunca devolve as URLs inteiras. */
+export async function alertsView(env: Env) {
+  const c = await loadAlertCfg(env);
+  let log: unknown[] = [];
+  try {
+    log = (await env.DB.prepare("SELECT at, type, title, channels, result FROM alert_log ORDER BY id DESC LIMIT 20").all()).results;
+  } catch { /* tabela ausente */ }
+  return {
+    email: { to: c.emailTo, from: c.emailFrom, bindingPresent: !!env.EMAIL },
+    teams: { configured: !!c.teamsUrl, masked: c.teamsUrl ? maskUrl(c.teamsUrl) : "", fromSecret: c.teamsFromSecret },
+    slack: { configured: !!c.slackUrl, masked: c.slackUrl ? maskUrl(c.slackUrl) : "", fromSecret: c.slackFromSecret },
+    events: c.events, allEvents: ALERT_TYPES, minSeverity: c.minSeverity, severities: SEVERITIES, panelUrl: c.panelUrl,
+    maxPerHour: MAX_ALERTS_PER_HOUR,
+    log,
+  };
+}
+
+/** Valida e grava. URL vazia remove o canal. Devolve o que mudou (sem valores secretos). */
+export async function saveAlertCfg(env: Env, actor: string, body: any) {
+  const old = await loadAlertCfg(env);
+  const sets: [Key, string | null][] = [];
+  const changed: string[] = [];
+  const set = (k: Key, v: string | null, label: string) => { sets.push([k, v]); changed.push(label); };
+
+  if (body.email_to !== undefined) set("email_to", parseEmails(body.email_to).join(","), "e-mail (destinatários)");
+  if (body.email_from !== undefined) {
+    const f = String(body.email_from).trim().toLowerCase();
+    if (f && !EMAIL_RE.test(f)) throw bad("Remetente inválido.");
+    set("email_from", f, "e-mail (remetente)");
+  }
+  if (body.teams_url !== undefined) {
+    if (old.teamsFromSecret) throw bad("O Teams está definido por segredo do Worker (ALERT_TEAMS_WEBHOOK). Altere pelo wrangler.");
+    const u = String(body.teams_url).trim();
+    set("teams_url", u ? checkTeamsUrl(u) : "", u ? "Teams (URL trocada)" : "Teams (removido)");
+  }
+  if (body.slack_url !== undefined) {
+    if (old.slackFromSecret) throw bad("O Slack está definido por segredo do Worker (ALERT_SLACK_WEBHOOK). Altere pelo wrangler.");
+    const u = String(body.slack_url).trim();
+    set("slack_url", u ? checkSlackUrl(u) : "", u ? "Slack (URL trocada)" : "Slack (removido)");
+  }
+  if (body.events !== undefined) {
+    const ev = (Array.isArray(body.events) ? body.events : []).map(String);
+    if (ev.some((e: string) => !(ALERT_TYPES as readonly string[]).includes(e))) throw bad("Tipo de alerta inválido.");
+    set("events", [...new Set(ev)].join(","), "tipos de alerta");
+  }
+  if (body.min_severity !== undefined) {
+    if (!(SEVERITIES as readonly string[]).includes(String(body.min_severity))) throw bad("Severidade inválida.");
+    set("min_severity", String(body.min_severity), "severidade mínima");
+  }
+  if (body.panel_url !== undefined) {
+    const u = String(body.panel_url).trim();
+    set("panel_url", u ? checkHttps(u) : "", "endereço do painel");
+  }
+  if (!sets.length) return { ok: true, message: "Nada mudou.", changed: [] as string[] };
+
+  // Quem remove ou troca um canal avisa os canais antigos antes (impede silenciar o alerta sem ninguém ver).
+  await notify(env, {
+    type: "write", title: "Configuração de alertas alterada",
+    lines: [["Quem", actor], ["O que", changed.join(", ")]],
+  }, { cfg: old, force: true });
+
+  const now = new Date().toISOString();
+  const stmts = sets.map(([k, v]) => v === "" || v === null
+    ? env.DB.prepare("DELETE FROM alert_config WHERE key = ?").bind(k)
+    : env.DB.prepare(`INSERT INTO alert_config (key, value, updated_at, updated_by) VALUES (?,?,?,?)
+                      ON CONFLICT(key) DO UPDATE SET value = excluded.value, updated_at = excluded.updated_at, updated_by = excluded.updated_by`)
+      .bind(k, v, now, actor));
+  stmts.push(env.DB.prepare("INSERT INTO audit_log (at, actor, action, target, before, after, result) VALUES (?,?,?,?,?,?,?)")
+    .bind(now, actor, "alerts.update", changed.join(", ").slice(0, 400), "null", "null", "ok"));
+  await env.DB.batch(stmts);
+  return { ok: true, message: "Alertas atualizados.", changed };
+}
+
+// ------------------------------------------------------------------ envio
+
+const clean = (s: unknown, n = 300) => String(s ?? "").replace(/[\u0000-\u001f\u007f]+/g, " ").trim().slice(0, n);
+const esc = (s: string) => s.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
+
+async function postJson(url: string, body: unknown) {
+  const r = await fetch(url, {
+    method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body),
+    signal: AbortSignal.timeout(SEND_TIMEOUT_MS), redirect: "manual",
+  });
+  // Teams/Workflows responde 200 ou 202; Slack responde 200 "ok".
+  if (!(r.status >= 200 && r.status < 300)) throw new Error(`HTTP ${r.status}`);
+}
+
+function teamsCard(m: AlertMsg, panelUrl: string) {
+  return {
+    type: "message",
+    attachments: [{
+      contentType: "application/vnd.microsoft.card.adaptive", contentUrl: null,
+      content: {
+        $schema: "http://adaptivecards.io/schemas/adaptive-card.json", type: "AdaptiveCard", version: "1.4",
+        body: [
+          { type: "TextBlock", text: clean(m.title, 200), weight: "Bolder", size: "Medium", wrap: true },
+          { type: "FactSet", facts: m.lines.slice(0, 10).map(([title, value]) => ({ title: clean(title, 60), value: clean(value) })) },
+        ],
+        ...(panelUrl ? { actions: [{ type: "Action.OpenUrl", title: "Abrir o painel", url: panelUrl }] } : {}),
+      },
+    }],
+  };
+}
+
+function slackBody(m: AlertMsg, panelUrl: string) {
+  const sx = (s: string) => s.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
+  return {
+    text: clean(m.title, 200),
+    blocks: [
+      { type: "header", text: { type: "plain_text", text: clean(m.title, 150) } },
+      { type: "section", fields: m.lines.slice(0, 10).map(([k, v]) => ({ type: "mrkdwn", text: `*${sx(clean(k, 60))}*\n${sx(clean(v, 300))}` })) },
+      ...(panelUrl ? [{ type: "actions", elements: [{ type: "button", text: { type: "plain_text", text: "Abrir o painel" }, url: panelUrl }] }] : []),
+    ],
+  };
+}
+
+async function sendEmail(env: Env, cfg: AlertCfg, m: AlertMsg) {
+  const mail = env.EMAIL;
+  if (!mail) throw new Error("binding EMAIL não configurado no wrangler.toml");
+  const text = `${clean(m.title, 200)}\n\n${m.lines.map(([k, v]) => `${clean(k, 60)}: ${clean(v)}`).join("\n")}${cfg.panelUrl ? `\n\n${cfg.panelUrl}` : ""}\n`;
+  const html = `<div style="font-family:Arial,sans-serif;font-size:14px"><h3 style="margin:0 0 12px">${esc(clean(m.title, 200))}</h3>`
+    + `<table cellpadding="4">${m.lines.map(([k, v]) => `<tr><td style="color:#666">${esc(clean(k, 60))}</td><td>${esc(clean(v))}</td></tr>`).join("")}</table>`
+    + `${cfg.panelUrl ? `<p><a href="${esc(cfg.panelUrl)}">Abrir o painel</a></p>` : ""}</div>`;
+  const results = await Promise.allSettled(cfg.emailTo.map((to) =>
+    mail.send({ to, from: { email: cfg.emailFrom, name: "Painel WAF" }, subject: `[Painel WAF] ${clean(m.title, 150)}`, text, html })));
+  const failed = results.filter((r) => r.status === "rejected") as PromiseRejectedResult[];
+  if (failed.length === results.length) throw new Error(clean(failed[0].reason?.message || failed[0].reason, 160));
+  if (failed.length) throw new Error(`${failed.length} de ${results.length} destinatários falharam`);
+}
+
+export type ChannelName = "email" | "teams" | "slack";
+
+async function deliver(env: Env, cfg: AlertCfg, m: AlertMsg, only?: ChannelName[]) {
+  const out: Record<string, string> = {};
+  const jobs: Promise<void>[] = [];
+  const run = (name: ChannelName, fn: () => Promise<void>) => {
+    if (only && !only.includes(name)) return;
+    jobs.push(fn().then(() => { out[name] = "ok"; }, (e) => { out[name] = `erro: ${clean((e as Error).message, 120)}`; }));
+  };
+  if (cfg.teamsUrl) run("teams", () => postJson(cfg.teamsUrl, teamsCard(m, cfg.panelUrl)));
+  if (cfg.slackUrl) run("slack", () => postJson(cfg.slackUrl, slackBody(m, cfg.panelUrl)));
+  if (cfg.emailTo.length && cfg.emailFrom) run("email", () => sendEmail(env, cfg, m));
+  await Promise.all(jobs);
+  return out;
+}
+
+async function logAlert(env: Env, m: Pick<AlertMsg, "type" | "title" | "dedupe">, result: string, channels: string) {
+  try {
+    await env.DB.prepare("INSERT INTO alert_log (at, type, dedupe_key, title, channels, result) VALUES (?,?,?,?,?,?)")
+      .bind(new Date().toISOString(), m.type, m.dedupe ?? null, clean(m.title, 200), channels, result.slice(0, 400)).run();
+  } catch { /* tabela ausente: segue sem registro */ }
+}
+
+/** Envia o alerta aos canais configurados. Nunca lança erro. */
+export async function notify(env: Env, m: AlertMsg, opts: { cfg?: AlertCfg; force?: boolean; only?: ChannelName[] } = {}): Promise<Record<string, string>> {
+  try {
+    const cfg = opts.cfg ?? await loadAlertCfg(env);
+    if (!hasChannel(cfg)) return {};
+    if (!opts.force && m.type !== "test" && !cfg.events.includes(m.type)) return {};
+    const nowMs = Date.now();
+    if (m.dedupe && !opts.force) {
+      const since = new Date(nowMs - (m.dedupeHours ?? 24) * 3600_000).toISOString();
+      const hit = await env.DB.prepare("SELECT 1 AS x FROM alert_log WHERE dedupe_key = ? AND at >= ? LIMIT 1").bind(m.dedupe, since).first();
+      if (hit) return {};
+    }
+    if (!opts.force) {
+      const c = await env.DB.prepare("SELECT COUNT(*) AS n FROM alert_log WHERE at >= ? AND type <> 'test'")
+        .bind(new Date(nowMs - 3600_000).toISOString()).first<{ n: number }>();
+      if ((c?.n ?? 0) >= MAX_ALERTS_PER_HOUR) return { limite: `mais de ${MAX_ALERTS_PER_HOUR} alertas na última hora` };
+    }
+    const res = await deliver(env, cfg, m, opts.only);
+    await logAlert(env, m, Object.values(res).every((v) => v === "ok") ? "ok" : "falha parcial", Object.entries(res).map(([k, v]) => `${k}:${v}`).join(" | "));
+    return res;
+  } catch (e) {
+    console.error("alerta:", (e as Error).message);
+    return { erro: "falha ao enviar" };
+  }
+}
+
+/** Teste manual: no máximo 5 por hora. */
+export async function testAlert(env: Env, actor: string, channel: string) {
+  const only: ChannelName[] | undefined = channel === "all" ? undefined : [channel as ChannelName];
+  if (only && !["email", "teams", "slack"].includes(channel)) throw bad("Canal inválido.");
+  const c = await env.DB.prepare("SELECT COUNT(*) AS n FROM alert_log WHERE at >= ? AND type = 'test'")
+    .bind(new Date(Date.now() - 3600_000).toISOString()).first<{ n: number }>().catch(() => null);
+  if ((c?.n ?? 0) >= MAX_TESTS_PER_HOUR) throw Object.assign(new Error(`Limite de ${MAX_TESTS_PER_HOUR} testes por hora.`), { status: 429 });
+  const cfg = await loadAlertCfg(env);
+  if (!hasChannel(cfg)) throw bad("Nenhum canal configurado.");
+  const results = await deliver(env, cfg, { type: "test", title: "Teste de alerta do Painel WAF", lines: [["Enviado por", actor], ["Quando", new Date().toISOString()]] }, only);
+  await logAlert(env, { type: "test", title: "Teste de alerta" }, Object.values(results).every((v) => v === "ok") ? "ok" : "falha", Object.entries(results).map(([k, v]) => `${k}:${v}`).join(" | "));
+  if (!Object.keys(results).length) throw bad("Esse canal não está configurado.");
+  return { ok: Object.values(results).every((v) => v === "ok"), results };
+}
+
+// ------------------------------------------------------------------ gatilhos
+
+const ACTION_PT: Record<string, string> = {
+  "ip_rule.create": "Regra de IP criada", "ip_rule.delete": "Regra de IP removida", "ip_rule.expire": "Regra de IP expirada",
+  "waf_rule.create": "Regra do WAF criada", "waf_rule.update": "Regra do WAF alterada", "waf_rule.delete": "Regra do WAF removida",
+  "setting.update": "Configuração da zona alterada", "dns.update": "Registro DNS alterado",
+  "config.update": "Configuração do painel alterada", "config.reset": "Configuração do painel restaurada",
+  "alerts.update": "Configuração de alertas alterada",
+};
+
+/** Alteração feita pelo painel (já gravada na auditoria). */
+export async function notifyAudit(env: Env, actor: string, zoneId: string | null, action: string, target: string, result: string) {
+  if (actor.startsWith("sistema") || action === "ip_rule.expire") return;
+  try {
+    let zone = "";
+    if (zoneId) zone = (await env.DB.prepare("SELECT name FROM zones WHERE id = ?").bind(zoneId).first<{ name: string }>())?.name ?? "";
+    const failed = result.startsWith("erro");
+    await notify(env, {
+      type: "write",
+      title: `${failed ? "Tentativa falhou: " : ""}${ACTION_PT[action] || action}`,
+      lines: [["Quem", actor], ...(zone ? [["Zona", zone] as [string, string]] : []), ["Alvo", target], ["Resultado", failed ? result : "ok"]],
+    });
+  } catch (e) { console.error("alerta de auditoria:", (e as Error).message); }
+}
+
+/** Verificações periódicas (hora cheia): incidentes novos, tokens e coleta parada. */
+export async function runAlertChecks(env: Env): Promise<string> {
+  const cfg = await loadAlertCfg(env);
+  if (!hasChannel(cfg)) return "sem canal";
+  let sent = 0;
+  const done = async (m: AlertMsg) => { const r = await notify(env, m, { cfg }); if (Object.keys(r).length) sent++; };
+
+  if (cfg.events.includes("incident")) {
+    const min = SEV_RANK[cfg.minSeverity] ?? 3;
+    const list = (await env.DB.prepare(
+      `SELECT i.id, i.title, i.severity, i.events, i.first_seen, z.name AS zone FROM incidents i JOIN zones z ON z.id = i.zone_id
+        WHERE i.status = 'new' AND i.first_seen >= ? ORDER BY i.first_seen DESC LIMIT 20`)
+      .bind(new Date(Date.now() - 24 * 3600_000).toISOString()).all<any>()).results;
+    let n = 0;
+    for (const i of list) {
+      if ((SEV_RANK[i.severity] ?? 0) < min || n >= 5) continue;
+      const before = sent;
+      await done({
+        type: "incident", dedupe: `incident:${i.id}`, dedupeHours: 24 * 30,
+        title: `Incidente ${i.severity}: ${clean(i.title, 120)}`,
+        lines: [["Zona", i.zone], ["Severidade", i.severity], ["Eventos", String(i.events)], ["Início", i.first_seen]],
+      });
+      if (sent > before) n++;
+    }
+  }
+
+  if (cfg.events.includes("token")) {
+    for (const which of ["read", "write"] as const) {
+      const t = await tokenInfo(env, which).catch(() => null);
+      if (!t || t.kind === "unknown") continue;
+      const days = t.expires_on ? Math.ceil((Date.parse(t.expires_on) - Date.now()) / 86400_000) : null;
+      if (t.status !== "active" || (days !== null && days <= 14)) {
+        await done({
+          type: "token", dedupe: `token:${which}:${t.expires_on || t.status}`, dedupeHours: 24,
+          title: t.status !== "active" ? "Token da Cloudflare inativo" : `Token da Cloudflare expira em ${days} dia(s)`,
+          lines: [["Token", which === "write" ? "CF_API_TOKEN_WRITE" : "CF_API_TOKEN"], ["Status", t.status || "?"], ["Expira em", t.expires_on || "sem data"]],
+        });
+      }
+    }
+  }
+
+  if (cfg.events.includes("ingest")) {
+    const stale = (await env.DB.prepare(
+      `SELECT z.id, z.name, s.last_run, s.last_error FROM sync_state s JOIN zones z ON z.id = s.zone_id
+        WHERE s.kind = 'events' AND s.last_run IS NOT NULL AND (s.last_run < ? OR s.last_error IS NOT NULL) LIMIT 10`)
+      .bind(new Date(Date.now() - 90 * 60_000).toISOString()).all<any>()).results;
+    for (const z of stale) {
+      await done({
+        type: "ingest", dedupe: `ingest:${z.id}`, dedupeHours: 6,
+        title: `Coleta de eventos com problema: ${z.name}`,
+        lines: [["Zona", z.name], ["Última execução", z.last_run], ["Erro", z.last_error || "sem atualização há mais de 90 min"]],
+      });
+    }
+  }
+
+  try { await env.DB.prepare("DELETE FROM alert_log WHERE at < ?").bind(new Date(Date.now() - 30 * 86400_000).toISOString()).run(); } catch { /* ok */ }
+  return `${sent} enviado(s)`;
+}

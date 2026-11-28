@@ -31,6 +31,11 @@ export interface Env {
   EVENTS_PAGE_SIZE?: string;
   MAX_LAG_HOURS?: string;
   MIN_KEEP_HOURS?: string;
+  /** Binding send_email (Cloudflare Email Service). Opcional: sem ele, o canal de e-mail fica indisponível. */
+  EMAIL?: { send(message: unknown): Promise<unknown> };
+  /** Opcionais (secrets): URLs de webhook definidas fora do painel. Têm prioridade sobre as salvas no painel. */
+  ALERT_TEAMS_WEBHOOK?: string;
+  ALERT_SLACK_WEBHOOK?: string;
   /** Medidor da invocação atual (injetado em runtime, não é variável de ambiente). */
   METER?: import("./usage").Meter;
   /** Só tem efeito em localhost (wrangler dev). Nunca vale em produção. */

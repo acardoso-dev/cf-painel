@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
 import {
-  Badge, Banner, Button, Dialog, Empty, Input, Select, Sidebar, Tabs, Text, Toasty, TooltipProvider, useKumoToastManager,
+  Badge, Banner, Button, Dialog, Empty, Input, Select, Sidebar, Tabs, Text, Toasty, TooltipProvider, useKumoToastManager, useSidebar,
 } from "@cloudflare/kumo";
 import {
   ArrowsClockwiseIcon, GearSixIcon, GlobeHemisphereWestIcon, GlobeIcon, LockKeyIcon, MoonIcon, ShieldCheckIcon, SignOutIcon, SunIcon, WarningCircleIcon,
@@ -47,6 +47,51 @@ function useTheme() {
     try { localStorage.setItem("panel-theme", dark ? "dark" : "light"); } catch { /* ignore */ }
   }, [dark]);
   return [dark, setDark] as const;
+}
+
+/** Logo do gr-cyber.dev: completa com o menu aberto, só o "gr" na faixa recolhida. */
+function SidebarBrand() {
+  const { state } = useSidebar();
+  if (state === "collapsed") {
+    return <img src="/logo-mark.png" alt="gr-cyber" width={28} height={28} className="mx-auto size-7 rounded-md" />;
+  }
+  return (
+    <div className="flex items-center gap-3 px-1">
+      <img src="/logo.png" alt="gr-cyber" width={278} height={100} className="h-7 w-auto shrink-0" />
+      <span className="h-5 w-px shrink-0 bg-kumo-line" aria-hidden="true" />
+      <Text bold truncate>Painel WAF</Text>
+    </div>
+  );
+}
+
+/** Rodapé do menu. Recolhido, sobra só o botão de reabrir (os outros botões ficavam cortados e escondiam o gatilho). */
+function SidebarActions({ me, dark, onTheme, onLogout }: { me: string; dark: boolean; onTheme: () => void; onLogout: () => void }) {
+  const { state } = useSidebar();
+  if (state === "collapsed") return <Sidebar.Trigger className="-ml-1.5" />;
+  return (
+    <div className="flex w-full items-center justify-between gap-2">
+      <Text variant="secondary" size="xs" truncate>{me}</Text>
+      <div className="flex items-center gap-1">
+        <Button size="sm" variant="ghost" shape="square" aria-label={dark ? "Tema claro" : "Tema escuro"}
+          icon={dark ? <SunIcon /> : <MoonIcon />} onClick={onTheme} />
+        <Button size="sm" variant="ghost" shape="square" aria-label="Sair" title="Sair (encerrar sessão do Access)"
+          icon={<SignOutIcon />} onClick={onLogout} />
+        <Sidebar.Trigger />
+      </div>
+    </div>
+  );
+}
+
+/** Em tela pequena o menu vira uma gaveta: precisa de um botão fora dele para abrir. */
+function MobileBar() {
+  const { isMobile } = useSidebar();
+  if (!isMobile) return null;
+  return (
+    <div className="sticky top-0 z-10 flex items-center gap-3 border-b border-kumo-line bg-kumo-recessed px-4 py-2">
+      <Sidebar.Trigger />
+      <img src="/logo.png" alt="gr-cyber" width={278} height={100} className="h-7 w-auto" />
+    </div>
+  );
 }
 
 export default function App() {
@@ -139,19 +184,13 @@ function Panel() {
     <Sidebar.Provider defaultOpen className="h-full">
       <Sidebar>
         <Sidebar.Header>
-          <div className="flex items-center gap-2.5 px-1 py-1">
-            <img src="/favicon.svg" alt="" className="size-7 rounded-md" />
-            <div className="min-w-0 leading-tight">
-              <Text bold truncate>Painel Cloudflare</Text>
-              <Text variant="secondary" size="xs" truncate>DNS · Regras · WAF</Text>
-            </div>
-          </div>
+          <SidebarBrand />
         </Sidebar.Header>
         <Sidebar.Content>
           <Sidebar.Group>
             <Sidebar.GroupLabel>Domínios</Sidebar.GroupLabel>
             {(zones?.length || 0) > 6 && (
-              <div className="px-2 pb-2">
+              <div className="px-2 pb-2 group-data-[state=collapsed]/sidebar:hidden">
                 <Input size="xs" className="w-full" aria-label="Filtrar domínios" placeholder="Filtrar…" value={zoneFilter} onChange={(e) => setZoneFilter(e.target.value)} />
               </div>
             )}
@@ -190,24 +229,12 @@ function Panel() {
           )}
         </Sidebar.Content>
         <Sidebar.Footer>
-          <div className="flex items-center justify-between gap-2 px-1">
-            <Text variant="secondary" size="xs" truncate>{me}</Text>
-            <div className="flex items-center gap-1">
-              <Button
-                size="sm" variant="ghost" shape="square"
-                aria-label={dark ? "Tema claro" : "Tema escuro"}
-                icon={dark ? <SunIcon /> : <MoonIcon />}
-                onClick={() => setDark(!dark)}
-              />
-              <Button size="sm" variant="ghost" shape="square" aria-label="Sair" title="Sair (encerrar sessão do Access)"
-                icon={<SignOutIcon />} onClick={() => setConfirmLogout(true)} />
-              <Sidebar.Trigger />
-            </div>
-          </div>
+          <SidebarActions me={me} dark={dark} onTheme={() => setDark(!dark)} onLogout={() => setConfirmLogout(true)} />
         </Sidebar.Footer>
       </Sidebar>
 
       <main className="flex min-w-0 flex-1 flex-col overflow-y-auto">
+        <MobileBar />
         <div className="mx-auto flex w-full max-w-[1400px] flex-col gap-5 px-6 py-6">
           {zonesError && <ErrorBanner message={zonesError} />}
           {budget && (budget.ingest !== "full" || !budget.canReport) && (

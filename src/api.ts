@@ -7,6 +7,7 @@ import { actionsReport, healthReport, huntingReport, ipReport, trafficReport } f
 import { getBudget, guardReport, withCache } from "./usage";
 import { advancedReport } from "./advanced";
 import { listConfig, resetConfig, saveConfig } from "./config";
+import { tokenInfo } from "./cf";
 import { auditLog, createIpRule, deleteIpRule, updateDns, updateSetting, updateWafRule, writeCatalog } from "./write";
 import { correlateAll, incidentDetail, listIncidents, sankeyReport, setVerdict, updateIncident } from "./incidents";
 
@@ -161,6 +162,10 @@ async function route(req: Request, env: Env, ctx: ExecutionContext, who: Princip
   }
   if (parts[0] === "audit" && req.method === "GET") { requireAnalyst(who); return json(await auditLog(env, allowed, url.searchParams)); }
   if (parts[0] === "write" && parts[1] === "catalog") return json(writeCatalog(env));
+  if (parts[0] === "token" && req.method === "GET") {
+    requireAnalyst(who);
+    return json({ read: await tokenInfo(env, "read"), write: await tokenInfo(env, "write") });
+  }
 
   // GET /api/health
   if (parts[0] === "health") { requireAnalyst(who); return json(await healthReport(env)); }

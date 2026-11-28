@@ -52,6 +52,59 @@ export async function cfWrite<T = unknown>(env: Env, method: "POST" | "PATCH" | 
   return r.result;
 }
 
+// ---------- Tipo do token (pessoa x conta) ----------
+// O painel só chama rotas de zona (/zones/..., /graphql), que funcionam igual com os dois tipos de token.
+// Esta verificação serve para mostrar qual está em uso e quando expira.
+
+export interface TokenInfo {
+  kind: "user" | "account" | "unknown";
+  status?: string;
+  expires_on?: string | null;
+  not_before?: string | null;
+  error?: string;
+}
+const tokenCache = new Map<string, { at: number; info: TokenInfo }>();
+
+async function verifyCall(env: Env, path: string, token: string) {
+  env.METER?.tick("api");
+  const res = await fetch(API + path, { headers: { Authorization: `Bearer ${token}` } });
+  const body = (await res.json().catch(() => ({}))) as { success?: boolean; result?: any; errors?: { code: number; message: string }[] };
+  return { ok: res.ok && body.success !== false, body };
+}
+
+/** Descobre se o token é de pessoa (/user/tokens/verify) ou de conta (/accounts/:id/tokens/verify). Cache de 30 min por instância. */
+export async function tokenInfo(env: Env, which: "read" | "write"): Promise<TokenInfo | null> {
+  const token = which === "write" ? env.CF_API_TOKEN_WRITE : env.CF_API_TOKEN;
+  if (!token) return null;
+  const hit = tokenCache.get(which);
+  if (hit && Date.now() - hit.at < (hit.info.kind === "unknown" ? 5 : 30) * 60_000) return hit.info;
+  let info: TokenInfo;
+  try {
+    const u = await verifyCall(env, "/user/tokens/verify", token);
+    if (u.ok) {
+      info = { kind: "user", status: u.body.result?.status, expires_on: u.body.result?.expires_on ?? null, not_before: u.body.result?.not_before ?? null };
+    } else {
+      // Token de conta: precisa do ID da conta, que vem da lista de zonas.
+      env.METER?.tick("api");
+      const zr = await fetch(API + "/zones?per_page=1", { headers: { Authorization: `Bearer ${token}` } });
+      const zb = (await zr.json().catch(() => ({}))) as { result?: { account?: { id?: string } }[] };
+      const accountId = zb.result?.[0]?.account?.id;
+      if (!accountId || !/^[a-f0-9]{32}$/.test(accountId)) {
+        info = { kind: "unknown", error: "Não foi possível identificar a conta do token (ele consegue listar zonas?)." };
+      } else {
+        const a = await verifyCall(env, `/accounts/${accountId}/tokens/verify`, token);
+        info = a.ok
+          ? { kind: "account", status: a.body.result?.status, expires_on: a.body.result?.expires_on ?? null, not_before: a.body.result?.not_before ?? null }
+          : { kind: "unknown", error: (a.body.errors ?? []).map((e) => e.message).join("; ") || "Token não verificado." };
+      }
+    }
+  } catch (e) {
+    info = { kind: "unknown", error: (e as Error).message };
+  }
+  tokenCache.set(which, { at: Date.now(), info });
+  return info;
+}
+
 /** GET paginado da REST API (page/per_page). */
 export async function getAll<T>(env: Env, path: string, perPage = 100, maxPages = 50): Promise<T[]> {
   const out: T[] = [];

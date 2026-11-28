@@ -69,9 +69,46 @@ function Field({ it, locked, onSaved }: { it: Item; locked?: string; onSaved: ()
   );
 }
 
+interface TokenInfo { kind: "user" | "account" | "unknown"; status?: string; expires_on?: string | null; error?: string }
+
+function TokenCard() {
+  const { data, error } = useApi(() => api<{ read: TokenInfo | null; write: TokenInfo | null }>("/api/token"), []);
+  if (error) return null;
+  if (!data) return <Loading />;
+  const row = (label: string, t: TokenInfo | null) => {
+    if (!t) return null;
+    const days = t.expires_on ? Math.ceil((Date.parse(t.expires_on) - Date.now()) / 86400_000) : null;
+    return (
+      <div key={label} className="flex flex-col gap-1.5 border-b border-kumo-hairline pb-3 last:border-0 last:pb-0">
+        <div className="flex flex-wrap items-center gap-2">
+          <Text bold>{label}</Text>
+          <Badge variant={t.kind === "account" ? "blue" : t.kind === "user" ? "neutral" : "outline"}>
+            {t.kind === "account" ? "Token de conta" : t.kind === "user" ? "Token de pessoa" : "Não identificado"}
+          </Badge>
+          {t.status && <Badge variant={t.status === "active" ? "success" : "red"} appearance="dot">{t.status === "active" ? "ativo" : t.status}</Badge>}
+          <Text variant="secondary" size="sm">{t.expires_on ? `expira em ${fmtDt(t.expires_on)}${days !== null ? ` (${days} dias)` : ""}` : t.kind !== "unknown" ? "sem data de expiração" : ""}</Text>
+        </div>
+        {t.kind === "user" && <Text variant="secondary" size="xs">Token de pessoa deixa de funcionar se esse usuário sair da conta. Funciona igual ao de conta no painel: pode trocar quando quiser, só regravando o segredo.</Text>}
+        {days !== null && days <= 14 && <span className="text-xs text-kumo-danger">Expira em breve: gere um novo e regrave o segredo.</span>}
+        {t.error && <Text variant="secondary" size="xs">{t.error}</Text>}
+      </div>
+    );
+  };
+  return (
+    <LayerCard>
+      <LayerCard.Secondary>Token em uso</LayerCard.Secondary>
+      <LayerCard.Primary className="flex flex-col gap-3">
+        {row(data.write ? "Coleta (somente leitura)" : "Coleta e edição", data.read)}
+        {row("Edição (CF_API_TOKEN_WRITE)", data.write)}
+      </LayerCard.Primary>
+    </LayerCard>
+  );
+}
+
 function WriteStatus({ w }: { w: Catalog }) {
   return (
     <div className="flex flex-col gap-4">
+      <TokenCard />
       {w.enabled ? (
         <Banner variant="default" icon={<CheckCircleIcon weight="fill" />} title="Edição na Cloudflare ligada"
           description={w.separateToken ? "As alterações usam o token de escrita separado (CF_API_TOKEN_WRITE)." :

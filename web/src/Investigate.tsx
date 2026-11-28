@@ -5,6 +5,7 @@ import { IpRuleDialog, useCanWrite } from "./write";
 import { api, fmtDt, fmtN, qs, labelHours } from "./lib";
 import { ActionBadge, BarList, DataTable, ErrorBanner, IpLink, Kpi, Loading, Mono, Section, pct, useApi } from "./ui";
 import { ActionTimeline } from "./charts";
+import { Timeline } from "./Timeline";
 
 interface IpData {
   ip: string; hours: number; bucket: "hour" | "day"; allowlisted: boolean;
@@ -54,6 +55,7 @@ export function Investigate({ ip, setIp, hours, dark, zoneId, zoneName }: { ip: 
 function IpView({ ip, hours, dark, onInvestigate, zoneId, zoneName }: { ip: string; hours: number; dark: boolean; onInvestigate: (ip: string) => void; zoneId: string; zoneName: string }) {
   const { can } = useCanWrite();
   const [block, setBlock] = useState(false);
+  const [drawer, setDrawer] = useState(false);
   const { data, error, loading } = useApi(() => api<IpData>(`/api/ip/${encodeURIComponent(ip)}${qs({ hours })}`), [ip, hours]);
   if (loading && !data) return <Loading />;
   if (error) return <ErrorBanner message={error} />;
@@ -153,6 +155,10 @@ function IpView({ ip, hours, dark, onInvestigate, zoneId, zoneName }: { ip: stri
           />
         </Section>
       )}
+      <Section title="Linha do tempo cronológica deste IP" description={`Eventos de ${ip} em ${zoneName}, em ordem de ocorrência. Filtre por ASN dentro da linha do tempo.`}
+        right={<Button size="xs" variant="secondary" onClick={() => setDrawer(!drawer)}>{drawer ? "Recolher" : "Expandir"}</Button>}>
+        {drawer ? <Timeline zoneId={zoneId} hours={hours} dark={dark} fixedIp={ip} compact /> : <Text variant="secondary" size="sm">Expanda para ver a sequência dos eventos deste IP neste domínio.</Text>}
+      </Section>
     </div>
   );
 }

@@ -8,6 +8,7 @@ import { getBudget, guardReport, withCache } from "./usage";
 import { advancedReport } from "./advanced";
 import { listConfig, resetConfig, saveConfig } from "./config";
 import { tokenInfo } from "./cf";
+import { cleanAsn, cleanIp, geoReport, graphReport, timelineReport } from "./api-viz";
 import { computePosture } from "./posture";
 import { exposureView, scanZone } from "./exposure";
 import { authAbuseReport, nocSnapshot } from "./noc";
@@ -27,7 +28,7 @@ const json = (data: unknown, status = 200) =>
 
 const clampInt = (v: string | null, def: number, min: number, max: number) => {
   const n = Number(v);
-  return Number.isFinite(n) ? Math.min(Math.max(Math.floor(n), min), max) : def;
+  return Number.isFinite(n) && v !== null && v !== "" ? Math.min(Math.max(Math.floor(n), min), max) : def;
 };
 
 async function zoneExists(env: Env, zoneId: string) {
@@ -69,7 +70,7 @@ function eventFilter(zoneId: string, p: URLSearchParams) {
 export async function handleApi(req: Request, env: Env, ctx: ExecutionContext, who: Principal): Promise<Response> {
   const path = new URL(req.url).pathname;
   const ttl = /^\/api\/(incidents|config|audit|write|alerts|cf-audit)/.test(path) || path.includes("/write/") ? 0
-    : /\/(summary|hunting|actions|sankey|advanced|events\.csv|posture|noc|auth-abuse)$/.test(path) || path.startsWith("/api/ip/") ? TTL.report
+    : /\/(summary|hunting|actions|sankey|advanced|events\.csv|posture|noc|auth-abuse|timeline|graph|geo)$/.test(path) || path.startsWith("/api/ip/") ? TTL.report
     : path.endsWith("/traffic") ? TTL.live
     : path === "/api/me" || req.method !== "GET" ? 0 : TTL.list;
   if (!ttl) return route(req, env, ctx, who);
@@ -238,6 +239,23 @@ async function route(req: Request, env: Env, ctx: ExecutionContext, who: Princip
   }
 
   switch (sub) {
+    case "timeline": {
+      const h = clampInt(p.get("hours"), 24, 1, 24 * 90);
+      await guardReport(env, env.DB, [zoneId], h, 3);
+      return json(await timelineReport(env, zoneId, { hours: h, ip: cleanIp(p.get("ip")), asn: cleanAsn(p.get("asn")), action: (p.get("action") || "").slice(0, 40) || null, limit: clampInt(p.get("limit"), 300, 50, 500) }));
+    }
+    case "graph": {
+      const h = clampInt(p.get("hours"), 24, 1, 24 * 90);
+      await guardReport(env, env.DB, [zoneId], h, 2);
+      return json(await graphReport(env, zoneId, { hours: h, ip: cleanIp(p.get("ip")), asn: cleanAsn(p.get("asn")), maxIps: clampInt(p.get("ips"), 15, 3, 40), minEvents: clampInt(p.get("min"), 1, 1, 1000) }));
+    }
+    case "geo": {
+      const h = clampInt(p.get("hours"), 24, 1, 24 * 90);
+      await guardReport(env, env.DB, [zoneId], h, 3);
+      const cc = (p.get("country") || "").toUpperCase();
+      if (cc && !/^[A-Z0-9]{2}$/.test(cc)) throw Object.assign(new Error("País inválido."), { status: 400 });
+      return json(await geoReport(env, zoneId, { hours: h, country: cc || null }));
+    }
     case "posture":
       return json(await computePosture(env, zoneId));
     case "exposure":

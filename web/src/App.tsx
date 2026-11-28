@@ -1,9 +1,9 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
 import {
-  Badge, Banner, Button, Dialog, Empty, Input, Select, Sidebar, Tabs, Text, Toasty, TooltipProvider, useKumoToastManager, useSidebar,
+  Badge, Banner, Button, Dialog, Empty, Input, Select, Sidebar, Text, Toasty, TooltipProvider, useKumoToastManager, useSidebar,
 } from "@cloudflare/kumo";
 import {
-  ArrowsClockwiseIcon, CodeIcon, GearSixIcon, GlobeHemisphereWestIcon, GlobeIcon, LockKeyIcon, MoonIcon, ShieldCheckIcon, SignOutIcon, SunIcon, WarningCircleIcon,
+  ArrowsClockwiseIcon, ChartBarIcon, ClockCounterClockwiseIcon, CodeIcon, CrosshairIcon, DatabaseIcon, GearSixIcon, GraphIcon, HeartbeatIcon, ListMagnifyingGlassIcon, ListChecksIcon, MagnifyingGlassIcon, PulseIcon, ShieldWarningIcon, SirenIcon, SparkleIcon, TreeStructureIcon, UserFocusIcon, GaugeIcon, ShieldCheckeredIcon, SlidersHorizontalIcon, TableIcon, GlobeHemisphereWestIcon, GlobeIcon, LockKeyIcon, MoonIcon, ShieldCheckIcon, SignOutIcon, SunIcon, WarningCircleIcon,
 } from "@phosphor-icons/react";
 import { ago, api, fmtN, logout, markFresh, setMe as setMeStore, type Filters, type Me, type Zone } from "./lib";
 import { Overview } from "./Overview";
@@ -17,6 +17,9 @@ import { Advanced } from "./Advanced";
 import { Hunting } from "./Hunting";
 import { Investigate } from "./Investigate";
 import { Traffic } from "./Traffic";
+import { Timeline } from "./Timeline";
+import { AttackGraph } from "./AttackGraph";
+import { WorldMap } from "./WorldMap";
 import { Health, INGEST_LABEL, type BudgetInfo } from "./Health";
 import { ErrorBanner } from "./ui";
 import { PanelSettings } from "./PanelSettings";
@@ -24,22 +27,32 @@ import { ApiDocs } from "./ApiDocs";
 import { Posture } from "./Posture";
 import { Noc } from "./Noc";
 
-type Tab = "overview" | "incidents" | "advanced" | "events" | "actions" | "hunting" | "ip" | "traffic" | "rules" | "dns" | "settings" | "posture" | "noc" | "health";
-const TABS: { value: Tab; label: string }[] = [
-  { value: "overview", label: "Visão geral" },
-  { value: "incidents", label: "Incidentes" },
-  { value: "events", label: "Eventos WAF" },
-  { value: "actions", label: "Ações e regras" },
-  { value: "hunting", label: "Hunting" },
-  { value: "ip", label: "Investigação de IP" },
-  { value: "traffic", label: "Origem e desempenho" },
-  { value: "advanced", label: "Recursos avançados" },
-  { value: "rules", label: "Configuração de regras" },
-  { value: "dns", label: "DNS" },
-  { value: "settings", label: "Configurações" },
-  { value: "posture", label: "Postura" },
-  { value: "noc", label: "Login e NOC" },
-  { value: "health", label: "Saúde da ingestão" },
+type Tab = "overview" | "incidents" | "advanced" | "events" | "timeline" | "map" | "graph" | "actions" | "hunting" | "ip" | "traffic" | "rules" | "dns" | "settings" | "posture" | "noc" | "health";
+type Mod = { value: Tab; label: string; icon: React.ElementType };
+const MODULE_GROUPS: { label: string; items: Mod[] }[] = [
+  { label: "Monitoramento", items: [
+    { value: "overview", label: "Visão geral", icon: ChartBarIcon },
+    { value: "incidents", label: "Incidentes", icon: SirenIcon },
+    { value: "events", label: "Eventos WAF", icon: ListMagnifyingGlassIcon },
+    { value: "timeline", label: "Linha do tempo", icon: ClockCounterClockwiseIcon },
+    { value: "map", label: "Mapa-múndi", icon: GlobeIcon },
+    { value: "graph", label: "Grafo de ataque", icon: GraphIcon },
+  ] },
+  { label: "Investigação", items: [
+    { value: "actions", label: "Ações e regras", icon: CrosshairIcon },
+    { value: "hunting", label: "Hunting", icon: TreeStructureIcon },
+    { value: "ip", label: "Investigação de IP", icon: UserFocusIcon },
+    { value: "advanced", label: "Recursos avançados", icon: SparkleIcon },
+  ] },
+  { label: "Proteção e infraestrutura", items: [
+    { value: "traffic", label: "Origem e desempenho", icon: PulseIcon },
+    { value: "noc", label: "Login e NOC", icon: GaugeIcon },
+    { value: "rules", label: "Configuração de regras", icon: ShieldWarningIcon },
+    { value: "dns", label: "DNS", icon: DatabaseIcon },
+    { value: "settings", label: "Configurações", icon: SlidersHorizontalIcon },
+    { value: "posture", label: "Postura", icon: ShieldCheckeredIcon },
+    { value: "health", label: "Saúde da ingestão", icon: HeartbeatIcon },
+  ] },
 ];
 const RANGES: Record<string, string> = {
   "1": "1 hora", "24": "24 horas", "168": "7 dias", "720": "30 dias", "2160": "90 dias", "4320": "180 dias",
@@ -129,7 +142,7 @@ function Panel() {
   const [expired, setExpired] = useState(false);
   const [role, setRole] = useState<Me | null>(null);
   const analyst = role?.role !== "viewer";
-  const tabs = useMemo(() => TABS.filter((t) => t.value !== "health" || analyst), [analyst]);
+  const groups = useMemo(() => MODULE_GROUPS.map((g) => ({ ...g, items: g.items.filter((t) => t.value !== "health" || analyst) })), [analyst]);
 
   useEffect(() => {
     const onExpired = () => setExpired(true);
@@ -220,6 +233,20 @@ function Panel() {
               <div className="px-2"><Text variant="secondary" size="xs">Nenhum domínio sincronizado.</Text></div>
             )}
           </Sidebar.Group>
+          {zone && page === "zone" && groups.map((g) => (
+            <Sidebar.Group key={g.label}>
+              <Sidebar.GroupLabel>{g.label}</Sidebar.GroupLabel>
+              <Sidebar.Menu>
+                {g.items.map((m) => (
+                  <Sidebar.MenuItem key={m.value}>
+                    <Sidebar.MenuButton icon={m.icon} active={tab === m.value} tooltip={m.label} onClick={() => setTab(m.value)}>
+                      {m.label}
+                    </Sidebar.MenuButton>
+                  </Sidebar.MenuItem>
+                ))}
+              </Sidebar.Menu>
+            </Sidebar.Group>
+          ))}
           {analyst && (
             <Sidebar.Group>
               <Sidebar.GroupLabel>Painel</Sidebar.GroupLabel>
@@ -245,7 +272,7 @@ function Panel() {
 
       <main className="flex min-w-0 flex-1 flex-col overflow-y-auto">
         <MobileBar />
-        <div className="mx-auto flex w-full max-w-[1400px] flex-col gap-5 px-6 py-6">
+        <div className={`mx-auto flex w-full flex-col gap-5 px-6 py-6 ${tab === "graph" && page === "zone" ? "max-w-none" : "max-w-[1400px]"}`}>
           {zonesError && <ErrorBanner message={zonesError} />}
           {budget && (budget.ingest !== "full" || !budget.canReport) && (
             <Banner
@@ -305,10 +332,6 @@ function Panel() {
                 />
               )}
 
-              <div className="overflow-x-auto">
-                <Tabs variant="underline" tabs={tabs} value={tab} onValueChange={(v) => setTab(v as Tab)} />
-              </div>
-
               <div key={`${zone.id}-${refreshKey}`}>
                 {tab === "overview" && <Overview zoneId={zone.id} hours={hours} dark={dark} onFilter={(f) => goEvents(f)} onInvestigate={investigate} />}
                 {tab === "incidents" && <Incidents zoneId={zone.id} dark={dark} onInvestigate={investigate} onFilter={goEvents} />}
@@ -316,6 +339,9 @@ function Panel() {
                 {tab === "actions" && <Actions zoneId={zone.id} hours={hours} dark={dark} onFilter={(f) => goEvents(f)} />}
                 {tab === "hunting" && <Hunting zoneId={zone.id} hours={hours} dark={dark} onInvestigate={investigate} />}
                 {tab === "ip" && <Investigate ip={investigateIp} setIp={setInvestigateIp} hours={hours} dark={dark} zoneId={zone.id} zoneName={zone.name} />}
+                {tab === "timeline" && <Timeline zoneId={zone.id} hours={hours} onInvestigate={investigate} />}
+                {tab === "map" && <WorldMap zoneId={zone.id} hours={hours} onInvestigate={investigate} onFilter={goEvents} />}
+                {tab === "graph" && <AttackGraph zoneId={zone.id} hours={hours} dark={dark} onInvestigate={investigate} />}
                 {tab === "traffic" && <Traffic zoneId={zone.id} hours={hours} dark={dark} />}
                 {tab === "health" && analyst && <Health dark={dark} />}
                 {tab === "advanced" && <Advanced zoneId={zone.id} hours={hours} plan={zone.plan} />}

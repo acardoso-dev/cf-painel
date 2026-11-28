@@ -1,0 +1,149 @@
+// Mapa-múndi: origem do tráfego e das ameaças por país, com métricas selecionáveis e detalhe por país.
+
+import { useMemo, useRef, useState } from "react";
+import { geoNaturalEarth1, geoPath } from "d3-geo";
+import { feature } from "topojson-client";
+import type { FeatureCollection, Geometry } from "geojson";
+import atlas from "world-atlas/countries-110m.json";
+import { Button, Select, Text } from "@cloudflare/kumo";
+import { CornersOutIcon } from "@phosphor-icons/react";
+import { api, fmtN, qs, type Filters } from "./lib";
+import { COUNTRIES } from "./countries";
+import { ErrorBanner, Kpi, Loading, Mono, Section, useApi } from "./ui";
+
+interface Row { cc: string; n: number; blocked: number; challenged: number; mitigated: number; suspicious: number; ips: number; asns: number }
+interface Geo { countries: Row[]; asns: { asn: string; desc: string | null; cc: string | null; n: number; blocked: number; ips: number }[] }
+interface Detail { detail: { country: string; ips: { ip: string; asn: string | null; n: number; blocked: number; suspicious: number }[]; paths: { path: string; n: number }[]; asns: { asn: string; desc: string | null; n: number }[] } }
+
+const METRICS: Record<string, { label: string; get: (r: Row) => number; color: string }> = {
+  n: { label: "Requisições (eventos)", get: (r) => r.n, color: "#3b82f6" },
+  blocked: { label: "Bloqueios (heatmap)", get: (r) => r.blocked, color: "#ef4444" },
+  challenged: { label: "Desafios", get: (r) => r.challenged, color: "#f59e0b" },
+  suspicious: { label: "Sinais de ataque (hunting)", get: (r) => r.suspicious, color: "#a855f7" },
+  ips: { label: "IPs distintos", get: (r) => r.ips, color: "#14b8a6" },
+};
+
+const W = 960, H = 500;
+const NUM2CC = new Map<number, string>(Object.entries(COUNTRIES).filter(([, v]) => v[0] > 0).map(([cc, v]) => [v[0], cc]));
+const world = feature(atlas as any, (atlas as any).objects.countries) as unknown as FeatureCollection<Geometry, { name: string }>;
+const projection = geoNaturalEarth1().fitSize([W, H], world);
+const toPath = geoPath(projection);
+const SHAPES = world.features.map((f) => ({ id: String(f.id ?? ""), cc: NUM2CC.get(Number(f.id)), d: toPath(f) ?? "", name: (f.properties as any)?.name as string }));
+
+export function WorldMap({ zoneId, hours, onInvestigate, onFilter }: { zoneId: string; hours: number; onInvestigate: (ip: string) => void; onFilter: (f: Filters, h?: number) => void }) {
+  const [metric, setMetric] = useState("blocked");
+  const [sel, setSel] = useState<string | null>(null);
+  const [tip, setTip] = useState<{ x: number; y: number; cc: string } | null>(null);
+  const [view, setView] = useState({ k: 1, x: 0, y: 0 });
+  const box = useRef<HTMLDivElement>(null);
+  const drag = useRef<{ x: number; y: number; vx: number; vy: number; moved: boolean } | null>(null);
+  const { data, error, loading } = useApi(() => api<Geo>(`/api/zones/${zoneId}/geo${qs({ hours })}`), [zoneId, hours]);
+  const det = useApi(() => (sel ? api<Detail>(`/api/zones/${zoneId}/geo${qs({ hours, country: sel })}`) : Promise.resolve(null)), [zoneId, hours, sel]);
+
+  const m = METRICS[metric];
+  const byCc = useMemo(() => new Map((data?.countries ?? []).map((r) => [r.cc, r])), [data]);
+  const max = Math.max(1, ...(data?.countries ?? []).map(m.get));
+  const ranked = useMemo(() => [...(data?.countries ?? [])].sort((a, b) => m.get(b) - m.get(a)).filter((r) => m.get(r) > 0).slice(0, 12), [data, m]);
+  const tot = useMemo(() => (data?.countries ?? []).reduce((a, r) => ({ n: a.n + r.n, blocked: a.blocked + Number(r.blocked || 0), ips: a.ips + r.ips }), { n: 0, blocked: 0, ips: 0 }), [data]);
+  const name = (cc: string) => COUNTRIES[cc]?.[1] ?? cc;
+
+  const onWheel = (e: React.WheelEvent) => {
+    const r = box.current!.getBoundingClientRect();
+    const sx = ((e.clientX - r.left) / r.width) * W, sy = ((e.clientY - r.top) / r.height) * H;
+    setView((v) => { const k = Math.min(8, Math.max(1, v.k * (e.deltaY < 0 ? 1.2 : 1 / 1.2))); return k === 1 ? { k, x: 0, y: 0 } : { k, x: sx - ((sx - v.x) / v.k) * k, y: sy - ((sy - v.y) / v.k) * k }; });
+  };
+
+  return (
+    <div className="flex flex-col gap-4">
+      <div className="flex flex-wrap items-center gap-3">
+        <Select aria-label="Métrica do mapa" className="w-72" value={metric} onValueChange={(v) => v && setMetric(v)} items={Object.fromEntries(Object.entries(METRICS).map(([k, v]) => [k, v.label]))} />
+        <Button size="sm" variant="secondary" icon={<CornersOutIcon />} onClick={() => setView({ k: 1, x: 0, y: 0 })}>Reiniciar zoom</Button>
+        <Text variant="secondary" size="xs">Cor mais forte = mais volume. Clique em um país para ver os IPs, ASNs e caminhos.</Text>
+      </div>
+      {loading && !data ? <Loading /> : error ? <ErrorBanner message={error} /> : data && (
+        <>
+          <div className="grid grid-cols-2 gap-3 md:grid-cols-4">
+            <Kpi label="Países de origem" value={fmtN(data.countries.length)} />
+            <Kpi label="Eventos" value={fmtN(tot.n)} />
+            <Kpi label="Bloqueios" value={fmtN(tot.blocked)} sub={tot.n ? `${Math.round((tot.blocked / tot.n) * 100)}% dos eventos` : undefined} />
+            <Kpi label="País líder" value={ranked[0] ? name(ranked[0].cc) : "—"} sub={ranked[0] ? `${fmtN(m.get(ranked[0]))} · ${m.label}` : undefined} />
+          </div>
+          <div className="grid gap-4 xl:grid-cols-[minmax(0,1fr)_340px]">
+            <Section title="Origem geográfica" flush>
+              <div ref={box} className="relative cursor-grab overflow-hidden bg-kumo-tint active:cursor-grabbing"
+                onWheel={onWheel}
+                onPointerDown={(e) => { drag.current = { x: e.clientX, y: e.clientY, vx: view.x, vy: view.y, moved: false }; }}
+                onPointerMove={(e) => {
+                  const d = drag.current; if (!d) return;
+                  const r = box.current!.getBoundingClientRect(); const dx = ((e.clientX - d.x) / r.width) * W, dy = ((e.clientY - d.y) / r.height) * H;
+                  if (Math.abs(dx) + Math.abs(dy) > 3) d.moved = true;
+                  if (d.moved && view.k > 1) setView((v) => ({ ...v, x: d.vx + dx, y: d.vy + dy }));
+                }}
+                onPointerUp={() => { setTimeout(() => { drag.current = null; }, 0); }}
+                onMouseLeave={() => setTip(null)}>
+                <svg viewBox={`0 0 ${W} ${H}`} className="block w-full" role="img" aria-label="Mapa-múndi com a origem dos eventos por país">
+                  <g transform={`translate(${view.x},${view.y}) scale(${view.k})`}>
+                    {SHAPES.map((s) => {
+                      const r = s.cc ? byCc.get(s.cc) : undefined; const v = r ? m.get(r) : 0;
+                      const active = s.cc && sel === s.cc;
+                      return (
+                        <path key={s.id || s.name} d={s.d} className={v ? "" : "text-kumo-base"} fill={v ? m.color : "currentColor"}
+                          fillOpacity={v ? 0.18 + 0.82 * Math.sqrt(v / max) : 1} stroke={active ? "#fff" : "var(--color-kumo-line, #888)"} strokeWidth={(active ? 1.6 : 0.4) / view.k}
+                          style={{ cursor: s.cc && r ? "pointer" : "default" }}
+                          onMouseMove={(e) => { if (s.cc && r) { const b = box.current!.getBoundingClientRect(); setTip({ x: e.clientX - b.left, y: e.clientY - b.top, cc: s.cc }); } }}
+                          onMouseLeave={() => setTip(null)}
+                          onClick={() => { if (drag.current?.moved) return; if (s.cc && r) setSel(sel === s.cc ? null : s.cc); }} />
+                      );
+                    })}
+                  </g>
+                </svg>
+                {tip && byCc.get(tip.cc) && (
+                  <div className="pointer-events-none absolute z-10 rounded-md border border-kumo-line bg-kumo-base px-3 py-2 text-xs shadow-lg" style={{ left: Math.min(tip.x + 12, (box.current?.clientWidth ?? 600) - 200), top: tip.y + 12 }}>
+                    <div className="font-semibold">{name(tip.cc)}</div>
+                    <div className="tabular-nums text-kumo-subtle">{fmtN(byCc.get(tip.cc)!.n)} eventos · {fmtN(byCc.get(tip.cc)!.blocked)} bloqueios · {fmtN(byCc.get(tip.cc)!.ips)} IPs</div>
+                  </div>
+                )}
+                {data.countries.length === 0 && <div className="absolute inset-0 flex items-center justify-center"><Text variant="secondary">Sem eventos com país neste período.</Text></div>}
+              </div>
+            </Section>
+
+            <div className="flex flex-col gap-4">
+              {sel ? (
+                <Section title={`${name(sel)} (${sel})`} right={<Button size="xs" variant="ghost" onClick={() => setSel(null)}>Fechar</Button>}>
+                  {det.loading && !det.data ? <Loading /> : det.error ? <ErrorBanner message={det.error} /> : det.data?.detail && (
+                    <div className="flex flex-col gap-3">
+                      <Button size="sm" variant="secondary" onClick={() => onFilter({ country: sel }, hours)}>Ver eventos de {sel}</Button>
+                      <Text bold size="sm">IPs mais ativos</Text>
+                      <ul className="flex flex-col gap-1">{det.data.detail.ips.map((r) => (
+                        <li key={r.ip}><button type="button" className="flex w-full items-center justify-between gap-2 rounded px-2 py-1 text-left text-xs hover:bg-kumo-tint" onClick={() => onInvestigate(r.ip)}>
+                          <Mono>{r.ip}</Mono><span className="tabular-nums text-kumo-subtle">{fmtN(r.n)}{r.blocked ? ` · ${fmtN(r.blocked)} bloq.` : ""}</span></button></li>))}</ul>
+                      <Text bold size="sm">ASNs</Text>
+                      <ul className="flex flex-col gap-1">{det.data.detail.asns.map((r) => (<li key={r.asn} className="flex justify-between gap-2 px-2 text-xs"><span className="truncate">AS{r.asn} {r.desc ?? ""}</span><span className="tabular-nums text-kumo-subtle">{fmtN(r.n)}</span></li>))}</ul>
+                      <Text bold size="sm">Caminhos mais acessados</Text>
+                      <ul className="flex flex-col gap-1">{det.data.detail.paths.map((r) => (<li key={r.path} className="flex justify-between gap-2 px-2 text-xs"><Mono className="truncate">{r.path}</Mono><span className="tabular-nums text-kumo-subtle">{fmtN(r.n)}</span></li>))}</ul>
+                    </div>
+                  )}
+                </Section>
+              ) : (
+                <Section title={`Top países · ${m.label}`}>
+                  <ul className="flex flex-col gap-1.5">
+                    {ranked.map((r) => (
+                      <li key={r.cc}><button type="button" className="relative block w-full overflow-hidden rounded px-2 py-1 text-left text-xs hover:bg-kumo-tint" onClick={() => setSel(r.cc)}>
+                        <span className="absolute inset-y-0 left-0 opacity-25" style={{ width: `${(m.get(r) / max) * 100}%`, background: m.color }} />
+                        <span className="relative flex justify-between gap-2"><span>{name(r.cc)}</span><span className="tabular-nums">{fmtN(m.get(r))}</span></span></button></li>
+                    ))}
+                  </ul>
+                </Section>
+              )}
+              <Section title="Concentração por ASN" description="Redes que mais geram eventos.">
+                <ul className="flex flex-col gap-1">
+                  {data.asns.map((a) => (<li key={a.asn} className="flex justify-between gap-2 text-xs"><span className="truncate" title={a.desc ?? ""}>AS{a.asn} {a.desc ?? ""}</span><span className="tabular-nums text-kumo-subtle">{fmtN(a.n)}</span></li>))}
+                </ul>
+              </Section>
+            </div>
+          </div>
+        </>
+      )}
+    </div>
+  );
+}

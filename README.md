@@ -98,6 +98,10 @@ Menu lateral **Painel → Configurações do painel** (só analistas). Os valore
 
 "Voltar ao wrangler.toml" apaga o valor salvo no painel.
 
+## API (uso por código)
+
+O menu **Painel → API (uso por código)** documenta todas as rotas com exemplos em curl, Python e JavaScript. Resumo: scripts entram com um *service token* do Cloudflare Access (política **Service Auth**) enviando `CF-Access-Client-Id` e `CF-Access-Client-Secret`; chamadas que alteram estado também levam `X-Requested-With: panel`. Se `ANALYSTS` estiver preenchido, inclua a identidade do token (veja `GET /api/me`) para ele poder alterar.
+
 ## Edição na Cloudflare (opcional)
 
 Desligada por padrão. Para ligar:

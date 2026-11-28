@@ -22,37 +22,131 @@ Painel em **Cloudflare Workers + D1**, protegido por **Cloudflare Access**. Ele 
 
 ## Telas
 
-Capturas com dados fictícios (domínio `exemplo.com.br`).
+Capturas com dados fictícios (domínio `exemplo.com.br`). Os módulos ficam na sidebar, em três grupos.
 
-**Visão geral** e **Eventos WAF**
+### Monitoramento
+
+**Visão geral**: Eventos por período, ação, serviço, top IPs, regras, países, ASNs e fluxo origem → alvo → desfecho. Clicar em um item filtra os eventos.
 
 ![Visão geral](docs/img/visao-geral.png)
+
+**Incidentes**: Fila de incidentes correlacionados por IP, com severidade, status e classificação.
+
+![Incidentes](docs/img/incidentes.png)
+
+**Detalhe do incidente**: História do ataque, MITRE ATT&CK, alertas, ativos, evidências e semelhantes.
+
+![Detalhe do incidente](docs/img/incidente-detalhe.png)
+
+**Eventos WAF**: Busca, filtros, detalhe de cada evento e exportação em CSV.
+
 ![Eventos WAF](docs/img/eventos.png)
 
-**Linha do tempo** (filtro por IP e ASN), **Grafo de ataque** e **Mapa-múndi**
+**Linha do tempo**: Cronologia dos eventos com histograma, filtrável por IP, ASN e ação.
 
 ![Linha do tempo](docs/img/timeline.png)
-![Grafo de ataque](docs/img/grafo.png)
+
+**Mapa-múndi**: Origem do tráfego e das ameaças por país, com métrica selecionável.
+
 ![Mapa-múndi](docs/img/mapa.png)
 
-**Configuração de regras**: custom rules, managed e rate limiting, com criação de regra por campos.
+**Grafo de ataque**: ASN → IP → evento (ação e regra) → host e caminho, em largura total.
 
-![Regras](docs/img/regras.png)
+![Grafo de ataque](docs/img/grafo.png)
 
-**Postura**: nota e checklist (TLS, WAF, DNS, SPF/DMARC, origem), exposição (IP de origem, CNAME órfão, Certificate Transparency) e mudanças de configuração, com quem alterou (painel ou externo).
+### Investigação
 
-![Postura: checklist](docs/img/postura-checklist.png)
-![Postura: exposição](docs/img/postura-exposicao.png)
-![Postura: mudanças](docs/img/postura-mudancas.png)
+**Ações e regras**: O que cada serviço e regra do WAF fez, com ações, passagens e hits.
 
-**Login e NOC**: credential stuffing, força bruta, pico de tráfego e 5xx. O botão "Criar regra" já abre o criador de regra WAF preenchido.
+![Ações e regras](docs/img/acoes.png)
+
+**Hunting**: Técnicas MITRE, rajadas, tentativas de login, caminhos sensíveis e ferramentas de scan.
+
+![Hunting](docs/img/hunting.png)
+
+**Investigação de IP**: Perfil do IP em todos os domínios, com ASN, regras, caminhos, técnicas e atalho para bloquear.
+
+![Investigação de IP](docs/img/investigacao-ip.png)
+
+**Recursos avançados**: Attack Score, bots, JA3/JA4 e credenciais vazadas, ativados conforme o plano da zona.
+
+![Recursos avançados](docs/img/avancados.png)
+
+### Proteção e infraestrutura
+
+**Origem e desempenho**: Tráfego ao vivo (GraphQL): status por hora, cache, TLS, erros 52x e caminhos lentos.
+
+![Origem e desempenho](docs/img/origem.png)
+
+**Login e NOC**: Credential stuffing, força bruta, pico de tráfego e 5xx. O botão "Criar regra" já abre o criador de regra WAF preenchido.
 
 ![Login e NOC](docs/img/noc.png)
 
-**Alertas** (e-mail, Teams, Slack) e **Audit Cloudflare** (log de auditoria da conta)
+**Configuração de regras**: Custom rules, managed e rate limiting, com criação de regra por campos.
+
+![Configuração de regras](docs/img/regras.png)
+
+**DNS**: Registros, com destaque para proxied e DNS only.
+
+![DNS](docs/img/dns.png)
+
+**Configurações da zona**: SSL/TLS, TLS mínimo, HSTS, security level e demais ajustes.
+
+![Configurações da zona](docs/img/configuracoes-zona.png)
+
+**Postura: checklist**: Nota e checklist de TLS, WAF, DNS, SPF/DMARC e origem.
+
+![Postura: checklist](docs/img/postura-checklist.png)
+
+**Postura: exposição**: IP de origem exposto, CNAME órfão e Certificate Transparency.
+
+![Postura: exposição](docs/img/postura-exposicao.png)
+
+**Postura: mudanças**: Mudanças de configuração, com quem alterou (painel ou externo).
+
+![Postura: mudanças](docs/img/postura-mudancas.png)
+
+**Saúde da ingestão**: Coleta por zona, cotas do D1 e modo de ingestão.
+
+![Saúde da ingestão](docs/img/saude.png)
+
+### Configurações do painel
+
+**Hunting e incidentes**: Limiares do motor de hunting e da correlação.
+
+![Hunting e incidentes](docs/img/painel-hunting.png)
+
+**Dados**: Retenção, backfill e limites de uso.
+
+![Dados](docs/img/painel-dados.png)
+
+**Acesso**: Zonas liberadas, papéis e lista de IPs permitidos.
+
+![Acesso](docs/img/painel-acesso.png)
+
+**Alertas**: E-mail, Teams e Slack, com tipos de evento e severidade mínima.
 
 ![Alertas](docs/img/alertas.png)
+
+**Edição na Cloudflare**: Estado do token de leitura e de escrita e como ligar a edição.
+
+![Edição na Cloudflare](docs/img/painel-edicao.png)
+
+**Auditoria**: Toda alteração feita pelo painel, com quem fez e o resultado.
+
+![Auditoria](docs/img/painel-auditoria.png)
+
+**Audit Cloudflare**: Log de auditoria da conta Cloudflare (precisa de Account Settings: Read).
+
 ![Audit Cloudflare](docs/img/audit-cloudflare.png)
+
+**API (uso por código)**: Documentação dos endpoints com exemplos.
+
+![API (uso por código)](docs/img/api-docs.png)
+
+**Tema claro**: O painel segue o tema claro ou escuro.
+
+![Tema claro](docs/img/tema-claro.png)
 
 ## 1. Token a pedir aos administradores
 

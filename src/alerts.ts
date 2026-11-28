@@ -11,7 +11,7 @@
 import type { Env } from "./env";
 import { tokenInfo } from "./cf";
 
-export const ALERT_TYPES = ["incident", "write", "token", "ingest"] as const;
+export const ALERT_TYPES = ["incident", "write", "token", "ingest", "drift", "exposure", "ct", "noc", "cfaudit"] as const;
 export type AlertType = (typeof ALERT_TYPES)[number] | "test";
 export const SEVERITIES = ["Crítica", "Alta", "Média", "Baixa"] as const;
 const SEV_RANK: Record<string, number> = { Crítica: 4, Alta: 3, Média: 2, Baixa: 1 };
@@ -390,6 +390,7 @@ export async function runAlertChecks(env: Env): Promise<string> {
     }
   }
 
+  try { await env.DB.prepare("DELETE FROM config_changes WHERE at < ?").bind(new Date(Date.now() - 180 * 86400_000).toISOString()).run(); } catch { /* ok */ }
   try { await env.DB.prepare("DELETE FROM alert_log WHERE at < ?").bind(new Date(Date.now() - 30 * 86400_000).toISOString()).run(); } catch { /* ok */ }
   return `${sent} enviado(s)`;
 }

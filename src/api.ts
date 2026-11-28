@@ -8,6 +8,10 @@ import { getBudget, guardReport, withCache } from "./usage";
 import { advancedReport } from "./advanced";
 import { listConfig, resetConfig, saveConfig } from "./config";
 import { tokenInfo } from "./cf";
+import { computePosture } from "./posture";
+import { exposureView, scanZone } from "./exposure";
+import { authAbuseReport, nocSnapshot } from "./noc";
+import { fetchAudit } from "./cfaudit";
 import { alertsView, saveAlertCfg, testAlert } from "./alerts";
 import { auditLog, createIpRule, createWafRule, deleteIpRule, deleteWafRule, updateDns, updateSetting, updateWafRule, writeCatalog } from "./write";
 import { correlateAll, incidentDetail, listIncidents, sankeyReport, setVerdict, updateIncident } from "./incidents";
@@ -64,8 +68,8 @@ function eventFilter(zoneId: string, p: URLSearchParams) {
 
 export async function handleApi(req: Request, env: Env, ctx: ExecutionContext, who: Principal): Promise<Response> {
   const path = new URL(req.url).pathname;
-  const ttl = /^\/api\/(incidents|config|audit|write|alerts)/.test(path) || path.includes("/write/") ? 0
-    : /\/(summary|hunting|actions|sankey|advanced|events\.csv)$/.test(path) || path.startsWith("/api/ip/") ? TTL.report
+  const ttl = /^\/api\/(incidents|config|audit|write|alerts|cf-audit)/.test(path) || path.includes("/write/") ? 0
+    : /\/(summary|hunting|actions|sankey|advanced|events\.csv|posture|noc|auth-abuse)$/.test(path) || path.startsWith("/api/ip/") ? TTL.report
     : path.endsWith("/traffic") ? TTL.live
     : path === "/api/me" || req.method !== "GET" ? 0 : TTL.list;
   if (!ttl) return route(req, env, ctx, who);
@@ -163,6 +167,11 @@ async function route(req: Request, env: Env, ctx: ExecutionContext, who: Princip
   }
   if (parts[0] === "audit" && req.method === "GET") { requireAnalyst(who); return json(await auditLog(env, allowed, url.searchParams)); }
   if (parts[0] === "write" && parts[1] === "catalog") return json(writeCatalog(env));
+  if (parts[0] === "cf-audit") {
+    requireAnalyst(who);
+    if ((await allowedZoneIds(env, who)) !== null) throw new Forbidden("O log da conta só está disponível para quem vê todas as zonas.");
+    return json(await fetchAudit(env, clampInt(new URL(req.url).searchParams.get("days"), 3, 1, 30)));
+  }
   if (parts[0] === "alerts") {
     requireAnalyst(who);
     if (parts.length === 1 && req.method === "GET") return json(await alertsView(env));
@@ -219,7 +228,32 @@ async function route(req: Request, env: Env, ctx: ExecutionContext, who: Princip
     return json({ ok: true, message: "Sincronização da zona concluída." }, 200);
   }
 
+  if (req.method === "POST" && sub === "exposure") {
+    requireAnalyst(who);
+    const last = await db.prepare("SELECT last_run FROM exposure_scan WHERE zone_id = ?").bind(zoneId).first<{ last_run: string }>().catch(() => null);
+    if (last && Date.now() - Date.parse(last.last_run) < 300_000) throw new Forbidden("Última varredura há menos de 5 minutos.");
+    await manualRateLimit(env, who);
+    await scanZone(env, zoneId, { dohCap: 20, ctPages: 3 });
+    return json(await exposureView(env, zoneId), 200);
+  }
+
   switch (sub) {
+    case "posture":
+      return json(await computePosture(env, zoneId));
+    case "exposure":
+      return json(await exposureView(env, zoneId));
+    case "noc":
+      return json(await nocSnapshot(env, zoneId));
+    case "auth-abuse":
+      return json(await authAbuseReport(env, zoneId, clampInt(p.get("hours"), 6, 1, 24)));
+    case "changes": {
+      const days = clampInt(p.get("days"), 30, 1, 180);
+      const since = new Date(Date.now() - days * 86400_000).toISOString();
+      const r = await db.prepare(
+        "SELECT at, section, kind, item, before, after, via FROM config_changes WHERE zone_id = ? AND at >= ? ORDER BY at DESC LIMIT 300",
+      ).bind(zoneId, since).all();
+      return json({ days, changes: r.results });
+    }
     case "advanced":
       return json(await advancedReport(env, zoneId, clampInt(p.get("hours"), 24, 1, 24 * 365), p.has("fresh")));
     case "sankey":

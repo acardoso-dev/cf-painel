@@ -15,6 +15,7 @@ import {
   type Zone, type DnsRecord, type RulesetMeta, type Rule, type IpAccessRule, type ZoneSetting,
 } from "./cf";
 import { BudgetExceeded, getBudget, type Budget, type Meter, today } from "./usage";
+import { dnsKey, dnsSummary, iarSummary, oldItems, recordDrift, ruleKey, ruleSummary, settingSummary, type Items, type Section } from "./drift";
 
 // Lotes maiores = menos subrequests (cada batch conta 1 dos 50 permitidos por invocação no plano gratuito).
 const BATCH = 250;
@@ -88,11 +89,13 @@ async function listZones(env: Env): Promise<{ id: string; name: string }[]> {
 /** Grava uma seção só se o conteúdo mudou desde a última gravação. Retorna true se gravou. */
 async function writeSection(
   env: Env, zoneId: string, section: string, data: unknown, hashes: Map<string, string>,
-  build: () => D1PreparedStatement[], budget: Budget,
+  build: () => D1PreparedStatement[], budget: Budget, drift?: () => Promise<void>,
 ): Promise<boolean> {
   const h = await sha(JSON.stringify(data));
   if (hashes.get(`${zoneId}:${section}`) === h) return false;
   if (!budget.canWriteConfig) throw new Error("cota diária de escrita perto do limite — configuração não atualizada");
+  // Primeira coleta da seção = linha de base: não há o que comparar. Depois, registra o que mudou antes de regravar.
+  if (drift && hashes.has(`${zoneId}:${section}`)) await drift().catch((e) => console.error("drift:", (e as Error).message));
   const stmts = build();
   stmts.push(env.DB.prepare(
     "INSERT INTO config_hash (zone_id, section, hash) VALUES (?,?,?) ON CONFLICT(zone_id, section) DO UPDATE SET hash = excluded.hash",
@@ -114,6 +117,9 @@ export async function syncZoneConfig(env: Env, zoneId: string, hashes?: Map<stri
     for (const r of rows) hashes.set(`${r.zone_id}:${r.section}`, r.hash);
   }
 
+  /** Gancho de drift: compara o que está no D1 (antes da regravação) com o que a API devolveu. */
+  const drift = (section: Section, after: Items) => async () => recordDrift(env, zoneId, section, await oldItems(env, zoneId, section), after);
+
   const guard = async (name: string, fn: () => Promise<unknown>) => {
     try { await fn(); }
     catch (e) {
@@ -131,7 +137,7 @@ export async function syncZoneConfig(env: Env, zoneId: string, hashes?: Map<stri
         `INSERT OR REPLACE INTO dns_records (id, zone_id, type, name, content, proxied, ttl, comment, modified_on, synced_at)
          VALUES (?,?,?,?,?,?,?,?,?,?)`,
       ).bind(r.id, zoneId, r.type, r.name, r.content, r.proxied ? 1 : 0, r.ttl, r.comment ?? null, r.modified_on ?? null, ts)),
-    ], b);
+    ], b, drift("dns", new Map(recs.map((r) => [dnsKey(r), dnsSummary({ ...r, proxied: r.proxied ? 1 : 0 })]))));
   });
 
   await guard("rulesets", async () => {
@@ -170,7 +176,7 @@ export async function syncZoneConfig(env: Env, zoneId: string, hashes?: Map<stri
         )));
       }
       return stmts;
-    }, b);
+    }, b, drift("rules", new Map(details.flatMap(({ rules }) => rules.map((r): [string, string] => [ruleKey(r), ruleSummary({ ...r, enabled: r.enabled === false ? 0 : 1 })]))))); 
   });
 
   await guard("ip_access_rules", async () => {
@@ -182,7 +188,7 @@ export async function syncZoneConfig(env: Env, zoneId: string, hashes?: Map<stri
          VALUES (?,?,?,?,?,?,?,?,?)`,
       ).bind(r.id, zoneId, r.mode, r.configuration?.target ?? null, r.configuration?.value ?? null,
         r.notes ?? null, r.scope?.type ?? null, r.modified_on ?? null, ts)),
-    ], b);
+    ], b, drift("iar", new Map(rules.map((r): [string, string] => [r.id, iarSummary({ mode: r.mode, target: r.configuration?.target, value: r.configuration?.value })]))));
   });
 
   await guard("settings", async () => {
@@ -193,7 +199,7 @@ export async function syncZoneConfig(env: Env, zoneId: string, hashes?: Map<stri
       ...settings.map((s) => db.prepare(
         "INSERT OR REPLACE INTO zone_settings (zone_id, setting_id, value, synced_at) VALUES (?,?,?,?)",
       ).bind(zoneId, s.id, JSON.stringify(s.value), ts)),
-    ], b);
+    ], b, drift("settings", new Map(settings.map((s): [string, string] => [s.id, settingSummary(s.id, s.value)]))));
   });
 
   await stateStmt(db, zoneId, "config", { error: errors.length ? errors.join(" | ") : null }).run();

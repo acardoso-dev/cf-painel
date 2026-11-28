@@ -1,7 +1,7 @@
 import { useState } from "react";
 import { Badge, Button, Empty, LayerCard, Select, Switch, Table, Text } from "@cloudflare/kumo";
 import { ListChecksIcon, PlusIcon, TrashIcon } from "@phosphor-icons/react";
-import { Change, Confirm, IpRuleDialog, MODE_PT, TARGET_PT, useCanWrite, useWrite, WriteHint } from "./write";
+import { Change, Confirm, IpRuleDialog, MODE_PT, TARGET_PT, useCanWrite, useWrite, WafRuleDialog, WriteHint } from "./write";
 import { api, fmtDt, fmtN, PHASE_LABELS, type Filters, type IpRule, type Rule, type Ruleset } from "./lib";
 import { ActionBadge, ErrorBanner, Loading, Mono, useApi } from "./ui";
 
@@ -11,7 +11,8 @@ const pretty = (s: string | null) => { try { return JSON.stringify(JSON.parse(s 
 
 type Pending =
   | { kind: "rule"; rule: Rule; enabled: boolean; action: string }
-  | { kind: "delete-ip"; rule: IpRule };
+  | { kind: "delete-ip"; rule: IpRule }
+  | { kind: "delete-waf"; rule: Rule };
 
 export function Rules({ zoneId, onFilter }: { zoneId: string; onFilter: (f: Filters, hours?: number) => void }) {
   const [reload, setReload] = useState(0);
@@ -20,6 +21,7 @@ export function Rules({ zoneId, onFilter }: { zoneId: string; onFilter: (f: Filt
   const write = useWrite();
   const [pending, setPending] = useState<Pending | null>(null);
   const [newIp, setNewIp] = useState(false);
+  const [newWaf, setNewWaf] = useState(false);
   const done = () => setReload((n) => n + 1);
   if (loading && !data) return <Loading />;
   if (error) return <ErrorBanner message={error} />;
@@ -34,18 +36,26 @@ export function Rules({ zoneId, onFilter }: { zoneId: string; onFilter: (f: Filt
     <div className="flex flex-col gap-4">
       <WriteHint />
       <IpRuleDialog open={newIp} onOpenChange={setNewIp} zoneId={zoneId} onDone={done} />
+      <WafRuleDialog open={newWaf} onOpenChange={setNewWaf} zoneId={zoneId} onDone={done} />
       <Confirm open={!!pending} onOpenChange={(o) => !o && setPending(null)}
-        title={pending?.kind === "delete-ip" ? "Remover regra de IP?" : "Alterar regra do WAF?"}
-        danger={pending?.kind === "delete-ip" || (pending?.kind === "rule" && (!pending.enabled || pending.action === "log"))}
-        confirmLabel={pending?.kind === "delete-ip" ? "Remover" : "Aplicar"}
+        title={pending?.kind === "delete-ip" ? "Remover regra de IP?" : pending?.kind === "delete-waf" ? "Remover regra do WAF?" : "Alterar regra do WAF?"}
+        danger={pending?.kind === "delete-ip" || pending?.kind === "delete-waf" || (pending?.kind === "rule" && (!pending.enabled || pending.action === "log"))}
+        confirmLabel={pending?.kind === "delete-ip" || pending?.kind === "delete-waf" ? "Remover" : "Aplicar"}
         onConfirm={async () => {
           if (!pending) return;
           if (pending.kind === "delete-ip") await write(`/api/zones/${zoneId}/write/ip-rules/${pending.rule.id}`, "DELETE");
+          else if (pending.kind === "delete-waf") await write(`/api/zones/${zoneId}/write/waf-rules/${pending.rule.id}`, "DELETE");
           else await write(`/api/zones/${zoneId}/write/waf-rules/${pending.rule.id}`, "PATCH", { enabled: pending.enabled, action: pending.action });
           done();
         }}>
         {pending?.kind === "delete-ip" && (
           <Text>{MODE_PT[pending.rule.mode] || pending.rule.mode} · {TARGET_PT[pending.rule.target] || pending.rule.target} <Mono>{pending.rule.value}</Mono></Text>
+        )}
+        {pending?.kind === "delete-waf" && (
+          <>
+            <Text bold>{pending.rule.description || pending.rule.id}</Text>
+            <pre className="overflow-x-auto whitespace-pre-wrap break-words rounded-md bg-kumo-recessed px-3 py-2 font-mono text-xs">{pending.rule.expression}</pre>
+          </>
         )}
         {pending?.kind === "rule" && (
           <>
@@ -61,6 +71,7 @@ export function Rules({ zoneId, onFilter }: { zoneId: string; onFilter: (f: Filt
       {zoneRs.length === 0 && (
         <LayerCard>
           <Empty icon={<ListChecksIcon size={40} />} title="Nenhum ruleset de zona" description="Esta zona não tem regras próprias ou o token não tem permissão de leitura." />
+          {can && <div className="flex justify-center pb-4"><Button size="sm" variant="primary" icon={<PlusIcon />} onClick={() => setNewWaf(true)}>Criar primeira regra do WAF</Button></div>}
         </LayerCard>
       )}
 
@@ -70,7 +81,12 @@ export function Rules({ zoneId, onFilter }: { zoneId: string; onFilter: (f: Filt
           <LayerCard key={rs.id}>
             <LayerCard.Secondary className="flex flex-wrap items-center justify-between gap-2">
               <span>{PHASE_LABELS[rs.phase] || rs.name}</span>
-              <Text variant="mono-secondary">{rs.phase} · v{rs.version || "?"} · {fmtDt(rs.last_updated)}</Text>
+              <div className="flex items-center gap-2">
+                <Text variant="mono-secondary">{rs.phase} · v{rs.version || "?"} · {fmtDt(rs.last_updated)}</Text>
+                {can && rs.phase === "http_request_firewall_custom" && (
+                  <Button size="xs" variant="primary" icon={<PlusIcon />} onClick={() => setNewWaf(true)}>Nova regra</Button>
+                )}
+              </div>
             </LayerCard.Secondary>
             <LayerCard.Primary className="flex flex-col divide-y divide-kumo-hairline">
               {rules.length === 0 ? <Text variant="secondary">Nenhuma regra neste ruleset.</Text> : rules.map((r) => (
@@ -110,6 +126,9 @@ export function Rules({ zoneId, onFilter }: { zoneId: string; onFilter: (f: Filt
                       </>
                     )}
                     <Text variant="secondary" size="xs">{fmtN(r.hits_7d)} hits/7d</Text>
+                    {can && rs.phase === "http_request_firewall_custom" && (
+                      <Button size="xs" variant="ghost" icon={<TrashIcon />} onClick={() => setPending({ kind: "delete-waf", rule: r })}>Remover</Button>
+                    )}
                     {r.hits_7d > 0 && (
                       <Button size="xs" variant="ghost" onClick={() => onFilter({ rule: r.id }, 168)}>Ver eventos</Button>
                     )}

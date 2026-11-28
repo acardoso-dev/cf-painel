@@ -8,7 +8,7 @@ import { getBudget, guardReport, withCache } from "./usage";
 import { advancedReport } from "./advanced";
 import { listConfig, resetConfig, saveConfig } from "./config";
 import { tokenInfo } from "./cf";
-import { auditLog, createIpRule, deleteIpRule, updateDns, updateSetting, updateWafRule, writeCatalog } from "./write";
+import { auditLog, createIpRule, createWafRule, deleteIpRule, deleteWafRule, updateDns, updateSetting, updateWafRule, writeCatalog } from "./write";
 import { correlateAll, incidentDetail, listIncidents, sankeyReport, setVerdict, updateIncident } from "./incidents";
 
 // TTL do cache de respostas (s). A coleta roda a cada 10 min, então 5 min não esconde nada relevante.
@@ -194,6 +194,8 @@ async function route(req: Request, env: Env, ctx: ExecutionContext, who: Princip
     const kind = parts[3], target = parts[4] || "";
     if (kind === "ip-rules" && req.method === "POST") return json(await createIpRule(env, who, zoneId, await readJson()));
     if (kind === "ip-rules" && req.method === "DELETE" && target) return json(await deleteIpRule(env, who, zoneId, target));
+    if (kind === "waf-rules" && req.method === "POST" && !target) return json(await createWafRule(env, who, zoneId, await readJson()));
+    if (kind === "waf-rules" && req.method === "DELETE" && target) return json(await deleteWafRule(env, who, zoneId, target));
     if (kind === "waf-rules" && req.method === "PATCH" && target) return json(await updateWafRule(env, who, zoneId, target, await readJson()));
     if (kind === "settings" && req.method === "PATCH" && target) return json(await updateSetting(env, who, zoneId, target, await readJson()));
     if (kind === "dns" && req.method === "PATCH" && target) return json(await updateDns(env, who, zoneId, target, await readJson()));

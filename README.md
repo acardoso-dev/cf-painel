@@ -108,7 +108,8 @@ Desligada por padrão. Para ligar:
 
 | Onde | Ação |
 |---|---|
-| Configuração de regras | Ativar/desativar custom rules e trocar a ação (block, desafios, log); criar e remover IP Access Rules |
+| Configuração de regras | Criar, ativar/desativar, trocar a ação e remover custom rules do WAF; criar e remover IP Access Rules |
+| Nova regra do WAF | Montada por campos (país, ASN, IP/faixa, caminho, método, host; condições unidas por AND). Sem texto livre: a expressão é gerada pelo servidor. Recusa regra ampla demais, IP da allowlist e faixa maior que /8. Ações: block, desafio gerenciado, JS, interativo |
 | Incidentes e Investigação de IP | Bloquear/desafiar IP ou ASN com validade; a ação entra no histórico do incidente |
 | Configurações (zona) | Nível de segurança, Under Attack, SSL, TLS mínimo, TLS 1.3, HTTPS, HSTS e outros |
 | DNS | Ligar/desligar proxy; editar conteúdo, TTL e comentário (A, AAAA, CNAME, TXT) |

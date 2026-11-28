@@ -1,6 +1,7 @@
 import { useEffect, useState } from "react";
 import { Badge, Banner, Button, Empty, Grid, Input, LayerCard, Link, Text } from "@cloudflare/kumo";
-import { ArrowSquareOutIcon, MagnifyingGlassIcon, ShieldWarningIcon, UserFocusIcon } from "@phosphor-icons/react";
+import { ArrowSquareOutIcon, MagnifyingGlassIcon, ProhibitIcon, ShieldWarningIcon, UserFocusIcon } from "@phosphor-icons/react";
+import { IpRuleDialog, useCanWrite } from "./write";
 import { api, fmtDt, fmtN, qs, labelHours } from "./lib";
 import { ActionBadge, BarList, DataTable, ErrorBanner, IpLink, Kpi, Loading, Mono, Section, pct, useApi } from "./ui";
 import { ActionTimeline } from "./charts";
@@ -26,7 +27,7 @@ const INTEL = (ip: string) => [
   { name: "Cloudflare Radar", url: `https://radar.cloudflare.com/ip/${encodeURIComponent(ip)}` },
 ];
 
-export function Investigate({ ip, setIp, hours, dark }: { ip: string; setIp: (ip: string) => void; hours: number; dark: boolean }) {
+export function Investigate({ ip, setIp, hours, dark, zoneId, zoneName }: { ip: string; setIp: (ip: string) => void; hours: number; dark: boolean; zoneId: string; zoneName: string }) {
   const [draft, setDraft] = useState(ip);
   useEffect(() => setDraft(ip), [ip]);
 
@@ -40,7 +41,7 @@ export function Investigate({ ip, setIp, hours, dark }: { ip: string; setIp: (ip
         <Button type="submit" size="sm" variant="primary" icon={<MagnifyingGlassIcon />}>Investigar</Button>
         <Text variant="secondary" size="xs">A busca cruza todos os domínios do painel nas últimas {labelHours(hours)}.</Text>
       </form>
-      {ip ? <IpView key={`${ip}-${hours}`} ip={ip} hours={hours} dark={dark} onInvestigate={setIp} /> : (
+      {ip ? <IpView key={`${ip}-${hours}`} ip={ip} hours={hours} dark={dark} onInvestigate={setIp} zoneId={zoneId} zoneName={zoneName} /> : (
         <LayerCard>
           <Empty icon={<UserFocusIcon size={44} />} title="Nenhum IP selecionado"
             description="Digite um IP ou clique em qualquer IP nas abas Visão geral, Eventos ou Hunting para abrir a investigação." />
@@ -50,7 +51,9 @@ export function Investigate({ ip, setIp, hours, dark }: { ip: string; setIp: (ip
   );
 }
 
-function IpView({ ip, hours, dark, onInvestigate }: { ip: string; hours: number; dark: boolean; onInvestigate: (ip: string) => void }) {
+function IpView({ ip, hours, dark, onInvestigate, zoneId, zoneName }: { ip: string; hours: number; dark: boolean; onInvestigate: (ip: string) => void; zoneId: string; zoneName: string }) {
+  const { can } = useCanWrite();
+  const [block, setBlock] = useState(false);
   const { data, error, loading } = useApi(() => api<IpData>(`/api/ip/${encodeURIComponent(ip)}${qs({ hours })}`), [ip, hours]);
   if (loading && !data) return <Loading />;
   if (error) return <ErrorBanner message={error} />;
@@ -72,7 +75,10 @@ function IpView({ ip, hours, dark, onInvestigate }: { ip: string; hours: number;
               {s.countries || "—"} · {s.asn ? `AS${s.asn} ${s.asn_desc || ""}` : "ASN desconhecido"} · primeiro {fmtDt(s.first)} · último {fmtDt(s.last)}
             </Text>
           </div>
-          <div className="flex flex-wrap gap-3">
+          <div className="flex flex-wrap items-center gap-3">
+            {can && <Button size="sm" variant="destructive" icon={<ProhibitIcon />} onClick={() => setBlock(true)}>Bloquear em {zoneName}</Button>}
+            <IpRuleDialog open={block} onOpenChange={setBlock} zoneId={zoneId} zoneName={zoneName}
+              initial={{ target: "ip", value: ip, notes: "Investigação de IP" }} />
             {INTEL(ip).map((x) => (
               <Link key={x.name} href={x.url} target="_blank" rel="noopener noreferrer">
                 <span className="inline-flex items-center gap-1 text-sm">{x.name}<ArrowSquareOutIcon size={12} /></span>

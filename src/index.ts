@@ -1,6 +1,8 @@
 import type { Env } from "./env";
 import { accessToken, verifyAccess } from "./access";
 import { resolvePrincipal } from "./authz";
+import { withConfig } from "./config";
+import { expireIpRules } from "./write";
 import { handleApi } from "./api";
 import { syncAllConfig, syncAllEvents } from "./sync";
 import { correlateAll } from "./incidents";
@@ -42,9 +44,9 @@ export default {
     if (req.method !== "GET" && req.headers.get("X-Requested-With") !== "panel") {
       return withHeaders(new Response("CSRF", { status: 403 }));
     }
-    const { env, meter } = metered(rawEnv);
+    const { env, meter } = metered({ ...(await withConfig(rawEnv)), RAW_ENV: rawEnv });
     try {
-      const principal = await resolvePrincipal(req, rawEnv, who, accessToken(req));
+      const principal = await resolvePrincipal(req, env, who, accessToken(req));
       return withHeaders(await handleApi(req, env, ctx, principal));
     } catch (e) {
       const status = (e as { status?: number }).status ?? 500;
@@ -63,11 +65,14 @@ export default {
   // Um único Cron Trigger (*/10): o plano gratuito permite só 5 por conta.
   // Na execução do início de cada hora roda configuração + limpeza; nas demais, eventos.
   async scheduled(event: ScheduledController, rawEnv: Env, ctx: ExecutionContext) {
-    const { env, meter } = metered(rawEnv);
+    const { env, meter } = metered(await withConfig(rawEnv));
     const minute = new Date(event.scheduledTime).getUTCMinutes();
     ctx.waitUntil((async () => {
       try {
         const budget = await getBudget(env, env.DB);
+        // Regras de IP temporárias criadas pelo painel: remove as vencidas (só com ALLOW_WRITE).
+        const expired = await expireIpRules(env).catch((e) => { console.error("expiração:", (e as Error).message); return 0; });
+        if (expired) console.log("ip rules expiradas:", expired);
         if (minute < 10) {
           const st = await enforceStorage(env, env.DB, meter, budget);
           // Correlação primeiro (barata e mais importante), depois a configuração com o orçamento que sobrar.

@@ -1,11 +1,47 @@
 import { useMemo, useState } from "react";
-import { Badge, Grid, Input, LayerCard, Table, Text } from "@cloudflare/kumo";
-import { CloudIcon, MagnifyingGlassIcon } from "@phosphor-icons/react";
+import { Badge, Button, Grid, Input, LayerCard, Select, Switch, Table, Text } from "@cloudflare/kumo";
+import { CloudIcon, MagnifyingGlassIcon, PencilSimpleIcon } from "@phosphor-icons/react";
+import { Change, Confirm, useCanWrite, useWrite, WriteHint } from "./write";
+
+const TTLS: Record<string, string> = { "1": "auto", "60": "1 min", "300": "5 min", "600": "10 min", "1800": "30 min", "3600": "1 h", "7200": "2 h", "18000": "5 h", "43200": "12 h", "86400": "1 dia" };
+const PROXY = ["A", "AAAA", "CNAME"], EDIT = ["A", "AAAA", "CNAME", "TXT"];
+
+function EditDialog({ zoneId, rec, onClose, onDone }: { zoneId: string; rec: DnsRecord | null; onClose: () => void; onDone: () => void }) {
+  const write = useWrite();
+  const [content, setContent] = useState("");
+  const [ttl, setTtl] = useState("1");
+  const [comment, setComment] = useState("");
+  const [key, setKey] = useState<string | null>(null);
+  if (rec && key !== rec.id) { setKey(rec.id); setContent(rec.content); setTtl(String(rec.ttl)); setComment(rec.comment || ""); }
+  return (
+    <Confirm open={!!rec} onOpenChange={(o) => { if (!o) { onClose(); setKey(null); } }} title={`Editar ${rec?.type} ${rec?.name}`}
+      onConfirm={async () => {
+        if (!rec) return;
+        const body: Record<string, unknown> = {};
+        if (content !== rec.content) body.content = content;
+        if (Number(ttl) !== rec.ttl) body.ttl = Number(ttl);
+        if (comment !== (rec.comment || "")) body.comment = comment;
+        await write(`/api/zones/${zoneId}/write/dns/${rec.id}`, "PATCH", body);
+        onDone();
+      }}>
+      <Input label="Conteúdo" value={content} onChange={(e) => setContent(e.target.value)} />
+      <Select label="TTL" value={ttl} onValueChange={(v) => setTtl(String(v))} items={TTLS} />
+      <Input label="Comentário" value={comment} onChange={(e) => setComment(e.target.value)} />
+      {rec && content !== rec.content && <Change label="Conteúdo" from={rec.content} to={content} />}
+    </Confirm>
+  );
+}
 import { api, fmtDt, fmtN, type DnsRecord } from "./lib";
 import { ErrorBanner, Kpi, Loading, Mono, useApi } from "./ui";
 
 export function Dns({ zoneId }: { zoneId: string }) {
-  const { data, error, loading } = useApi(() => api<DnsRecord[]>(`/api/zones/${zoneId}/dns`), [zoneId]);
+  const [reload, setReload] = useState(0);
+  const { data, error, loading } = useApi(() => api<DnsRecord[]>(`/api/zones/${zoneId}/dns`), [zoneId, reload]);
+  const { can } = useCanWrite();
+  const write = useWrite();
+  const [editing, setEditing] = useState<DnsRecord | null>(null);
+  const [proxyChange, setProxyChange] = useState<{ rec: DnsRecord; on: boolean } | null>(null);
+  const done = () => setReload((n) => n + 1);
   const [q, setQ] = useState("");
 
   const list = useMemo(() => {
@@ -23,6 +59,20 @@ export function Dns({ zoneId }: { zoneId: string }) {
 
   return (
     <div className="flex flex-col gap-4">
+      <WriteHint />
+      <EditDialog zoneId={zoneId} rec={editing} onClose={() => setEditing(null)} onDone={done} />
+      <Confirm open={!!proxyChange} onOpenChange={(o) => !o && setProxyChange(null)}
+        title={proxyChange?.on ? "Ligar o proxy da Cloudflare?" : "Desligar o proxy (DNS only)?"} danger={!proxyChange?.on}
+        onConfirm={async () => {
+          if (!proxyChange) return;
+          await write(`/api/zones/${zoneId}/write/dns/${proxyChange.rec.id}`, "PATCH", { proxied: proxyChange.on });
+          done();
+        }}>
+        {proxyChange && <Change label={`${proxyChange.rec.type} ${proxyChange.rec.name}`} from={proxyChange.rec.proxied ? "proxied" : "DNS only"} to={proxyChange.on ? "proxied" : "DNS only"} />}
+        <Text variant="secondary" size="sm">{proxyChange?.on
+          ? "O tráfego passa a ser protegido pelo WAF. Confirme que a origem aceita conexões da Cloudflare."
+          : "O IP da origem fica exposto e o tráfego deixa de passar pelo WAF."}</Text>
+      </Confirm>
       <Grid variant="3up" gap="sm">
         <Kpi label="Registros" value={fmtN(data.length)} sub={Object.entries(counts).map(([t, n]) => `${t}: ${n}`).join(" · ")} />
         <Kpi label="Proxied" value={fmtN(proxied)} sub="protegidos pelo WAF/CDN" />
@@ -38,7 +88,7 @@ export function Dns({ zoneId }: { zoneId: string }) {
           <Table>
             <Table.Header><Table.Row>
               <Table.Head>Tipo</Table.Head><Table.Head>Nome</Table.Head><Table.Head>Conteúdo</Table.Head>
-              <Table.Head>Proxy</Table.Head><Table.Head>TTL</Table.Head><Table.Head>Comentário</Table.Head><Table.Head>Modificado</Table.Head>
+              <Table.Head>Proxy</Table.Head><Table.Head>TTL</Table.Head><Table.Head>Comentário</Table.Head><Table.Head>Modificado</Table.Head>{can && <Table.Head />}
             </Table.Row></Table.Header>
             <Table.Body>
               {list.map((r, i) => (
@@ -47,13 +97,21 @@ export function Dns({ zoneId }: { zoneId: string }) {
                   <Table.Cell><Mono>{r.name}</Mono></Table.Cell>
                   <Table.Cell className="max-w-80 truncate" title={r.content}><Mono>{r.content}</Mono></Table.Cell>
                   <Table.Cell>
-                    {r.proxied
+                    {can && PROXY.includes(r.type) ? (
+                      <Switch size="sm" label={r.proxied ? "Proxied" : "DNS only"} controlFirst checked={!!r.proxied}
+                        onCheckedChange={(on) => setProxyChange({ rec: r, on })} />
+                    ) : r.proxied
                       ? <Badge variant="orange" icon={<CloudIcon weight="fill" />}>Proxied</Badge>
                       : <Badge variant="neutral">DNS only</Badge>}
                   </Table.Cell>
                   <Table.Cell className="tabular-nums">{r.ttl === 1 ? "auto" : r.ttl}</Table.Cell>
                   <Table.Cell className="max-w-56 truncate">{r.comment}</Table.Cell>
                   <Table.Cell className="whitespace-nowrap">{fmtDt(r.modified_on)}</Table.Cell>
+                  {can && (
+                    <Table.Cell>
+                      {EDIT.includes(r.type) && <Button size="xs" variant="ghost" shape="square" aria-label="Editar registro" icon={<PencilSimpleIcon />} onClick={() => setEditing(r)} />}
+                    </Table.Cell>
+                  )}
                 </Table.Row>
               ))}
             </Table.Body>

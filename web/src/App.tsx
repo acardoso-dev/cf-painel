@@ -3,7 +3,7 @@ import {
   Badge, Banner, Button, Dialog, Empty, Input, Select, Sidebar, Tabs, Text, Toasty, TooltipProvider, useKumoToastManager,
 } from "@cloudflare/kumo";
 import {
-  ArrowsClockwiseIcon, GlobeHemisphereWestIcon, GlobeIcon, LockKeyIcon, MoonIcon, ShieldCheckIcon, SignOutIcon, SunIcon, WarningCircleIcon,
+  ArrowsClockwiseIcon, GearSixIcon, GlobeHemisphereWestIcon, GlobeIcon, LockKeyIcon, MoonIcon, ShieldCheckIcon, SignOutIcon, SunIcon, WarningCircleIcon,
 } from "@phosphor-icons/react";
 import { ago, api, fmtN, logout, markFresh, setMe as setMeStore, type Filters, type Me, type Zone } from "./lib";
 import { Overview } from "./Overview";
@@ -19,6 +19,7 @@ import { Investigate } from "./Investigate";
 import { Traffic } from "./Traffic";
 import { Health, INGEST_LABEL, type BudgetInfo } from "./Health";
 import { ErrorBanner } from "./ui";
+import { PanelSettings } from "./PanelSettings";
 
 type Tab = "overview" | "incidents" | "advanced" | "events" | "actions" | "hunting" | "ip" | "traffic" | "rules" | "dns" | "settings" | "health";
 const TABS: { value: Tab; label: string }[] = [
@@ -67,6 +68,7 @@ function Panel() {
   const [zoneFilter, setZoneFilter] = useState("");
   const [zoneId, setZoneId] = useState<string | null>(null);
   const [tab, setTab] = useState<Tab>("overview");
+  const [page, setPage] = useState<"zone" | "settings">("zone");
   const [hours, setHours] = useState(24);
   const [filters, setFilters] = useState<Filters>({});
   const [syncing, setSyncing] = useState(false);
@@ -110,7 +112,7 @@ function Panel() {
   const zone = useMemo(() => zones?.find((z) => z.id === zoneId) || null, [zones, zoneId]);
   useEffect(() => { if (zone) history.replaceState(null, "", `#${encodeURIComponent(zone.name)}`); }, [zone]);
 
-  const selectZone = (id: string) => { setZoneId(id); setFilters({}); };
+  const selectZone = (id: string) => { setZoneId(id); setFilters({}); setPage("zone"); };
   const goEvents = (f: Filters, h?: number) => { if (h) setHours(h); setFilters((cur) => ({ ...cur, ...f })); setTab("events"); };
   const investigate = (ip: string) => { setInvestigateIp(ip); setTab("ip"); };
 
@@ -158,7 +160,7 @@ function Panel() {
                 <Sidebar.MenuItem key={z.id}>
                   <Sidebar.MenuButton
                     icon={z.events_error || z.config_error ? <WarningCircleIcon className="text-kumo-danger" /> : GlobeIcon}
-                    active={z.id === zoneId}
+                    active={page === "zone" && z.id === zoneId}
                     tooltip={z.name}
                     onClick={() => selectZone(z.id)}
                   >
@@ -174,6 +176,18 @@ function Panel() {
               <div className="px-2"><Text variant="secondary" size="xs">Nenhum domínio sincronizado.</Text></div>
             )}
           </Sidebar.Group>
+          {analyst && (
+            <Sidebar.Group>
+              <Sidebar.GroupLabel>Painel</Sidebar.GroupLabel>
+              <Sidebar.Menu>
+                <Sidebar.MenuItem>
+                  <Sidebar.MenuButton icon={GearSixIcon} active={page === "settings"} tooltip="Configurações do painel" onClick={() => setPage("settings")}>
+                    Configurações do painel
+                  </Sidebar.MenuButton>
+                </Sidebar.MenuItem>
+              </Sidebar.Menu>
+            </Sidebar.Group>
+          )}
         </Sidebar.Content>
         <Sidebar.Footer>
           <div className="flex items-center justify-between gap-2 px-1">
@@ -205,7 +219,7 @@ function Panel() {
             />
           )}
 
-          {!zone ? (
+          {page === "settings" && analyst ? <PanelSettings /> : !zone ? (
             zones && (
               <Empty
                 size="lg"
@@ -264,7 +278,7 @@ function Panel() {
                 {tab === "events" && <Events zoneId={zone.id} hours={hours} filters={filters} setFilters={setFilters} onInvestigate={investigate} />}
                 {tab === "actions" && <Actions zoneId={zone.id} hours={hours} dark={dark} onFilter={(f) => goEvents(f)} />}
                 {tab === "hunting" && <Hunting zoneId={zone.id} hours={hours} dark={dark} onInvestigate={investigate} />}
-                {tab === "ip" && <Investigate ip={investigateIp} setIp={setInvestigateIp} hours={hours} dark={dark} />}
+                {tab === "ip" && <Investigate ip={investigateIp} setIp={setInvestigateIp} hours={hours} dark={dark} zoneId={zone.id} zoneName={zone.name} />}
                 {tab === "traffic" && <Traffic zoneId={zone.id} hours={hours} dark={dark} />}
                 {tab === "health" && analyst && <Health dark={dark} />}
                 {tab === "advanced" && <Advanced zoneId={zone.id} hours={hours} plan={zone.plan} />}

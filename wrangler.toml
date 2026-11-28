@@ -40,6 +40,8 @@ ALLOWED_ZONES = ""
 ANALYSTS = ""
 # Zonas por usuário/grupo (JSON). Ex.: '{"group:soc":["*"],"ana@empresa.com":["exemplo.com"]}'. Vazio = todas para todos.
 ZONE_ACL = ""
+# Edição na Cloudflare pelo painel. "true" liga (o token precisa das permissões de Edit). Opcional: secret CF_API_TOKEN_WRITE.
+ALLOW_WRITE = "false"
 # Retenção local dos eventos no D1 (dias). Os eventos têm IP e user-agent (dados pessoais).
 RETENTION_DAYS = "90"
 # Na primeira coleta de uma zona, quantas horas para trás buscar (máx. ~720 = 30 dias)

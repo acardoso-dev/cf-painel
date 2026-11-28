@@ -84,6 +84,37 @@ O Worker **valida a assinatura do JWT do Access** em toda requisição, inclusiv
 | `BACKFILL_HOURS` | Quanto buscar para trás na primeira coleta |
 | `CF_API_TOKEN` | **secret** (`wrangler secret put`) |
 
+## Configurações do painel
+
+Menu lateral **Painel → Configurações do painel** (só analistas). Os valores ficam no D1 e têm prioridade sobre o `wrangler.toml` (valem em até 1 min, sem deploy):
+
+| Aba | O que edita |
+|---|---|
+| Hunting e incidentes | Allowlist do hunting (IPs exatos, um por linha) e eventos mínimos para incidente por volume |
+| Dados | Retenção dos eventos (7 a 365 dias) |
+| Acesso | Analistas e zonas por usuário/grupo (`ZONE_ACL`). Exige ver todas as zonas; a lista de analistas precisa incluir quem salva |
+| Edição na Cloudflare | Estado da edição e as permissões de token necessárias |
+| Auditoria | Toda alteração: quem, quando, antes, depois e resultado |
+
+"Voltar ao wrangler.toml" apaga o valor salvo no painel.
+
+## Edição na Cloudflare (opcional)
+
+Desligada por padrão. Para ligar:
+
+1. Dê ao token (ou a um token separado, gravado como `CF_API_TOKEN_WRITE`) só as permissões que for usar: **Firewall Services:Edit** (regras de IP), **Zone WAF:Edit** (custom rules), **Zone Settings:Edit** e **DNS:Edit**.
+2. Em `[vars]`: `ALLOW_WRITE = "true"` e `npm run deploy`.
+3. Aplique a migração: `npx wrangler d1 execute cf-waf-panel --remote --file=migrations/0005_config_write.sql`.
+
+| Onde | Ação |
+|---|---|
+| Configuração de regras | Ativar/desativar custom rules e trocar a ação (block, desafios, log); criar e remover IP Access Rules |
+| Incidentes e Investigação de IP | Bloquear/desafiar IP ou ASN com validade; a ação entra no histórico do incidente |
+| Configurações (zona) | Nível de segurança, Under Attack, SSL, TLS mínimo, TLS 1.3, HTTPS, HSTS e outros |
+| DNS | Ligar/desligar proxy; editar conteúdo, TTL e comentário (A, AAAA, CNAME, TXT) |
+
+Proteções: só analistas e nas zonas liberadas; confirmação com antes → depois; listas fechadas de valores; IPs da allowlist não podem ser bloqueados; até 30 alterações por hora por usuário; regras de IP com validade são removidas pelo cron; tudo vai para a auditoria. Para desligar na hora: `ALLOW_WRITE = "false"` e deploy.
+
 ## Segurança
 
 - **Autenticação:** Cloudflare Access na frente e o Worker revalida o JWT (RS256, `aud`, `iss`, `exp`) em toda requisição, inclusive arquivos estáticos. Falha fechado sem `ACCESS_AUD`.

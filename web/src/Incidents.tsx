@@ -9,6 +9,7 @@ import {
 import { ACTION_LABELS, actionClass, api, fmtDt, fmtN, qs, type ActionClass, type Filters } from "./lib";
 import { ActionBadge, DataTable, ErrorBanner, Heat, IpLink, Kpi, Loading, Mono, Section, SeverityBadge, pct, useAnalyst, useApi } from "./ui";
 import { MultiSeries, SankeyFlow, actionColor, type SankeyData } from "./charts";
+import { IpRuleDialog, useCanWrite } from "./write";
 
 interface Incident {
   id: number; zone_id: string; zone_name: string; kind: "ip" | "campaign"; corr_key: string; title: string; severity: string;
@@ -146,6 +147,8 @@ function IncidentPage({ id, dark, onBack, onOpen, onInvestigate, onFilter }: {
   onInvestigate: (ip: string) => void; onFilter: (f: Filters, hours?: number) => void;
 }) {
   const analyst = useAnalyst();
+  const { can } = useCanWrite();
+  const [block, setBlock] = useState<{ target: string; value: string } | null>(null);
   const [tab, setTab] = useState<PageTab>("story");
   const [reload, setReload] = useState(0);
   const [assignee, setAssignee] = useState<string | null>(null);
@@ -296,17 +299,22 @@ function IncidentPage({ id, dark, onBack, onOpen, onInvestigate, onFilter }: {
 
       {tab === "evidence" && (
         <>
-          <Section title="Resposta sugerida" description={data.response.note}>
+          <IpRuleDialog open={!!block} onOpenChange={(o) => !o && setBlock(null)} zoneId={inc.zone_id} zoneName={inc.zone_name}
+            initial={block ? { ...block, notes: `Incidente #${inc.id}` } : undefined} incidentId={inc.id} onDone={() => setReload((n) => n + 1)} />
+          <Section title="Resposta sugerida" description={can ? "Bloqueie direto daqui (fica no histórico do incidente) ou copie a expressão para uma custom rule." : data.response.note}>
             <ClipboardText text={data.response.blockRule} />
             <div className="mt-2 flex flex-wrap gap-2">
               {inc.ips.slice(0, 3).map((ip) => <Button key={ip} size="xs" variant="secondary" onClick={() => onInvestigate(ip)}>Investigar {ip}</Button>)}
               <Button size="xs" variant="ghost" onClick={() => onFilter(inc.kind === "ip" ? { ip: inc.ips[0] } : { asn: inc.asn || "" }, 168)}>Ver eventos (Go hunt)</Button>
+              {can && inc.kind === "ip" && inc.ips[0] && <Button size="xs" variant="destructive" onClick={() => setBlock({ target: "ip", value: inc.ips[0] })}>Bloquear {inc.ips[0]}</Button>}
+              {can && inc.kind === "campaign" && inc.asn && <Button size="xs" variant="destructive" onClick={() => setBlock({ target: "asn", value: `AS${inc.asn}` })}>Bloquear AS{inc.asn}</Button>}
             </div>
           </Section>
           <Section title="IPs" flush>
             <DataTable rows={data.evidence.ips} cols={[
               { key: "value", label: "IP", render: (r) => <IpLink ip={r.value} onInvestigate={onInvestigate} /> },
               { key: "verdict", label: "Veredito", render: (r) => verdictSelect("ip", r.value) },
+              ...(can ? [{ key: "block", label: "", render: (r: any) => <Button size="xs" variant="ghost" onClick={() => setBlock({ target: "ip", value: r.value })}>Bloquear</Button> }] : []),
               { key: "country", label: "País" },
               { key: "asn", label: "ASN", render: (r) => r.asn ? `AS${r.asn}` : "—" },
               { key: "n", label: "Eventos", num: true },

@@ -19,6 +19,11 @@ const EVENT_PT: Record<string, [string, string]> = {
   write: ["Alteração feita pelo painel", "Regras, DNS, configurações, acessos e a própria configuração de alertas."],
   token: ["Token da Cloudflare", "Expira em até 14 dias ou ficou inativo."],
   ingest: ["Coleta parada", "Uma zona ficou mais de 90 min sem coletar eventos, ou com erro."],
+  drift: ["Mudança feita fora do painel", "DNS, regras ou configurações alteradas direto na Cloudflare (deriva de configuração)."],
+  exposure: ["Exposição grave", "IP de origem vazando, CNAME órfão ou outro achado de severidade alta (varredura diária)."],
+  ct: ["Certificado para nome desconhecido", "Certificate Transparency: certificado novo para um subdomínio sem registro DNS."],
+  noc: ["NOC e login", "Pico de tráfego, 5xx alto, credential stuffing ou força bruta."],
+  cfaudit: ["Ação sensível na conta Cloudflare", "Tokens, membros, MFA, cobrança, exclusões (log de auditoria da conta)."],
 };
 
 async function send(path: string, method: "PUT" | "POST", body: unknown) {

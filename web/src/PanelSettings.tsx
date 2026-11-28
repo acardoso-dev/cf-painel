@@ -7,6 +7,7 @@ import { api, fmtDt } from "./lib";
 import { DataTable, ErrorBanner, Loading, Mono, useApi } from "./ui";
 import type { Catalog } from "./write";
 import { AlertsTab } from "./AlertsTab";
+import { CfAudit } from "./CfAudit";
 
 interface Item {
   key: string; label: string; help: string; kind: "list-ip" | "int" | "entries" | "json-acl";
@@ -186,7 +187,7 @@ export function PanelSettings() {
       <div className="overflow-x-auto">
         <Tabs variant="underline" value={tab} onValueChange={(v) => setTab(String(v))} tabs={[
           { value: "hunting", label: "Hunting e incidentes" }, { value: "dados", label: "Dados" },
-          { value: "acesso", label: "Acesso" }, { value: "alerts", label: "Alertas" }, { value: "write", label: "Edição na Cloudflare" }, { value: "audit", label: "Auditoria" },
+          { value: "acesso", label: "Acesso" }, { value: "alerts", label: "Alertas" }, { value: "write", label: "Edição na Cloudflare" }, { value: "audit", label: "Auditoria" }, { value: "cfaudit", label: "Audit Cloudflare" },
         ]} />
       </div>
       {(tab === "hunting" || tab === "dados" || tab === "acesso") && (
@@ -199,6 +200,7 @@ export function PanelSettings() {
       {tab === "alerts" && <AlertsTab canEdit={data.me.scope === "all"} />}
       {tab === "write" && <WriteStatus w={data.write} />}
       {tab === "audit" && <Audit />}
+      {tab === "cfaudit" && <CfAudit />}
     </div>
   );
 }

@@ -1,4 +1,7 @@
 import { runAlertChecks } from "./alerts";
+import { runNocChecks } from "./noc";
+import { runCfAuditChecks } from "./cfaudit";
+import { scanAllZones } from "./exposure";
 import type { Env } from "./env";
 import { accessToken, verifyAccess } from "./access";
 import { resolvePrincipal } from "./authz";
@@ -84,6 +87,15 @@ export default {
         } else {
           const r = await syncAllEvents(env, budget);
           console.log("events", JSON.stringify({ ...r, subrequests: meter.subrequests, written: meter.rowsWritten }));
+          // Janela 30-39: verificações de NOC/login e auditoria da conta (1x/h) e, às 07h UTC, varredura de exposição/CT (1x/dia).
+          if (minute >= 30 && minute < 40) {
+            await runNocChecks(env).catch((e) => console.error("noc:", (e as Error).message));
+            await runCfAuditChecks(env);
+            if (new Date(event.scheduledTime).getUTCHours() === 7) {
+              const ex = await scanAllZones(env).catch((e) => `erro: ${(e as Error).message}`);
+              console.log("exposure", ex);
+            }
+          }
         }
       } catch (e) {
         console.error("scheduled:", (e as Error).message);

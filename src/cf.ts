@@ -163,3 +163,6 @@ export interface IpAccessRule {
   scope?: { type?: string };
 }
 export interface ZoneSetting { id: string; value: unknown }
+
+/** GET genérico que devolve o corpo inteiro (result + result_info). */
+export const cfFetchJson = <T>(env: Env, path: string) => call<T>(env, path);

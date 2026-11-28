@@ -108,6 +108,14 @@ Em **Configurações do painel → Alertas**. Tipos: incidente novo (severidade 
 - As URLs dos webhooks são credenciais: o painel só mostra o host e o fim. Prefira defini-las como secrets (`wrangler secret put ALERT_TEAMS_WEBHOOK` e `ALERT_SLACK_WEBHOOK`), que têm prioridade e não ficam no D1.
 - Aplique a migração: `npx wrangler d1 execute cf-waf-panel --remote --file=migrations/0006_alerts.sql`.
 
+## Postura, exposição, NOC e auditoria da conta
+
+- **Postura** (aba por zona): checklist com nota (TLS, WAF, DNS, SPF/DMARC, origem), achados de exposição e mudanças de configuração. Mudança feita fora do painel gera alerta `drift`.
+- **Exposição**: IP de origem em registros sem proxy, SPF ou MX; CNAME órfão (DNS-over-HTTPS da Cloudflare); nomes novos em Certificate Transparency (Cert Spotter; opcional o secret `CERTSPOTTER_API_KEY`). Varredura diária às 07h UTC.
+- **Login e NOC**: credential stuffing, força bruta, pico de tráfego e 5xx (GraphQL Analytics; exige permissão Analytics Read). Verificação a cada hora.
+- **Audit Cloudflare** (Configurações): log de auditoria da conta; exige token com Account Settings: Read. Ações de token, membros, MFA e cobrança geram alerta `cfaudit`.
+- Aplique `migrations/0006_alerts.sql` e `migrations/0007_posture_exposure.sql` no D1 antes do deploy.
+
 ## API (uso por código)
 
 O menu **Painel → API (uso por código)** documenta todas as rotas com exemplos em curl, Python e JavaScript. Resumo: scripts entram com um *service token* do Cloudflare Access (política **Service Auth**) enviando `CF-Access-Client-Id` e `CF-Access-Client-Secret`; chamadas que alteram estado também levam `X-Requested-With: panel`. Se `ANALYSTS` estiver preenchido, inclua a identidade do token (veja `GET /api/me`) para ele poder alterar.

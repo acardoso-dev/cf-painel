@@ -21,8 +21,10 @@ import { Health, INGEST_LABEL, type BudgetInfo } from "./Health";
 import { ErrorBanner } from "./ui";
 import { PanelSettings } from "./PanelSettings";
 import { ApiDocs } from "./ApiDocs";
+import { Posture } from "./Posture";
+import { Noc } from "./Noc";
 
-type Tab = "overview" | "incidents" | "advanced" | "events" | "actions" | "hunting" | "ip" | "traffic" | "rules" | "dns" | "settings" | "health";
+type Tab = "overview" | "incidents" | "advanced" | "events" | "actions" | "hunting" | "ip" | "traffic" | "rules" | "dns" | "settings" | "posture" | "noc" | "health";
 const TABS: { value: Tab; label: string }[] = [
   { value: "overview", label: "Visão geral" },
   { value: "incidents", label: "Incidentes" },
@@ -35,6 +37,8 @@ const TABS: { value: Tab; label: string }[] = [
   { value: "rules", label: "Configuração de regras" },
   { value: "dns", label: "DNS" },
   { value: "settings", label: "Configurações" },
+  { value: "posture", label: "Postura" },
+  { value: "noc", label: "Login e NOC" },
   { value: "health", label: "Saúde da ingestão" },
 ];
 const RANGES: Record<string, string> = {
@@ -318,6 +322,8 @@ function Panel() {
                 {tab === "rules" && <Rules zoneId={zone.id} onFilter={goEvents} />}
                 {tab === "dns" && <Dns zoneId={zone.id} />}
                 {tab === "settings" && <Settings zoneId={zone.id} />}
+                {tab === "posture" && <Posture zoneId={zone.id} />}
+                {tab === "noc" && <Noc zoneId={zone.id} zoneName={zone.name} />}
               </div>
 
               <footer className="flex items-center gap-2 pt-4 text-kumo-subtle">

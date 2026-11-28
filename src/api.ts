@@ -1,0 +1,301 @@
+// Rotas /api/* do painel. Tudo lido do D1 e sempre filtrado por zone_id.
+
+import type { Env } from "./env";
+import { allowedZoneIds, cacheScope, canSeeZone, Forbidden, manualRateLimit, requireAnalyst, type Principal } from "./authz";
+import { syncAllConfig, syncAllEvents, syncOneZone } from "./sync";
+import { actionsReport, healthReport, huntingReport, ipReport, trafficReport } from "./api-hunting";
+import { getBudget, guardReport, withCache } from "./usage";
+import { advancedReport } from "./advanced";
+import { correlateAll, incidentDetail, listIncidents, sankeyReport, setVerdict, updateIncident } from "./incidents";
+
+// TTL do cache de respostas (s). A coleta roda a cada 10 min, então 5 min não esconde nada relevante.
+const TTL = { report: 300, list: 60, live: 300 };
+
+const json = (data: unknown, status = 200) =>
+  new Response(JSON.stringify(data), {
+    status,
+    headers: { "Content-Type": "application/json; charset=utf-8", "Cache-Control": "no-store" },
+  });
+
+const clampInt = (v: string | null, def: number, min: number, max: number) => {
+  const n = Number(v);
+  return Number.isFinite(n) ? Math.min(Math.max(Math.floor(n), min), max) : def;
+};
+
+async function zoneExists(env: Env, zoneId: string) {
+  return !!(await env.DB.prepare("SELECT 1 FROM zones WHERE id = ?").bind(zoneId).first());
+}
+
+/** Monta WHERE de eventos a partir dos filtros da querystring (sempre parametrizado). */
+function eventFilter(zoneId: string, p: URLSearchParams) {
+  const where: string[] = ["e.zone_id = ?"];
+  const args: unknown[] = [zoneId];
+
+  const from = p.get("from");
+  const to = p.get("to");
+  if (from && !isNaN(Date.parse(from))) { where.push("e.datetime >= ?"); args.push(new Date(from).toISOString()); }
+  else {
+    const hours = clampInt(p.get("hours"), 24, 1, 24 * 365);
+    where.push("e.datetime >= ?"); args.push(new Date(Date.now() - hours * 3600_000).toISOString());
+  }
+  if (to && !isNaN(Date.parse(to))) { where.push("e.datetime <= ?"); args.push(new Date(to).toISOString()); }
+
+  const eq: Record<string, string> = {
+    action: "e.action", source: "e.source", ip: "e.client_ip", country: "e.country",
+    host: "e.host", rule: "e.rule_id", asn: "e.client_asn", method: "e.method",
+  };
+  for (const [k, col] of Object.entries(eq)) {
+    const v = p.get(k);
+    if (v) { where.push(`${col} = ?`); args.push(v); }
+  }
+  const path = p.get("path");
+  if (path) { where.push("e.path LIKE ?"); args.push(`%${path}%`); }
+  const q = p.get("q");
+  if (q) {
+    where.push("(e.path LIKE ? OR e.query LIKE ? OR e.user_agent LIKE ? OR e.client_ip LIKE ? OR e.ray_name = ? OR e.description LIKE ?)");
+    args.push(`%${q}%`, `%${q}%`, `%${q}%`, `%${q}%`, q, `%${q}%`);
+  }
+  return { sql: where.join(" AND "), args };
+}
+
+export async function handleApi(req: Request, env: Env, ctx: ExecutionContext, who: Principal): Promise<Response> {
+  const path = new URL(req.url).pathname;
+  const ttl = path.startsWith("/api/incidents") ? 0
+    : /\/(summary|hunting|actions|sankey|advanced|events\.csv)$/.test(path) || path.startsWith("/api/ip/") ? TTL.report
+    : path.endsWith("/traffic") ? TTL.live
+    : path === "/api/me" || req.method !== "GET" ? 0 : TTL.list;
+  if (!ttl) return route(req, env, ctx, who);
+  return withCache(req, ctx, ttl, env.METER, () => route(req, env, ctx, who), cacheScope(who));
+}
+
+async function route(req: Request, env: Env, ctx: ExecutionContext, who: Principal): Promise<Response> {
+  const url = new URL(req.url);
+  const parts = url.pathname.replace(/^\/api\/?/, "").split("/").filter(Boolean);
+  const db = env.DB;
+  const allowed = await allowedZoneIds(env, who);
+  const allZones = allowed === null;
+
+  // GET /api/me
+  if (parts[0] === "me") return json({ email: who.email, role: who.role, scope: allZones ? "all" : "restricted" });
+
+  // GET /api/zones
+  if (parts[0] === "zones" && parts.length === 1) {
+    const r = await db.prepare(
+      `SELECT z.*, se.last_ts AS events_last_ts, se.last_run AS events_last_run, se.last_error AS events_error,
+              sc.last_run AS config_last_run, sc.last_error AS config_error,
+              (SELECT COUNT(*) FROM security_events e WHERE e.zone_id = z.id AND e.datetime >= ?) AS events_24h
+         FROM zones z
+         LEFT JOIN sync_state se ON se.zone_id = z.id AND se.kind = 'events'
+         LEFT JOIN sync_state sc ON sc.zone_id = z.id AND sc.kind = 'config'
+        ORDER BY z.name`,
+    ).bind(new Date(Date.now() - 86400_000).toISOString()).all<{ id: string }>();
+    return json(r.results.filter((z) => canSeeZone(allowed, z.id)));
+  }
+
+  // POST /api/sync  (todas as zonas)  |  POST /api/zones/:id/sync
+  if (req.method === "POST" && parts[0] === "sync") {
+    requireAnalyst(who);
+    if (!allZones) throw new Forbidden("Sincronização geral exige acesso a todas as zonas; sincronize a zona selecionada.");
+    await manualRateLimit(env, who);
+    // Executa dentro desta requisição (e do orçamento dela) para o consumo ser medido corretamente.
+    const b = await getBudget(env, env.DB);
+    const cfg = await syncAllConfig(env, b);
+    const ev = await syncAllEvents(env, b);
+    const deferred = [...Object.values(cfg), ...Object.values(ev.results)].filter((v) => String(v).startsWith("adiado")).length;
+    return json({
+      ok: true,
+      message: ev.paused
+        ? "Configuração atualizada. Eventos pausados: cota diária de escrita do D1 perto do limite."
+        : deferred ? `Sincronizado parcialmente; ${deferred} item(ns) ficam para a próxima coleta automática (limite por execução do plano gratuito).`
+        : "Sincronização concluída.",
+    }, 200);
+  }
+
+  // Incidentes
+  if (parts[0] === "incidents") {
+    const readBody = async () => {
+      const t = await req.text();
+      if (t.length > 20_000) throw Object.assign(new Error("corpo grande demais"), { status: 413 });
+      try { return JSON.parse(t || "{}"); } catch { return {}; }
+    };
+    if (parts.length === 1 && req.method === "GET") {
+      const rows = await listIncidents(env, url.searchParams);
+      return json(rows.filter((r: { zone_id: string }) => canSeeZone(allowed, r.zone_id)));
+    }
+    if (parts[1] === "correlate" && req.method === "POST") {
+      requireAnalyst(who);
+      if (!allZones) throw new Forbidden("Correlação manual exige acesso a todas as zonas.");
+      await manualRateLimit(env, who);
+      return json({ ok: true, result: await correlateAll(env, env.METER) });
+    }
+    const id = Number(parts[1]);
+    if (!Number.isInteger(id) || id <= 0) return json({ error: "id inválido" }, 400);
+    const owner = await db.prepare("SELECT zone_id FROM incidents WHERE id = ?").bind(id).first<{ zone_id: string }>();
+    if (!owner || !canSeeZone(allowed, owner.zone_id)) return json({ error: "incidente não encontrado" }, 404);
+    if (parts.length === 2 && req.method === "GET") {
+      const d = await incidentDetail(env, id);
+      return d ? json(d) : json({ error: "incidente não encontrado" }, 404);
+    }
+    if (req.method !== "GET") requireAnalyst(who);
+    if (parts.length === 2 && req.method === "PATCH") return updateIncident(env, id, who.email, await readBody());
+    if (parts[2] === "verdict" && req.method === "POST") return setVerdict(env, id, who.email, await readBody());
+    return json({ error: "rota não encontrada" }, 404);
+  }
+
+  // GET /api/health
+  if (parts[0] === "health") { requireAnalyst(who); return json(await healthReport(env)); }
+  if (parts[0] === "usage") return json(await getBudget(env, env.DB));
+
+  // GET /api/ip/:ip  (investigação entre todas as zonas no escopo)
+  if (parts[0] === "ip" && parts[1]) {
+    const hours = clampInt(url.searchParams.get("hours"), 720, 1, 24 * 365);
+    await guardReport(env, env.DB, null, hours, 1); // consultas por IP usam o índice (client_ip, datetime); só o "mesmo ASN" varre o período
+    try {
+      return json(await ipReport(env, decodeURIComponent(parts[1]), hours, allowed));
+    } catch (e) { return json({ error: (e as Error).message }, 400); }
+  }
+
+  if (parts[0] !== "zones" || !parts[1]) return json({ error: "rota não encontrada" }, 404);
+  const zoneId = parts[1];
+  if (!/^[a-f0-9]{32}$/.test(zoneId) || !canSeeZone(allowed, zoneId) || !(await zoneExists(env, zoneId))) {
+    return json({ error: "zona não encontrada ou fora do escopo" }, 404);
+  }
+  const sub = parts[2] ?? "";
+  const p = url.searchParams;
+
+  if (req.method === "POST" && sub === "sync") {
+    requireAnalyst(who);
+    await manualRateLimit(env, who);
+    await syncOneZone(env, zoneId);
+    return json({ ok: true, message: "Sincronização da zona concluída." }, 200);
+  }
+
+  switch (sub) {
+    case "advanced":
+      return json(await advancedReport(env, zoneId, clampInt(p.get("hours"), 24, 1, 24 * 365), p.has("fresh")));
+    case "sankey":
+      return json(await sankeyReport(env, zoneId, p.get("kind") || "origin", clampInt(p.get("hours"), 24, 1, 24 * 365)));
+    case "actions": {
+      const h = clampInt(p.get("hours"), 24, 1, 24 * 365);
+      await guardReport(env, env.DB, [zoneId], h, 5);
+      return json(await actionsReport(env, zoneId, h));
+    }
+    case "hunting":
+      await guardReport(env, env.DB, [zoneId], clampInt(p.get("hours"), 24, 1, 24 * 365), 10);
+      return json(await huntingReport(env, zoneId, p));
+    case "traffic":
+      return json(await trafficReport(env, zoneId, clampInt(p.get("hours"), 24, 1, 24 * 365)));
+    case "dns": {
+      const r = await db.prepare(
+        "SELECT type, name, content, proxied, ttl, comment, modified_on FROM dns_records WHERE zone_id = ? ORDER BY name, type",
+      ).bind(zoneId).all();
+      return json(r.results);
+    }
+
+    case "rules": {
+      // Hits dos últimos 7 dias numa única varredura agrupada (em vez de uma subconsulta por regra).
+      await guardReport(env, env.DB, [zoneId], 168, 1);
+      const [rulesets, rules, iar, hits] = await db.batch([
+        db.prepare("SELECT * FROM rulesets WHERE zone_id = ? ORDER BY kind DESC, phase").bind(zoneId),
+        db.prepare("SELECT * FROM rules WHERE zone_id = ? ORDER BY phase, position").bind(zoneId),
+        db.prepare("SELECT * FROM ip_access_rules WHERE zone_id = ? ORDER BY modified_on DESC").bind(zoneId),
+        db.prepare("SELECT rule_id, COUNT(*) AS n FROM security_events WHERE zone_id = ? AND datetime >= ? GROUP BY rule_id")
+          .bind(zoneId, new Date(Date.now() - 7 * 86400_000).toISOString()),
+      ]);
+      const h = new Map((hits.results as { rule_id: string; n: number }[]).map((r) => [r.rule_id, r.n]));
+      return json({
+        rulesets: rulesets.results,
+        rules: (rules.results as { id: string }[]).map((r) => ({ ...r, hits_7d: h.get(r.id) ?? 0 })),
+        ip_access_rules: iar.results,
+      });
+    }
+
+    case "settings": {
+      const r = await db.prepare("SELECT setting_id, value FROM zone_settings WHERE zone_id = ? ORDER BY setting_id")
+        .bind(zoneId).all<{ setting_id: string; value: string }>();
+      return json(r.results.map((s) => ({ id: s.setting_id, value: safeParse(s.value) })));
+    }
+
+    case "summary": {
+      await guardReport(env, env.DB, [zoneId], clampInt(p.get("hours"), 24, 1, 24 * 365), 10);
+      const f = eventFilter(zoneId, p);
+      const hours = clampInt(p.get("hours"), 24, 1, 24 * 365);
+      const bucketLen = hours <= 72 ? 13 : 10; // hora ou dia
+      const top = (col: string, n = 10) =>
+        db.prepare(`SELECT ${col} AS key, COUNT(*) AS n FROM security_events e WHERE ${f.sql} AND ${col} IS NOT NULL AND ${col} <> ''
+                    GROUP BY ${col} ORDER BY n DESC LIMIT ${n}`).bind(...f.args);
+      const [total, byAction, bySource, countries, ips, paths, hosts, asns, rulesTop, timeline] = await db.batch([
+        db.prepare(`SELECT COUNT(*) AS n, COUNT(DISTINCT client_ip) AS ips FROM security_events e WHERE ${f.sql}`).bind(...f.args),
+        top("e.action", 20),
+        top("e.source", 20),
+        top("e.country"),
+        db.prepare(`SELECT client_ip AS key, COUNT(*) AS n, MAX(country) AS country, MAX(client_asn) AS asn,
+                           MAX(datetime) AS last_seen
+                      FROM security_events e WHERE ${f.sql} AND client_ip IS NOT NULL
+                     GROUP BY client_ip ORDER BY n DESC LIMIT 15`).bind(...f.args),
+        top("e.path"),
+        top("e.host"),
+        db.prepare(`SELECT client_asn AS key, MAX(client_asn_desc) AS label, COUNT(*) AS n
+                      FROM security_events e WHERE ${f.sql} AND client_asn IS NOT NULL
+                     GROUP BY client_asn ORDER BY n DESC LIMIT 10`).bind(...f.args),
+        db.prepare(`SELECT e.rule_id AS key, COALESCE(MAX(r.description), MAX(e.description)) AS label,
+                           MAX(e.source) AS source, COUNT(*) AS n
+                      FROM security_events e LEFT JOIN rules r ON r.zone_id = e.zone_id AND r.id = e.rule_id
+                     WHERE ${f.sql} AND e.rule_id <> ''
+                     GROUP BY e.rule_id ORDER BY n DESC LIMIT 10`).bind(...f.args),
+        db.prepare(`SELECT substr(datetime, 1, ${bucketLen}) AS bucket, action, COUNT(*) AS n
+                      FROM security_events e WHERE ${f.sql}
+                     GROUP BY bucket, action ORDER BY bucket`).bind(...f.args),
+      ]);
+      return json({
+        bucket: bucketLen === 13 ? "hour" : "day",
+        total: total.results[0],
+        byAction: byAction.results, bySource: bySource.results, countries: countries.results,
+        ips: ips.results, paths: paths.results, hosts: hosts.results, asns: asns.results,
+        rules: rulesTop.results, timeline: timeline.results,
+      });
+    }
+
+    case "events": {
+      await guardReport(env, env.DB, [zoneId], clampInt(p.get("hours"), 24, 1, 24 * 365), 2);
+      const f = eventFilter(zoneId, p);
+      const limit = clampInt(p.get("limit"), 100, 1, 500);
+      const offset = clampInt(p.get("offset"), 0, 0, 1_000_000);
+      const [rows, count] = await db.batch([
+        db.prepare(`SELECT e.*, r.description AS rule_description FROM security_events e
+                      LEFT JOIN rules r ON r.zone_id = e.zone_id AND r.id = e.rule_id
+                     WHERE ${f.sql} ORDER BY e.datetime DESC LIMIT ${limit} OFFSET ${offset}`).bind(...f.args),
+        db.prepare(`SELECT COUNT(*) AS n FROM security_events e WHERE ${f.sql}`).bind(...f.args),
+      ]);
+      return json({ total: (count.results[0] as any)?.n ?? 0, rows: rows.results });
+    }
+
+    case "events.csv": {
+      await guardReport(env, env.DB, [zoneId], clampInt(p.get("hours"), 24, 1, 24 * 365), 1);
+      const f = eventFilter(zoneId, p);
+      const r = await db.prepare(
+        `SELECT datetime, ray_name, action, source, rule_id, description, client_ip, client_asn, country, host,
+                method, path, query, user_agent, edge_status
+           FROM security_events e WHERE ${f.sql} ORDER BY datetime DESC LIMIT 50000`,
+      ).bind(...f.args).all<Record<string, unknown>>();
+      const cols = ["datetime", "ray_name", "action", "source", "rule_id", "description", "client_ip", "client_asn",
+        "country", "host", "method", "path", "query", "user_agent", "edge_status"];
+      const esc = (v: unknown) => {
+        let s = v == null ? "" : String(v);
+        if (/^[=+\-@\t\r]/.test(s)) s = "'" + s; // evita CSV injection no Excel
+        return `"${s.replace(/"/g, '""')}"`;
+      };
+      const body = [cols.join(","), ...r.results.map((row) => cols.map((c) => esc(row[c])).join(","))].join("\n");
+      return new Response(body, {
+        headers: {
+          "Content-Type": "text/csv; charset=utf-8",
+          "Content-Disposition": `attachment; filename="waf-events-${zoneId}.csv"`,
+          "Cache-Control": "no-store",
+        },
+      });
+    }
+  }
+  return json({ error: "rota não encontrada" }, 404);
+}
+
+function safeParse(s: string) { try { return JSON.parse(s); } catch { return s; } }

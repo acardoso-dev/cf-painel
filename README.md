@@ -1,0 +1,192 @@
+# Painel Cloudflare — DNS, Regras e Eventos WAF por domínio
+
+Painel em **Cloudflare Workers + D1**, protegido por **Cloudflare Access**. Ele lê, pela API, os dados de zonas que ficam em **outra conta** (a dos administradores) e mostra tudo separado por domínio:
+
+- **Visão geral**: eventos de segurança por hora ou dia, ação, serviço, top IPs, regras, países, ASNs, paths e hosts. Clicar em qualquer item filtra os eventos.
+- **Eventos WAF**: busca, filtros, detalhe de cada evento (Ray ID, regra, IP, ASN, UA…) e exportação em CSV.
+- **Regras**: custom rules, exceções e execução de managed rules, rate limiting e demais rulesets da zona, com *hits nos últimos 7 dias*; também IP Access Rules.
+- **DNS**: registros com destaque para o que é *proxied* (passa pelo WAF) e o que é *DNS only* (exposto direto).
+- **Configurações**: SSL/TLS, TLS mínimo, HSTS, security level etc.
+
+```
+ Conta dos admins (zonas)            Sua conta
+ ┌──────────────────────┐   API    ┌──────────────────────────────────────┐
+ │ api.cloudflare.com   │◀─────────│ Worker (cron 10 min / 1 h)           │
+ │  REST + GraphQL      │  token   │   ├─ grava no D1                      │
+ └──────────────────────┘ read-only│   └─ serve o painel + /api/*          │
+                                   │ Cloudflare Access na frente + JWT    │
+                                   └──────────────────────────────────────┘
+```
+
+## 1. Token a pedir aos administradores
+
+**My Profile → API Tokens → Create Custom Token**. Todas as permissões são de leitura:
+
+| Tipo | Permissão | Nível |
+|---|---|---|
+| Zone | Zone | Read |
+| Zone | DNS | Read |
+| Zone | Analytics | Read |
+| Zone | Firewall Services | Read |
+| Zone | Zone WAF | Read |
+| Zone | Zone Settings | Read |
+| Zone | Config Rules / Transform Rules / Dynamic URL Redirects | Read *(opcional, para ver esses rulesets)* |
+
+- **Zone Resources**: *Include → Specific zone* → só os domínios que você deve ver. **É aqui que acontece a segregação.**
+- **Client IP filtering**: deixe vazio. O Worker não tem IP de saída fixo.
+- **TTL**: defina uma data de expiração (ex.: 90 dias) e combine a rotação.
+- Peça que o token seja enviado por um canal seguro (cofre de senhas, não por e-mail ou chat).
+
+Se o token não tiver alguma das permissões, o painel continua funcionando e mostra o erro da parte que faltou no cabeçalho da zona.
+
+## 2. Deploy (na sua conta)
+
+```bash
+npm install
+npx wrangler login
+
+# Banco D1
+npx wrangler d1 create cf-waf-panel        # copie o database_id para o wrangler.toml
+npm run db:init                            # cria as tabelas (remoto)
+
+# Token (fica como secret, criptografado)
+npx wrangler secret put CF_API_TOKEN
+
+npm run deploy
+```
+
+## 3. Cloudflare Access (obrigatório)
+
+1. **Zero Trust → Access → Applications → Add → Self-hosted**.
+2. Domínio: o do Worker (`cf-waf-panel.<sua-conta>.workers.dev` ou o domínio próprio que você configurou em `[[routes]]`).
+3. Política: *Allow* → Emails / grupo do IdP (ex.: só o time de segurança). Se quiser, exija MFA.
+4. Copie o **Application Audience (AUD) Tag** e o **team domain** (`<time>.cloudflareaccess.com`) para o `wrangler.toml` (`ACCESS_AUD`, `ACCESS_TEAM_DOMAIN`) e rode `npm run deploy` de novo.
+
+O Worker **valida a assinatura do JWT do Access** em toda requisição, inclusive HTML, JS e CSS (`run_worker_first = true`). Se `ACCESS_AUD` não estiver configurado, ele **nega tudo**, ou seja, falha fechado.
+
+> Com domínio próprio, mantenha `workers_dev = false` (padrão deste repositório) para não deixar uma segunda URL publicada.
+
+## 4. Primeira carga
+
+- Clique em **⟳ Sincronizar tudo** no painel, ou aguarde o cron.
+- Na primeira coleta de cada zona, o painel busca `BACKFILL_HOURS` (padrão 72 h, máx. ~720 h). A Cloudflare guarda esses eventos por cerca de 31 dias. A partir daí, o histórico fica no seu D1 até `RETENTION_DAYS` (padrão 90).
+
+## Variáveis (`wrangler.toml`)
+
+| Variável | Uso |
+|---|---|
+| `ACCESS_TEAM_DOMAIN` | `<time>.cloudflareaccess.com` |
+| `ACCESS_AUD` | AUD tag da aplicação do Access |
+| `ALLOWED_ZONES` | Lista opcional de domínios (vírgula). Restringe ainda mais o que o painel mostra, mesmo que o token veja mais |
+| `RETENTION_DAYS` | Retenção dos eventos no D1 (padrão 90 dias; os eventos têm IP e user-agent de visitantes, que são dados pessoais) |
+| `ANALYSTS` | Quem pode alterar: e-mails, `@dominio.com` ou `group:<grupo do IdP>`, separados por vírgula. Vazio = todos os usuários do Access são analistas |
+| `ZONE_ACL` | JSON com as zonas por usuário ou grupo, ex.: `{"group:soc":["*"],"ana@empresa.com":["exemplo.com"]}`. Vazio = todos veem todas. JSON inválido fecha tudo |
+| `BACKFILL_HOURS` | Quanto buscar para trás na primeira coleta |
+| `CF_API_TOKEN` | **secret** (`wrangler secret put`) |
+
+## Segurança
+
+- **Autenticação:** Cloudflare Access na frente e o Worker revalida o JWT (RS256, `aud`, `iss`, `exp`) em toda requisição, inclusive arquivos estáticos. Falha fechado sem `ACCESS_AUD`.
+- **Papéis:** *analista* sincroniza, correlaciona, faz triagem e dá vereditos; *leitor* só consulta. O Worker recusa (403) o que o papel não permite, e a interface esconde esses botões.
+- **Zonas por usuário:** `ZONE_ACL` limita zonas, incidentes, investigação de IP e o cache de respostas (a chave do cache inclui o perfil). Grupos vêm de `/cdn-cgi/access/get-identity`.
+- **Ações manuais:** no máximo uma sincronização ou correlação manual a cada 5 min por usuário; a coleta automática não é afetada.
+- **Erros:** respostas 5xx trazem só uma referência (ray id); o detalhe fica no log do Worker.
+- **CSRF / navegador:** escrita exige `X-Requested-With: panel`; CSP restrita, `frame-ancestors 'none'`, nosniff, `no-referrer`.
+- **Token:** somente leitura e limitado às zonas. Guarde só como secret `CF_API_TOKEN`; nunca em arquivo versionado.
+
+## Observações importantes
+
+- **Dados amostrados**: o dataset `firewallEventsAdaptive` (o mesmo da tela *Security Events*) pode ser amostrado em volumes altos. O campo `sample_interval` aparece no detalhe do evento. Para perícia com log 100% completo, a fonte continua sendo o Logpush/Sentinel.
+- **Limites**: o Worker lê da API os limites da zona (`maxDuration`, `maxPageSize`, `notOlderThan`) e se ajusta a eles. Com muitos domínios ou muito volume, use o **Workers Paid**, porque o plano Free tem limites baixos de CPU e de subrequests.
+- **Campos**: se algum campo estendido do GraphQL (host, método, status, ruleset) não existir para o seu plano, a coleta cai automaticamente para o conjunto básico e registra um aviso no log.
+- **Desenvolvimento local**: copie `.dev.vars.example` para `.dev.vars`. O bypass do Access só funciona em `localhost`.
+- **Logs**: `npx wrangler tail` ou Workers → Observability.
+
+## Abas de análise (inspiradas no workbook "WB Cloudflare WAF - Hunting & Security")
+
+| Aba | O que mostra |
+|---|---|
+| Ações e regras | ações por produto, regras mais acionadas, regras em **log** candidatas a promoção, **exceções** (skip/allow) que deixaram passar sinal de ataque, eficácia dos challenges por host |
+| Hunting | técnicas MITRE (T1190, T1595.003, T1595.002, T1110, T1499), **triagem de IPs por severidade** (Crítica/Alta/Média/Baixa), payloads, sondagem de arquivos sensíveis, ferramentas por user-agent, força bruta e picos de volume |
+| Investigação de IP | cruza todos os domínios: linha do tempo, ações, paths, regras, UAs, técnicas, IPs do mesmo ASN e links para AbuseIPDB/VirusTotal/GreyNoise/Shodan/Radar |
+| Origem e desempenho | consulta **ao vivo** (`httpRequestsAdaptiveGroups`): status HTTP, erros 52x por host, paths lentos, cache, TLS, protocolo, hosts e países — depende do plano da zona |
+| Saúde da ingestão | estado da coleta por domínio, eventos por hora, erros, configuração |
+
+O motor de hunting (`src/hunting.ts`) usa as listas do documento de hunting da `Cloudflare_CL` (caminhos sensíveis, payloads, scanners) e classifica cada evento na coleta (colunas `hunt_flags`, `mitre`, `hunt_match`). IPs conhecidos podem ser excluídos com `HUNT_ALLOWLIST` no `wrangler.toml`.
+
+> Limitação: os eventos vêm da GraphQL (`firewallEventsAdaptive`), ou seja, só requisições que **acionaram** algum produto de segurança. Attack Score, Bot Score e JA4 por requisição exigem o Logpush `http_requests` (Enterprise).
+
+Banco criado antes desta versão: `npx wrangler d1 execute cf-waf-panel --remote --file=migrations/0002_hunting.sql`.
+
+## Incidentes (estilo Microsoft Defender XDR)
+
+A aba **Incidentes** agrupa eventos correlacionados por dois critérios, ambos ativos:
+- **por IP** — um IP com sinal de ataque (payload, arquivo sensível, scanner, resposta 2xx a requisição suspeita) ou volume acima de `INCIDENT_MIN_EVENTS` (50);
+- **campanha** — mesmo ASN + mesma ferramenta/user-agent vindo de 3+ IPs. IPs de uma campanha só ganham incidente próprio se forem Críticos/Altos.
+
+Cada incidente tem: história do ataque (grafo Sankey IP → host → regra → desfecho e linha do tempo), alertas, ativos, evidências com **veredito** (malicioso/suspeito/limpo), **status / responsável / classificação**, comentários e histórico de atividades (com o e-mail do Access), incidentes semelhantes e a **expressão de regra de bloqueio** pronta para copiar (o token é somente leitura). A correlação roda na coleta do início de cada hora ou pelo botão "Correlacionar agora".
+
+Sankeys também em: Visão geral (país → ASN → host → desfecho), Hunting (técnica → host → desfecho) e Ações e regras (produto → ação → resposta da origem).
+
+Banco criado antes desta versão: `npx wrangler d1 execute cf-waf-panel --remote --file=migrations/0004_incidents.sql`.
+
+## Recursos avançados (ativação automática por plano)
+
+A aba **Recursos avançados** testa, por zona e a cada 24 h, cada recurso de plano superior consultando a dimensão correspondente do `httpRequestsAdaptiveGroups` (consulta mínima, `limit: 1`). O que a zona tiver contratado é liberado sem mudança de código:
+
+| Recurso | Campo | Requisito |
+|---|---|---|
+| WAF Attack Score (geral, classe) + lacuna de cobertura | `wafAttackScore`, `wafAttackScoreClass` | Business ou Enterprise |
+| Attack Score SQLi / XSS / RCE | `wafSqliAttackScore`, `wafXssAttackScore`, `wafRceAttackScore` | Enterprise |
+| Bot Score, origem, bots verificados, hosts mais automatizados | `botScore`, `botScoreSrcName`, `verifiedBotCategory` | Bot Management |
+| Fingerprints JA4 / JA3 | `ja4`, `ja3Hash` | Bot Management |
+| Credenciais vazadas | `leakedCredentialCheckResult` | detecção ativada |
+| Classe do IP | `clientIPClass` | conforme o plano |
+
+## Logout
+
+Botão **Sair** (cabeçalho e rodapé do menu) → `/cdn-cgi/access/logout`, tratado pela própria Cloudflare: apaga o cookie do aplicativo e revoga a sessão do Access. Se a sessão expirar, o painel mostra um aviso para entrar de novo.
+
+## Limites do plano gratuito (proteções embutidas)
+
+O painel mede o próprio consumo (`meta.rows_read`, `rows_written`, `size_after` de cada consulta) e guarda o total do dia em `usage_daily`. Os limites do D1 são **da conta inteira**, então ele usa no máximo `USAGE_SHARE` (padrão 70%).
+
+| Recurso (Free) | Limite | Proteção |
+|---|---|---|
+| D1 linhas escritas | 100 mil/dia | ~4 escritas por evento (linha + índices) · modo **econômico** em 50% (só mitigados/suspeitos) · **pausa** em 85% · configuração só regravada quando muda (hash) · 3 índices removidos |
+| D1 linhas lidas | 5 milhões/dia | cache de 5 min nos relatórios · estimativa de custo antes de cada relatório (recusa se usar >25% do que resta) · relatórios suspensos em 90% · consultas só por índice |
+| D1 tamanho | 500 MB/banco | limpeza automática dos eventos mais antigos a partir de 75% até 65%, nunca apagando as últimas `MIN_KEEP_HOURS` · retenção por idade via índice |
+| Subrequests | 50 por execução | orçamento de 45 por execução, lotes grandes, rodízio de zonas (o que não couber fica para a próxima) |
+| CPU | 10 ms por execução | no máximo `MAX_EVENTS_PER_RUN` (1.500) eventos por execução |
+| Cron Triggers | 5 por conta | usa só 1 |
+| API / GraphQL | 1.200 e ~300 req/5 min | ~2 consultas por zona a cada 10 min · aba de tráfego com cache de 5 min |
+
+No plano gratuito, passar de um limite **não gera cobrança**: as consultas falham até 00:00 UTC. As proteções existem para o painel continuar funcionando. Se a conta estiver no Workers Paid, aumente os limites nas variáveis (`D1_*`, `SUBREQUEST_BUDGET`, `MAX_EVENTS_PER_RUN`).
+
+Variáveis opcionais (padrões do plano gratuito): `D1_READS_PER_DAY`, `D1_WRITES_PER_DAY`, `D1_MAX_DB_MB`, `USAGE_SHARE`, `SUBREQUEST_BUDGET`, `MAX_EVENTS_PER_RUN`, `EVENTS_PAGE_SIZE`, `MAX_LAG_HOURS`, `MIN_KEEP_HOURS`.
+
+Banco criado antes desta versão: `npx wrangler d1 execute cf-waf-panel --remote --file=migrations/0003_limits.sql`.
+
+## Interface (Kumo)
+
+O painel usa o **Kumo** (`@cloudflare/kumo`), o design system open source da Cloudflare (React + Base UI + Tailwind 4), com tema claro/escuro e os gráficos `TimeseriesChart` (ECharts).
+
+```bash
+npm run build      # gera public/ a partir de web/
+npm run deploy     # build + wrangler deploy
+npm run dev:web    # Vite com hot reload (use junto com `npx wrangler dev`)
+```
+
+## Estrutura
+
+```
+wrangler.toml     bindings, cron, vars
+schema.sql        tabelas do D1 (tudo com zone_id)
+src/index.ts      entrada: fetch (Access + roteamento) e scheduled (cron)
+src/access.ts     validação do JWT do Cloudflare Access (RS256 / JWKS)
+src/cf.ts         cliente REST v4 + GraphQL
+src/sync.ts       coleta: zonas, DNS, rulesets, IP rules, settings, eventos
+src/api.ts        rotas /api/* (consultas no D1, CSV)
+web/              código do painel (React + Kumo) → build em public/
+public/           saída do build (não editar à mão)
+```

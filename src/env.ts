@@ -1,0 +1,34 @@
+export interface Env {
+  DB: D1Database;
+  ASSETS: Fetcher;
+  CF_API_TOKEN: string;
+  ACCESS_TEAM_DOMAIN: string;
+  ACCESS_AUD: string;
+  ALLOWED_ZONES?: string;
+  /** Quem pode alterar (sincronizar, triagem, vereditos). Ver src/authz.ts. Vazio = todos. */
+  ANALYSTS?: string;
+  /** JSON com as zonas por usuário/grupo. Ver src/authz.ts. Vazio = todas para todos. */
+  ZONE_ACL?: string;
+  RETENTION_DAYS?: string;
+  BACKFILL_HOURS?: string;
+  /** IPs conhecidos (separados por vírgula) excluídos do hunting — ex.: saídas corporativas, monitoração. */
+  HUNT_ALLOWLIST?: string;
+  /** Eventos mínimos de um IP sem sinal de ataque para virar incidente por volume (padrão 50). */
+  INCIDENT_MIN_EVENTS?: string;
+  // Limites/cotas (padrões = plano gratuito). Ver src/usage.ts.
+  D1_READS_PER_DAY?: string;
+  D1_WRITES_PER_DAY?: string;
+  D1_MAX_DB_MB?: string;
+  USAGE_SHARE?: string;
+  SUBREQUEST_BUDGET?: string;
+  MAX_EVENTS_PER_RUN?: string;
+  EVENTS_PAGE_SIZE?: string;
+  MAX_LAG_HOURS?: string;
+  MIN_KEEP_HOURS?: string;
+  /** Medidor da invocação atual (injetado em runtime, não é variável de ambiente). */
+  METER?: import("./usage").Meter;
+  /** Só tem efeito em localhost (wrangler dev). Nunca vale em produção. */
+  DEV_BYPASS_ACCESS?: string;
+}
+
+export const nowIso = () => new Date().toISOString();

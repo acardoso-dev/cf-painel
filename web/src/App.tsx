@@ -1,0 +1,311 @@
+import { useCallback, useEffect, useMemo, useState } from "react";
+import {
+  Badge, Banner, Button, Dialog, Empty, Input, Select, Sidebar, Tabs, Text, Toasty, TooltipProvider, useKumoToastManager,
+} from "@cloudflare/kumo";
+import {
+  ArrowsClockwiseIcon, GlobeHemisphereWestIcon, GlobeIcon, LockKeyIcon, MoonIcon, ShieldCheckIcon, SignOutIcon, SunIcon, WarningCircleIcon,
+} from "@phosphor-icons/react";
+import { ago, api, fmtN, logout, markFresh, setMe as setMeStore, type Filters, type Me, type Zone } from "./lib";
+import { Overview } from "./Overview";
+import { Events } from "./Events";
+import { Rules } from "./Rules";
+import { Dns } from "./Dns";
+import { Settings } from "./Settings";
+import { Actions } from "./Actions";
+import { Incidents } from "./Incidents";
+import { Advanced } from "./Advanced";
+import { Hunting } from "./Hunting";
+import { Investigate } from "./Investigate";
+import { Traffic } from "./Traffic";
+import { Health, INGEST_LABEL, type BudgetInfo } from "./Health";
+import { ErrorBanner } from "./ui";
+
+type Tab = "overview" | "incidents" | "advanced" | "events" | "actions" | "hunting" | "ip" | "traffic" | "rules" | "dns" | "settings" | "health";
+const TABS: { value: Tab; label: string }[] = [
+  { value: "overview", label: "Visão geral" },
+  { value: "incidents", label: "Incidentes" },
+  { value: "events", label: "Eventos WAF" },
+  { value: "actions", label: "Ações e regras" },
+  { value: "hunting", label: "Hunting" },
+  { value: "ip", label: "Investigação de IP" },
+  { value: "traffic", label: "Origem e desempenho" },
+  { value: "advanced", label: "Recursos avançados" },
+  { value: "rules", label: "Configuração de regras" },
+  { value: "dns", label: "DNS" },
+  { value: "settings", label: "Configurações" },
+  { value: "health", label: "Saúde da ingestão" },
+];
+const RANGES: Record<string, string> = {
+  "1": "1 hora", "24": "24 horas", "168": "7 dias", "720": "30 dias", "2160": "90 dias", "4320": "180 dias",
+};
+
+function useTheme() {
+  const [dark, setDark] = useState(() => document.documentElement.dataset.mode !== "light");
+  useEffect(() => {
+    document.documentElement.dataset.mode = dark ? "dark" : "light";
+    try { localStorage.setItem("panel-theme", dark ? "dark" : "light"); } catch { /* ignore */ }
+  }, [dark]);
+  return [dark, setDark] as const;
+}
+
+export default function App() {
+  return (
+    <TooltipProvider>
+      <Toasty>
+        <Panel />
+      </Toasty>
+    </TooltipProvider>
+  );
+}
+
+function Panel() {
+  const toasts = useKumoToastManager();
+  const [dark, setDark] = useTheme();
+  const [me, setMe] = useState<string>("");
+  const [zones, setZones] = useState<Zone[] | null>(null);
+  const [zonesError, setZonesError] = useState<string>();
+  const [zoneFilter, setZoneFilter] = useState("");
+  const [zoneId, setZoneId] = useState<string | null>(null);
+  const [tab, setTab] = useState<Tab>("overview");
+  const [hours, setHours] = useState(24);
+  const [filters, setFilters] = useState<Filters>({});
+  const [syncing, setSyncing] = useState(false);
+  const [refreshKey, setRefreshKey] = useState(0);
+  const [investigateIp, setInvestigateIp] = useState("");
+  const [budget, setBudget] = useState<BudgetInfo | null>(null);
+  const [confirmLogout, setConfirmLogout] = useState(false);
+  const [expired, setExpired] = useState(false);
+  const [role, setRole] = useState<Me | null>(null);
+  const analyst = role?.role !== "viewer";
+  const tabs = useMemo(() => TABS.filter((t) => t.value !== "health" || analyst), [analyst]);
+
+  useEffect(() => {
+    const onExpired = () => setExpired(true);
+    window.addEventListener("panel:session-expired", onExpired);
+    return () => window.removeEventListener("panel:session-expired", onExpired);
+  }, []);
+
+  const loadZones = useCallback(async () => {
+    try {
+      const z = await api<Zone[]>("/api/zones");
+      setZones(z);
+      setZonesError(undefined);
+      return z;
+    } catch (e) {
+      setZonesError((e as Error).message);
+      return [];
+    }
+  }, []);
+
+  useEffect(() => {
+    api<Me>("/api/me").then((m) => { setMe(m.email); setMeStore(m); setRole(m); }).catch(() => {});
+    api<BudgetInfo>("/api/usage").then(setBudget).catch(() => {});
+    loadZones().then((z) => {
+      const fromHash = decodeURIComponent(location.hash.slice(1));
+      const pick = z.find((x) => x.name === fromHash) || z[0];
+      if (pick) setZoneId(pick.id);
+    });
+  }, [loadZones]);
+
+  const zone = useMemo(() => zones?.find((z) => z.id === zoneId) || null, [zones, zoneId]);
+  useEffect(() => { if (zone) history.replaceState(null, "", `#${encodeURIComponent(zone.name)}`); }, [zone]);
+
+  const selectZone = (id: string) => { setZoneId(id); setFilters({}); };
+  const goEvents = (f: Filters, h?: number) => { if (h) setHours(h); setFilters((cur) => ({ ...cur, ...f })); setTab("events"); };
+  const investigate = (ip: string) => { setInvestigateIp(ip); setTab("ip"); };
+
+  async function sync(scope: "all" | "zone") {
+    setSyncing(true);
+    try {
+      const url = scope === "all" ? "/api/sync" : `/api/zones/${zoneId}/sync`;
+      const r = await api<{ message: string }>(url, { method: "POST" });
+      markFresh();
+      await loadZones();
+      api<BudgetInfo>("/api/usage").then(setBudget).catch(() => {});
+      setRefreshKey((k) => k + 1);
+      setSyncing(false);
+      toasts.add({ title: "Sincronização", description: r.message });
+    } catch (e) {
+      toasts.add({ title: "Falha ao sincronizar", description: (e as Error).message });
+      setSyncing(false);
+    }
+  }
+
+  const visibleZones = (zones || []).filter((z) => !zoneFilter || z.name.toLowerCase().includes(zoneFilter.toLowerCase()));
+
+  return (
+    <Sidebar.Provider defaultOpen className="h-full">
+      <Sidebar>
+        <Sidebar.Header>
+          <div className="flex items-center gap-2.5 px-1 py-1">
+            <img src="/favicon.svg" alt="" className="size-7 rounded-md" />
+            <div className="min-w-0 leading-tight">
+              <Text bold truncate>Painel Cloudflare</Text>
+              <Text variant="secondary" size="xs" truncate>DNS · Regras · WAF</Text>
+            </div>
+          </div>
+        </Sidebar.Header>
+        <Sidebar.Content>
+          <Sidebar.Group>
+            <Sidebar.GroupLabel>Domínios</Sidebar.GroupLabel>
+            {(zones?.length || 0) > 6 && (
+              <div className="px-2 pb-2">
+                <Input size="xs" className="w-full" aria-label="Filtrar domínios" placeholder="Filtrar…" value={zoneFilter} onChange={(e) => setZoneFilter(e.target.value)} />
+              </div>
+            )}
+            <Sidebar.Menu>
+              {visibleZones.map((z) => (
+                <Sidebar.MenuItem key={z.id}>
+                  <Sidebar.MenuButton
+                    icon={z.events_error || z.config_error ? <WarningCircleIcon className="text-kumo-danger" /> : GlobeIcon}
+                    active={z.id === zoneId}
+                    tooltip={z.name}
+                    onClick={() => selectZone(z.id)}
+                  >
+                    <span className="flex min-w-0 flex-1 items-center justify-between gap-2">
+                      <span className="truncate">{z.name}</span>
+                      <span className="text-xs tabular-nums text-kumo-subtle" title="Eventos nas últimas 24 h">{fmtN(z.events_24h)}</span>
+                    </span>
+                  </Sidebar.MenuButton>
+                </Sidebar.MenuItem>
+              ))}
+            </Sidebar.Menu>
+            {zones && zones.length === 0 && (
+              <div className="px-2"><Text variant="secondary" size="xs">Nenhum domínio sincronizado.</Text></div>
+            )}
+          </Sidebar.Group>
+        </Sidebar.Content>
+        <Sidebar.Footer>
+          <div className="flex items-center justify-between gap-2 px-1">
+            <Text variant="secondary" size="xs" truncate>{me}</Text>
+            <div className="flex items-center gap-1">
+              <Button
+                size="sm" variant="ghost" shape="square"
+                aria-label={dark ? "Tema claro" : "Tema escuro"}
+                icon={dark ? <SunIcon /> : <MoonIcon />}
+                onClick={() => setDark(!dark)}
+              />
+              <Button size="sm" variant="ghost" shape="square" aria-label="Sair" title="Sair (encerrar sessão do Access)"
+                icon={<SignOutIcon />} onClick={() => setConfirmLogout(true)} />
+              <Sidebar.Trigger />
+            </div>
+          </div>
+        </Sidebar.Footer>
+      </Sidebar>
+
+      <main className="flex min-w-0 flex-1 flex-col overflow-y-auto">
+        <div className="mx-auto flex w-full max-w-[1400px] flex-col gap-5 px-6 py-6">
+          {zonesError && <ErrorBanner message={zonesError} />}
+          {budget && (budget.ingest !== "full" || !budget.canReport) && (
+            <Banner
+              variant={budget.ingest === "paused" || !budget.canReport ? "error" : "alert"}
+              icon={<WarningCircleIcon weight="fill" />}
+              title={!budget.canReport ? "Cota diária de leitura do D1 quase no limite" : `Coleta em modo ${INGEST_LABEL[budget.ingest]}`}
+              description={`Leituras ${(budget.readPct * 100).toFixed(0)}% · escritas ${(budget.writePct * 100).toFixed(0)}% da cota reservada ao painel. Tudo volta ao normal às 00:00 UTC (21:00 em Brasília). Detalhes na aba Saúde da ingestão.`}
+            />
+          )}
+
+          {!zone ? (
+            zones && (
+              <Empty
+                size="lg"
+                icon={<GlobeHemisphereWestIcon size={48} />}
+                title="Nenhum domínio ainda"
+                description="Sincronize para buscar as zonas que o token enxerga, ou aguarde o próximo cron."
+                contents={analyst && role?.scope !== "restricted" ? <Button variant="primary" loading={syncing} icon={<ArrowsClockwiseIcon />} onClick={() => sync("all")}>Sincronizar tudo</Button> : undefined}
+              />
+            )
+          ) : (
+            <>
+              <header className="flex flex-wrap items-end justify-between gap-4">
+                <div className="min-w-0">
+                  <Text variant="heading" size="lg" as="h1">{zone.name}</Text>
+                  <div className="mt-1.5 flex flex-wrap items-center gap-2">
+                    <Badge variant="neutral">{zone.plan || "—"}</Badge>
+                    <Badge variant={zone.status === "active" && !zone.paused ? "success" : "warning"} appearance="dot">
+                      {zone.paused ? "pausada" : zone.status}
+                    </Badge>
+                    <Text variant="secondary" size="sm">Eventos {ago(zone.events_last_run)} · Configuração {ago(zone.config_last_run)}</Text>
+                  </div>
+                </div>
+                <div className="flex items-center gap-2">
+                  <Select
+                    aria-label="Período"
+                    className="w-36"
+                    value={String(hours)}
+                    onValueChange={(v) => v && setHours(Number(v))}
+                    items={RANGES}
+                  />
+                  {analyst ? (
+                    <Button variant="secondary" icon={<ArrowsClockwiseIcon />} loading={syncing} onClick={() => sync("zone")}>
+                      Sincronizar
+                    </Button>
+                  ) : <Badge variant="neutral">Somente leitura</Badge>}
+                  <Button variant="ghost" icon={<SignOutIcon />} onClick={() => setConfirmLogout(true)}>Sair</Button>
+                </div>
+              </header>
+
+              {(zone.events_error || zone.config_error) && (
+                <Banner
+                  variant={zone.events_error?.startsWith("Lacuna") && !zone.config_error ? "alert" : "error"}
+                  icon={<WarningCircleIcon weight="fill" />}
+                  title={zone.events_error?.startsWith("Lacuna") && !zone.config_error ? "Lacuna na coleta" : "Falha na última coleta"}
+                  description={[zone.events_error && `Eventos: ${zone.events_error}`, zone.config_error && `Configuração: ${zone.config_error}`].filter(Boolean).join(" — ")}
+                />
+              )}
+
+              <div className="overflow-x-auto">
+                <Tabs variant="underline" tabs={tabs} value={tab} onValueChange={(v) => setTab(v as Tab)} />
+              </div>
+
+              <div key={`${zone.id}-${refreshKey}`}>
+                {tab === "overview" && <Overview zoneId={zone.id} hours={hours} dark={dark} onFilter={(f) => goEvents(f)} onInvestigate={investigate} />}
+                {tab === "incidents" && <Incidents zoneId={zone.id} dark={dark} onInvestigate={investigate} onFilter={goEvents} />}
+                {tab === "events" && <Events zoneId={zone.id} hours={hours} filters={filters} setFilters={setFilters} onInvestigate={investigate} />}
+                {tab === "actions" && <Actions zoneId={zone.id} hours={hours} dark={dark} onFilter={(f) => goEvents(f)} />}
+                {tab === "hunting" && <Hunting zoneId={zone.id} hours={hours} dark={dark} onInvestigate={investigate} />}
+                {tab === "ip" && <Investigate ip={investigateIp} setIp={setInvestigateIp} hours={hours} dark={dark} />}
+                {tab === "traffic" && <Traffic zoneId={zone.id} hours={hours} dark={dark} />}
+                {tab === "health" && analyst && <Health dark={dark} />}
+                {tab === "advanced" && <Advanced zoneId={zone.id} hours={hours} plan={zone.plan} />}
+                {tab === "rules" && <Rules zoneId={zone.id} onFilter={goEvents} />}
+                {tab === "dns" && <Dns zoneId={zone.id} />}
+                {tab === "settings" && <Settings zoneId={zone.id} />}
+              </div>
+
+              <footer className="flex items-center gap-2 pt-4 text-kumo-subtle">
+                <ShieldCheckIcon />
+                <Text variant="secondary" size="xs">Protegido por Cloudflare Access · dados do D1, coletados pela API da Cloudflare</Text>
+              </footer>
+            </>
+          )}
+        </div>
+      </main>
+
+      <Dialog.Root open={confirmLogout} onOpenChange={setConfirmLogout}>
+        <Dialog size="sm" className="p-6">
+          <Dialog.Title className="text-lg font-semibold">Sair do painel?</Dialog.Title>
+          <Dialog.Description className="mt-2 text-kumo-subtle">
+            A sessão do Cloudflare Access{me ? ` de ${me}` : ""} será encerrada. Para voltar, será preciso autenticar de novo.
+          </Dialog.Description>
+          <div className="mt-5 flex justify-end gap-2">
+            <Dialog.Close render={(p) => <Button {...p} variant="secondary">Cancelar</Button>} />
+            <Button variant="destructive" icon={<SignOutIcon />} onClick={logout}>Sair</Button>
+          </div>
+        </Dialog>
+      </Dialog.Root>
+
+      <Dialog.Root open={expired} onOpenChange={() => { /* não fecha: exige novo login */ }}>
+        <Dialog size="sm" className="p-6">
+          <div className="flex items-center gap-2"><LockKeyIcon size={20} /><Dialog.Title className="text-lg font-semibold">Sessão encerrada</Dialog.Title></div>
+          <Dialog.Description className="mt-2 text-kumo-subtle">
+            Sua sessão do Cloudflare Access expirou ou foi revogada. Entre novamente para continuar.
+          </Dialog.Description>
+          <div className="mt-5 flex justify-end">
+            <Button variant="primary" onClick={() => window.location.reload()}>Entrar novamente</Button>
+          </div>
+        </Dialog>
+      </Dialog.Root>
+    </Sidebar.Provider>
+  );
+}

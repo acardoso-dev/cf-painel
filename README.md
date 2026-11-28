@@ -18,6 +18,34 @@ Painel em **Cloudflare Workers + D1**, protegido por **Cloudflare Access**. Ele 
                                    └──────────────────────────────────────┘
 ```
 
+## Telas
+
+Capturas com dados fictícios (domínio `exemplo.com.br`).
+
+**Visão geral** e **Eventos WAF**
+
+![Visão geral](docs/img/visao-geral.png)
+![Eventos WAF](docs/img/eventos.png)
+
+**Configuração de regras**: custom rules, managed e rate limiting, com criação de regra por campos.
+
+![Regras](docs/img/regras.png)
+
+**Postura**: nota e checklist (TLS, WAF, DNS, SPF/DMARC, origem), exposição (IP de origem, CNAME órfão, Certificate Transparency) e mudanças de configuração, com quem alterou (painel ou externo).
+
+![Postura: checklist](docs/img/postura-checklist.png)
+![Postura: exposição](docs/img/postura-exposicao.png)
+![Postura: mudanças](docs/img/postura-mudancas.png)
+
+**Login e NOC**: credential stuffing, força bruta, pico de tráfego e 5xx. O botão "Criar regra" já abre o criador de regra WAF preenchido.
+
+![Login e NOC](docs/img/noc.png)
+
+**Alertas** (e-mail, Teams, Slack) e **Audit Cloudflare** (log de auditoria da conta)
+
+![Alertas](docs/img/alertas.png)
+![Audit Cloudflare](docs/img/audit-cloudflare.png)
+
 ## 1. Token a pedir aos administradores
 
 **My Profile → API Tokens → Create Custom Token**. Todas as permissões são de leitura:

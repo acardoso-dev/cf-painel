@@ -1,5 +1,7 @@
-import { Badge, Button, Empty, LayerCard, Table, Text } from "@cloudflare/kumo";
-import { ListChecksIcon } from "@phosphor-icons/react";
+import { useState } from "react";
+import { Badge, Button, Empty, LayerCard, Select, Switch, Table, Text } from "@cloudflare/kumo";
+import { ListChecksIcon, PlusIcon, TrashIcon } from "@phosphor-icons/react";
+import { Change, Confirm, IpRuleDialog, MODE_PT, TARGET_PT, useCanWrite, useWrite, WriteHint } from "./write";
 import { api, fmtDt, fmtN, PHASE_LABELS, type Filters, type IpRule, type Rule, type Ruleset } from "./lib";
 import { ActionBadge, ErrorBanner, Loading, Mono, useApi } from "./ui";
 
@@ -7,8 +9,18 @@ interface RulesData { rulesets: Ruleset[]; rules: Rule[]; ip_access_rules: IpRul
 
 const pretty = (s: string | null) => { try { return JSON.stringify(JSON.parse(s || ""), null, 2); } catch { return s || ""; } };
 
+type Pending =
+  | { kind: "rule"; rule: Rule; enabled: boolean; action: string }
+  | { kind: "delete-ip"; rule: IpRule };
+
 export function Rules({ zoneId, onFilter }: { zoneId: string; onFilter: (f: Filters, hours?: number) => void }) {
-  const { data, error, loading } = useApi(() => api<RulesData>(`/api/zones/${zoneId}/rules`), [zoneId]);
+  const [reload, setReload] = useState(0);
+  const { data, error, loading } = useApi(() => api<RulesData>(`/api/zones/${zoneId}/rules`), [zoneId, reload]);
+  const { can, catalog } = useCanWrite();
+  const write = useWrite();
+  const [pending, setPending] = useState<Pending | null>(null);
+  const [newIp, setNewIp] = useState(false);
+  const done = () => setReload((n) => n + 1);
   if (loading && !data) return <Loading />;
   if (error) return <ErrorBanner message={error} />;
   if (!data) return null;
@@ -20,6 +32,32 @@ export function Rules({ zoneId, onFilter }: { zoneId: string; onFilter: (f: Filt
 
   return (
     <div className="flex flex-col gap-4">
+      <WriteHint />
+      <IpRuleDialog open={newIp} onOpenChange={setNewIp} zoneId={zoneId} onDone={done} />
+      <Confirm open={!!pending} onOpenChange={(o) => !o && setPending(null)}
+        title={pending?.kind === "delete-ip" ? "Remover regra de IP?" : "Alterar regra do WAF?"}
+        danger={pending?.kind === "delete-ip" || (pending?.kind === "rule" && (!pending.enabled || pending.action === "log"))}
+        confirmLabel={pending?.kind === "delete-ip" ? "Remover" : "Aplicar"}
+        onConfirm={async () => {
+          if (!pending) return;
+          if (pending.kind === "delete-ip") await write(`/api/zones/${zoneId}/write/ip-rules/${pending.rule.id}`, "DELETE");
+          else await write(`/api/zones/${zoneId}/write/waf-rules/${pending.rule.id}`, "PATCH", { enabled: pending.enabled, action: pending.action });
+          done();
+        }}>
+        {pending?.kind === "delete-ip" && (
+          <Text>{MODE_PT[pending.rule.mode] || pending.rule.mode} · {TARGET_PT[pending.rule.target] || pending.rule.target} <Mono>{pending.rule.value}</Mono></Text>
+        )}
+        {pending?.kind === "rule" && (
+          <>
+            <Text bold>{pending.rule.description || pending.rule.id}</Text>
+            {pending.action !== pending.rule.action && <Change label="Ação" from={MODE_PT[pending.rule.action || ""] || pending.rule.action} to={MODE_PT[pending.action] || pending.action} />}
+            {pending.enabled !== !!pending.rule.enabled && <Change label="Estado" from={pending.rule.enabled ? "ativa" : "desativada"} to={pending.enabled ? "ativa" : "desativada"} />}
+            {pending.action !== pending.rule.action && pending.rule.action === "skip" && (
+              <Text variant="secondary" size="sm">Os parâmetros do skip serão removidos.</Text>
+            )}
+          </>
+        )}
+      </Confirm>
       {zoneRs.length === 0 && (
         <LayerCard>
           <Empty icon={<ListChecksIcon size={40} />} title="Nenhum ruleset de zona" description="Esta zona não tem regras próprias ou o token não tem permissão de leitura." />
@@ -57,8 +95,20 @@ export function Rules({ zoneId, onFilter }: { zoneId: string; onFilter: (f: Filt
                     )}
                   </div>
                   <div className="flex flex-col items-end gap-1.5">
-                    <ActionBadge action={r.action} />
-                    <Badge variant={r.enabled ? "success" : "neutral"} appearance="dot">{r.enabled ? "Ativa" : "Desativada"}</Badge>
+                    {can && rs.phase === "http_request_firewall_custom" && catalog ? (
+                      <>
+                        <Select aria-label="Ação da regra" size="xs" className="w-40" value={r.action || ""}
+                          items={Object.fromEntries([...new Set([r.action || "", ...catalog.wafActions])].filter(Boolean).map((a) => [a, MODE_PT[a] || a]))}
+                          onValueChange={(v) => v !== r.action && setPending({ kind: "rule", rule: r, enabled: !!r.enabled, action: String(v) })} />
+                        <Switch size="sm" label={r.enabled ? "Ativa" : "Desativada"} controlFirst={false} checked={!!r.enabled}
+                          onCheckedChange={(on) => setPending({ kind: "rule", rule: r, enabled: on, action: r.action || "" })} />
+                      </>
+                    ) : (
+                      <>
+                        <ActionBadge action={r.action} />
+                        <Badge variant={r.enabled ? "success" : "neutral"} appearance="dot">{r.enabled ? "Ativa" : "Desativada"}</Badge>
+                      </>
+                    )}
                     <Text variant="secondary" size="xs">{fmtN(r.hits_7d)} hits/7d</Text>
                     {r.hits_7d > 0 && (
                       <Button size="xs" variant="ghost" onClick={() => onFilter({ rule: r.id }, 168)}>Ver eventos</Button>
@@ -72,16 +122,19 @@ export function Rules({ zoneId, onFilter }: { zoneId: string; onFilter: (f: Filt
       })}
 
       <LayerCard>
-        <LayerCard.Secondary className="flex items-center justify-between">
+        <LayerCard.Secondary className="flex flex-wrap items-center justify-between gap-2">
           <span>IP Access Rules</span>
-          <Text variant="mono-secondary">{data.ip_access_rules.length} regras</Text>
+          <div className="flex items-center gap-2">
+            <Text variant="mono-secondary">{data.ip_access_rules.length} regras</Text>
+            {can && <Button size="xs" variant="primary" icon={<PlusIcon />} onClick={() => setNewIp(true)}>Nova regra</Button>}
+          </div>
         </LayerCard.Secondary>
         <LayerCard.Primary className={data.ip_access_rules.length ? "p-0" : ""}>
           {data.ip_access_rules.length === 0 ? <Text variant="secondary">Nenhuma IP Access Rule.</Text> : (
             <Table>
               <Table.Header><Table.Row>
                 <Table.Head>Modo</Table.Head><Table.Head>Alvo</Table.Head><Table.Head>Valor</Table.Head>
-                <Table.Head>Escopo</Table.Head><Table.Head>Notas</Table.Head><Table.Head>Modificada</Table.Head>
+                <Table.Head>Escopo</Table.Head><Table.Head>Notas</Table.Head><Table.Head>Modificada</Table.Head>{can && <Table.Head />}
               </Table.Row></Table.Header>
               <Table.Body>
                 {data.ip_access_rules.map((r) => (
@@ -92,6 +145,14 @@ export function Rules({ zoneId, onFilter }: { zoneId: string; onFilter: (f: Filt
                     <Table.Cell>{r.scope}</Table.Cell>
                     <Table.Cell className="max-w-64 truncate">{r.notes}</Table.Cell>
                     <Table.Cell>{fmtDt(r.modified_on)}</Table.Cell>
+                    {can && (
+                      <Table.Cell>
+                        {r.scope === "zone" || !r.scope ? (
+                          <Button size="xs" variant="ghost" shape="square" aria-label="Remover regra" icon={<TrashIcon />}
+                            onClick={() => setPending({ kind: "delete-ip", rule: r })} />
+                        ) : <Text variant="secondary" size="xs">conta</Text>}
+                      </Table.Cell>
+                    )}
                   </Table.Row>
                 ))}
               </Table.Body>

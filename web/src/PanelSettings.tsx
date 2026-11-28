@@ -1,0 +1,165 @@
+// Menu "Configurações do painel": valores editáveis (salvos no D1), estado da edição na Cloudflare e auditoria.
+
+import { useEffect, useState } from "react";
+import { Badge, Banner, Button, InputArea, Input, LayerCard, Tabs, Text, useKumoToastManager } from "@cloudflare/kumo";
+import { CheckCircleIcon, LockKeyIcon, WarningIcon } from "@phosphor-icons/react";
+import { api, fmtDt } from "./lib";
+import { DataTable, ErrorBanner, Loading, Mono, useApi } from "./ui";
+import type { Catalog } from "./write";
+
+interface Item {
+  key: string; label: string; help: string; kind: "list-ip" | "int" | "entries" | "json-acl";
+  min?: number; max?: number; group: "hunting" | "dados" | "acesso";
+  value: string; source: "painel" | "wrangler" | "padrão"; updated_at: string | null; updated_by: string | null;
+}
+interface ConfigData { items: Item[]; write: Catalog; me: { email: string; scope: "all" | "restricted" } }
+interface AuditRow { id: number; at: string; actor: string; zone_name: string | null; action: string; target: string; before: string; after: string; result: string }
+
+const SOURCE: Record<Item["source"], { label: string; variant: "blue" | "neutral" | "outline" }> = {
+  painel: { label: "definido no painel", variant: "blue" },
+  wrangler: { label: "do wrangler.toml", variant: "neutral" },
+  padrão: { label: "padrão", variant: "outline" },
+};
+
+// Listas são guardadas separadas por vírgula e editadas uma por linha.
+const toEdit = (it: Item) => it.kind === "list-ip" || it.kind === "entries" ? it.value.split(",").filter(Boolean).join("\n")
+  : it.kind === "json-acl" && it.value ? JSON.stringify(JSON.parse(it.value), null, 2) : it.value;
+
+function Field({ it, locked, onSaved }: { it: Item; locked?: string; onSaved: () => void }) {
+  const toasts = useKumoToastManager();
+  const [v, setV] = useState(toEdit(it));
+  const [busy, setBusy] = useState(false);
+  const [err, setErr] = useState<string>();
+  useEffect(() => { setV(toEdit(it)); setErr(undefined); }, [it.value]); // eslint-disable-line react-hooks/exhaustive-deps
+  const dirty = v !== toEdit(it);
+
+  const call = async (method: "PUT" | "DELETE") => {
+    setBusy(true); setErr(undefined);
+    try {
+      await api(`/api/config/${it.key}`, { method, body: method === "PUT" ? JSON.stringify({ value: v }) : undefined, headers: { "Content-Type": "application/json" } });
+      toasts.add({ title: method === "PUT" ? "Configuração salva" : "Voltou ao valor do wrangler.toml", description: it.label });
+      onSaved();
+    } catch (e) { setErr((e as Error).message); } finally { setBusy(false); }
+  };
+
+  const multi = it.kind !== "int";
+  return (
+    <div className="flex flex-col gap-2 border-b border-kumo-hairline pb-5 last:border-0 last:pb-0">
+      <div className="flex flex-wrap items-center gap-2">
+        <Text bold>{it.label}</Text>
+        <Badge variant={SOURCE[it.source].variant}>{SOURCE[it.source].label}</Badge>
+        {it.updated_by && <Text variant="secondary" size="xs">por {it.updated_by} em {fmtDt(it.updated_at)}</Text>}
+      </div>
+      <Text variant="secondary" size="sm">{it.help}</Text>
+      {multi ? (
+        <InputArea aria-label={it.label} value={v} onValueChange={setV} disabled={!!locked} minRows={it.kind === "json-acl" ? 6 : 4} maxRows={16}
+          className={it.kind === "json-acl" ? "font-mono text-[13px]" : ""} variant={err ? "error" : "default"} />
+      ) : (
+        <Input aria-label={it.label} className="w-40" type="number" min={it.min} max={it.max} value={v} disabled={!!locked} onChange={(e) => setV(e.target.value)} />
+      )}
+      {err && <span className="text-sm text-kumo-danger">{err}</span>}
+      {locked ? <Text variant="secondary" size="xs"><LockKeyIcon className="inline" /> {locked}</Text> : (
+        <div className="flex gap-2">
+          <Button size="sm" variant="primary" disabled={!dirty} loading={busy} onClick={() => call("PUT")}>Salvar</Button>
+          {dirty && <Button size="sm" variant="ghost" onClick={() => setV(toEdit(it))}>Descartar</Button>}
+          {it.source === "painel" && <Button size="sm" variant="secondary" disabled={busy} onClick={() => call("DELETE")}>Voltar ao wrangler.toml</Button>}
+        </div>
+      )}
+    </div>
+  );
+}
+
+function WriteStatus({ w }: { w: Catalog }) {
+  return (
+    <div className="flex flex-col gap-4">
+      {w.enabled ? (
+        <Banner variant="default" icon={<CheckCircleIcon weight="fill" />} title="Edição na Cloudflare ligada"
+          description={w.separateToken ? "As alterações usam o token de escrita separado (CF_API_TOKEN_WRITE)." :
+            "As alterações usam o mesmo token da coleta (CF_API_TOKEN). Recomendado: um token de escrita separado."} />
+      ) : (
+        <Banner variant="alert" icon={<WarningIcon weight="fill" />} title="Edição na Cloudflare desligada"
+          description="Por segurança, isso só se liga no deploy, não pela tela. Siga os passos abaixo." />
+      )}
+      <LayerCard>
+        <LayerCard.Secondary>Como ligar</LayerCard.Secondary>
+        <LayerCard.Primary className="flex flex-col gap-3 text-sm">
+          <Text>1. Crie um token (de preferência <b>da conta</b>) só com as permissões de edição que quiser usar, limitado às zonas do painel:</Text>
+          <DataTable rows={[
+            { recurso: "Bloquear/desafiar IP, ASN, país", perm: "Zone · Firewall Services · Edit" },
+            { recurso: "Ativar/desativar e mudar ação de regras do WAF", perm: "Zone · Zone WAF · Edit" },
+            { recurso: "Nível de segurança, SSL, TLS, HSTS, HTTPS", perm: "Zone · Zone Settings · Edit" },
+            { recurso: "Proxy e edição de registros DNS", perm: "Zone · DNS · Edit" },
+          ]} cols={[{ key: "recurso", label: "Recurso no painel" }, { key: "perm", label: "Permissão do token" }]} />
+          <Text>2. Grave como segredo separado: <Mono>npx wrangler secret put CF_API_TOKEN_WRITE</Mono> (ou dê as permissões ao token atual).</Text>
+          <Text>3. No <Mono>wrangler.toml</Mono>, em <Mono>[vars]</Mono>: <Mono>ALLOW_WRITE = "true"</Mono> e rode <Mono>npm run deploy</Mono>.</Text>
+          <Text variant="secondary" size="sm">
+            Proteções: só analistas, só nas zonas liberadas ao usuário, confirmação com antes → depois, no máximo {w.maxPerHour} alterações por hora por usuário,
+            regras de IP com validade removidas automaticamente e tudo registrado na aba Auditoria. Para desligar na hora: <Mono>ALLOW_WRITE = "false"</Mono> e deploy.
+          </Text>
+        </LayerCard.Primary>
+      </LayerCard>
+    </div>
+  );
+}
+
+const ACTION_PT: Record<string, string> = {
+  "config.update": "Configuração do painel", "config.reset": "Configuração restaurada",
+  "ip_rule.create": "Regra de IP criada", "ip_rule.delete": "Regra de IP removida", "ip_rule.expire": "Regra de IP expirada",
+  "waf_rule.update": "Regra do WAF", "setting.update": "Configuração da zona", "dns.update": "DNS",
+};
+const short = (s: string) => { try { const v = JSON.parse(s); return v === null ? "—" : typeof v === "string" ? v : JSON.stringify(v); } catch { return s; } };
+
+function Audit() {
+  const { data, error, loading } = useApi(() => api<AuditRow[]>("/api/audit?days=90"), []);
+  if (loading && !data) return <Loading />;
+  if (error) return <ErrorBanner message={error} />;
+  return (
+    <LayerCard className="overflow-hidden p-0">
+      <DataTable<AuditRow> rows={data || []} search empty="Nenhuma alteração registrada nos últimos 90 dias." cols={[
+        { key: "at", label: "Quando", render: (r) => <span className="whitespace-nowrap">{fmtDt(r.at)}</span> },
+        { key: "actor", label: "Quem" },
+        { key: "action", label: "O quê", render: (r) => ACTION_PT[r.action] || r.action },
+        { key: "zone_name", label: "Zona", render: (r) => r.zone_name || "—" },
+        { key: "target", label: "Alvo", render: (r) => <Mono>{r.target}</Mono> },
+        { key: "before", label: "Antes", render: (r) => <span className="line-clamp-2 max-w-56 font-mono text-xs">{short(r.before)}</span> },
+        { key: "after", label: "Depois", render: (r) => <span className="line-clamp-2 max-w-56 font-mono text-xs">{short(r.after)}</span> },
+        { key: "result", label: "Resultado", render: (r) => r.result === "ok" ? <Badge variant="success" appearance="dot">ok</Badge> : <span className="text-kumo-danger text-xs">{r.result}</span> },
+      ]} />
+    </LayerCard>
+  );
+}
+
+export function PanelSettings() {
+  const [tab, setTab] = useState("hunting");
+  const [reload, setReload] = useState(0);
+  const { data, error, loading } = useApi(() => api<ConfigData>("/api/config"), [reload]);
+  if (loading && !data) return <Loading />;
+  if (error) return <ErrorBanner message={error} />;
+  if (!data) return null;
+  const group = (g: Item["group"]) => data.items.filter((i) => i.group === g);
+  const lockAccess = data.me.scope !== "all" ? "Só quem vê todas as zonas pode alterar o acesso." : undefined;
+
+  return (
+    <div className="flex flex-col gap-5">
+      <div>
+        <Text variant="heading" size="lg" as="h1">Configurações do painel</Text>
+        <Text variant="secondary" size="sm">Valores salvos aqui valem na hora (até 1 min) e têm prioridade sobre o wrangler.toml. Toda mudança vai para a auditoria.</Text>
+      </div>
+      <div className="overflow-x-auto">
+        <Tabs variant="underline" value={tab} onValueChange={(v) => setTab(String(v))} tabs={[
+          { value: "hunting", label: "Hunting e incidentes" }, { value: "dados", label: "Dados" },
+          { value: "acesso", label: "Acesso" }, { value: "write", label: "Edição na Cloudflare" }, { value: "audit", label: "Auditoria" },
+        ]} />
+      </div>
+      {(tab === "hunting" || tab === "dados" || tab === "acesso") && (
+        <LayerCard>
+          <LayerCard.Primary className="flex flex-col gap-5">
+            {group(tab).map((it) => <Field key={it.key} it={it} locked={tab === "acesso" ? lockAccess : undefined} onSaved={() => setReload((n) => n + 1)} />)}
+          </LayerCard.Primary>
+        </LayerCard>
+      )}
+      {tab === "write" && <WriteStatus w={data.write} />}
+      {tab === "audit" && <Audit />}
+    </div>
+  );
+}

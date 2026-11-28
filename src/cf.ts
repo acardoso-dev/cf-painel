@@ -28,6 +28,30 @@ async function call<T>(env: Env, path: string, init: RequestInit = {}): Promise<
   return body as T;
 }
 
+/** Edição ligada? Exige ALLOW_WRITE="true". Usa CF_API_TOKEN_WRITE se existir (recomendado: token separado). */
+export function writeStatus(env: Env) {
+  return {
+    enabled: env.ALLOW_WRITE === "true",
+    separateToken: !!env.CF_API_TOKEN_WRITE,
+  };
+}
+
+/** POST/PATCH/PUT/DELETE na REST API, com o token de escrita. */
+export async function cfWrite<T = unknown>(env: Env, method: "POST" | "PATCH" | "PUT" | "DELETE", path: string, body?: unknown): Promise<T> {
+  if (env.ALLOW_WRITE !== "true") throw Object.assign(new Error("Edição desligada (ALLOW_WRITE). Peça ao administrador do painel."), { status: 403 });
+  const token = env.CF_API_TOKEN_WRITE || env.CF_API_TOKEN;
+  const r = await call<{ result: T }>({ ...env, CF_API_TOKEN: token }, path, {
+    method, body: body === undefined ? undefined : JSON.stringify(body),
+  }).catch((e: CfError) => {
+    // 403/401 da Cloudflare = falta permissão de escrita no token. Vira 400 para não parecer sessão expirada.
+    if (e.status === 401 || e.status === 403) {
+      throw Object.assign(new Error(`A Cloudflare recusou: o token não tem permissão de escrita para isso. (${e.message})`), { status: 400 });
+    }
+    throw Object.assign(new Error(e.message), { status: e.status && e.status < 500 ? 400 : 502 });
+  });
+  return r.result;
+}
+
 /** GET paginado da REST API (page/per_page). */
 export async function getAll<T>(env: Env, path: string, perPage = 100, maxPages = 50): Promise<T[]> {
   const out: T[] = [];

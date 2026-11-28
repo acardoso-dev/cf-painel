@@ -2,6 +2,12 @@ export interface Env {
   DB: D1Database;
   ASSETS: Fetcher;
   CF_API_TOKEN: string;
+  /** Opcional: token só para alterações. Sem ele, as alterações usam CF_API_TOKEN. */
+  CF_API_TOKEN_WRITE?: string;
+  /** "true" liga a edição na Cloudflare pelo painel. Qualquer outro valor = somente leitura. */
+  ALLOW_WRITE?: string;
+  /** env original (antes das configurações do painel), usado para mostrar a origem de cada valor. */
+  RAW_ENV?: Env;
   ACCESS_TEAM_DOMAIN: string;
   ACCESS_AUD: string;
   ALLOWED_ZONES?: string;

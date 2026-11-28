@@ -6,6 +6,8 @@ import { syncAllConfig, syncAllEvents, syncOneZone } from "./sync";
 import { actionsReport, healthReport, huntingReport, ipReport, trafficReport } from "./api-hunting";
 import { getBudget, guardReport, withCache } from "./usage";
 import { advancedReport } from "./advanced";
+import { listConfig, resetConfig, saveConfig } from "./config";
+import { auditLog, createIpRule, deleteIpRule, updateDns, updateSetting, updateWafRule, writeCatalog } from "./write";
 import { correlateAll, incidentDetail, listIncidents, sankeyReport, setVerdict, updateIncident } from "./incidents";
 
 // TTL do cache de respostas (s). A coleta roda a cada 10 min, então 5 min não esconde nada relevante.
@@ -60,7 +62,7 @@ function eventFilter(zoneId: string, p: URLSearchParams) {
 
 export async function handleApi(req: Request, env: Env, ctx: ExecutionContext, who: Principal): Promise<Response> {
   const path = new URL(req.url).pathname;
-  const ttl = path.startsWith("/api/incidents") ? 0
+  const ttl = /^\/api\/(incidents|config|audit|write)/.test(path) || path.includes("/write/") ? 0
     : /\/(summary|hunting|actions|sankey|advanced|events\.csv)$/.test(path) || path.startsWith("/api/ip/") ? TTL.report
     : path.endsWith("/traffic") ? TTL.live
     : path === "/api/me" || req.method !== "GET" ? 0 : TTL.list;
@@ -142,6 +144,24 @@ async function route(req: Request, env: Env, ctx: ExecutionContext, who: Princip
     return json({ error: "rota não encontrada" }, 404);
   }
 
+  // Configurações do painel (menu global) e auditoria
+  const readJson = async () => {
+    const t = await req.text();
+    if (t.length > 25_000) throw Object.assign(new Error("corpo grande demais"), { status: 413 });
+    try { return JSON.parse(t || "{}"); } catch { throw Object.assign(new Error("JSON inválido"), { status: 400 }); }
+  };
+  if (parts[0] === "config") {
+    requireAnalyst(who);
+    if (parts.length === 1 && req.method === "GET") {
+      return json({ items: await listConfig(env, env.RAW_ENV ?? env), write: writeCatalog(env), me: { email: who.email, scope: allZones ? "all" : "restricted" } });
+    }
+    if (parts.length === 2 && req.method === "PUT") return json(await saveConfig(env, who, parts[1], (await readJson()).value));
+    if (parts.length === 2 && req.method === "DELETE") return json(await resetConfig(env, who, parts[1]));
+    return json({ error: "rota não encontrada" }, 404);
+  }
+  if (parts[0] === "audit" && req.method === "GET") { requireAnalyst(who); return json(await auditLog(env, allowed, url.searchParams)); }
+  if (parts[0] === "write" && parts[1] === "catalog") return json(writeCatalog(env));
+
   // GET /api/health
   if (parts[0] === "health") { requireAnalyst(who); return json(await healthReport(env)); }
   if (parts[0] === "usage") return json(await getBudget(env, env.DB));
@@ -162,6 +182,18 @@ async function route(req: Request, env: Env, ctx: ExecutionContext, who: Princip
   }
   const sub = parts[2] ?? "";
   const p = url.searchParams;
+
+  // Alterações na Cloudflare: /api/zones/:id/write/...
+  if (sub === "write") {
+    requireAnalyst(who);
+    const kind = parts[3], target = parts[4] || "";
+    if (kind === "ip-rules" && req.method === "POST") return json(await createIpRule(env, who, zoneId, await readJson()));
+    if (kind === "ip-rules" && req.method === "DELETE" && target) return json(await deleteIpRule(env, who, zoneId, target));
+    if (kind === "waf-rules" && req.method === "PATCH" && target) return json(await updateWafRule(env, who, zoneId, target, await readJson()));
+    if (kind === "settings" && req.method === "PATCH" && target) return json(await updateSetting(env, who, zoneId, target, await readJson()));
+    if (kind === "dns" && req.method === "PATCH" && target) return json(await updateDns(env, who, zoneId, target, await readJson()));
+    return json({ error: "rota não encontrada" }, 404);
+  }
 
   if (req.method === "POST" && sub === "sync") {
     requireAnalyst(who);
@@ -187,7 +219,7 @@ async function route(req: Request, env: Env, ctx: ExecutionContext, who: Princip
       return json(await trafficReport(env, zoneId, clampInt(p.get("hours"), 24, 1, 24 * 365)));
     case "dns": {
       const r = await db.prepare(
-        "SELECT type, name, content, proxied, ttl, comment, modified_on FROM dns_records WHERE zone_id = ? ORDER BY name, type",
+        "SELECT id, type, name, content, proxied, ttl, comment, modified_on FROM dns_records WHERE zone_id = ? ORDER BY name, type",
       ).bind(zoneId).all();
       return json(r.results);
     }

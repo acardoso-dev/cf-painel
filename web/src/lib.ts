@@ -43,7 +43,7 @@ export interface Rule {
   description: string | null; enabled: number; action_parameters: string | null; ratelimit: string | null; hits_7d: number;
 }
 export interface IpRule { id: string; mode: string; target: string; value: string; notes: string | null; scope: string | null; modified_on: string | null }
-export interface DnsRecord { type: string; name: string; content: string; proxied: number; ttl: number; comment: string | null; modified_on: string | null }
+export interface DnsRecord { id: string; type: string; name: string; content: string; proxied: number; ttl: number; comment: string | null; modified_on: string | null }
 
 export type Filters = Partial<Record<"action" | "source" | "ip" | "country" | "host" | "path" | "rule" | "asn" | "method" | "q", string>>;
 

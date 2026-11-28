@@ -3,7 +3,7 @@ import {
   Badge, Banner, Button, Dialog, Empty, Input, Select, Sidebar, Tabs, Text, Toasty, TooltipProvider, useKumoToastManager, useSidebar,
 } from "@cloudflare/kumo";
 import {
-  ArrowsClockwiseIcon, GearSixIcon, GlobeHemisphereWestIcon, GlobeIcon, LockKeyIcon, MoonIcon, ShieldCheckIcon, SignOutIcon, SunIcon, WarningCircleIcon,
+  ArrowsClockwiseIcon, CodeIcon, GearSixIcon, GlobeHemisphereWestIcon, GlobeIcon, LockKeyIcon, MoonIcon, ShieldCheckIcon, SignOutIcon, SunIcon, WarningCircleIcon,
 } from "@phosphor-icons/react";
 import { ago, api, fmtN, logout, markFresh, setMe as setMeStore, type Filters, type Me, type Zone } from "./lib";
 import { Overview } from "./Overview";
@@ -20,6 +20,7 @@ import { Traffic } from "./Traffic";
 import { Health, INGEST_LABEL, type BudgetInfo } from "./Health";
 import { ErrorBanner } from "./ui";
 import { PanelSettings } from "./PanelSettings";
+import { ApiDocs } from "./ApiDocs";
 
 type Tab = "overview" | "incidents" | "advanced" | "events" | "actions" | "hunting" | "ip" | "traffic" | "rules" | "dns" | "settings" | "health";
 const TABS: { value: Tab; label: string }[] = [
@@ -113,7 +114,7 @@ function Panel() {
   const [zoneFilter, setZoneFilter] = useState("");
   const [zoneId, setZoneId] = useState<string | null>(null);
   const [tab, setTab] = useState<Tab>("overview");
-  const [page, setPage] = useState<"zone" | "settings">("zone");
+  const [page, setPage] = useState<"zone" | "settings" | "api">("zone");
   const [hours, setHours] = useState(24);
   const [filters, setFilters] = useState<Filters>({});
   const [syncing, setSyncing] = useState(false);
@@ -224,6 +225,11 @@ function Panel() {
                     Configurações do painel
                   </Sidebar.MenuButton>
                 </Sidebar.MenuItem>
+                <Sidebar.MenuItem>
+                  <Sidebar.MenuButton icon={CodeIcon} active={page === "api"} tooltip="API (uso por código)" onClick={() => setPage("api")}>
+                    API (uso por código)
+                  </Sidebar.MenuButton>
+                </Sidebar.MenuItem>
               </Sidebar.Menu>
             </Sidebar.Group>
           )}
@@ -246,7 +252,7 @@ function Panel() {
             />
           )}
 
-          {page === "settings" && analyst ? <PanelSettings /> : !zone ? (
+          {page === "settings" && analyst ? <PanelSettings /> : page === "api" ? <ApiDocs /> : !zone ? (
             zones && (
               <Empty
                 size="lg"

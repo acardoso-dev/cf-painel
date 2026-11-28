@@ -1,0 +1,206 @@
+-- Schema do D1. Tudo é segregado por zone_id (um domínio = uma zona).
+
+CREATE TABLE IF NOT EXISTS zones (
+  id          TEXT PRIMARY KEY,
+  name        TEXT NOT NULL,
+  status      TEXT,
+  plan        TEXT,
+  paused      INTEGER,
+  account     TEXT,
+  synced_at   TEXT
+);
+
+CREATE TABLE IF NOT EXISTS zone_settings (
+  zone_id     TEXT NOT NULL,
+  setting_id  TEXT NOT NULL,
+  value       TEXT,           -- JSON
+  synced_at   TEXT,
+  PRIMARY KEY (zone_id, setting_id)
+);
+
+CREATE TABLE IF NOT EXISTS dns_records (
+  id          TEXT PRIMARY KEY,
+  zone_id     TEXT NOT NULL,
+  type        TEXT,
+  name        TEXT,
+  content     TEXT,
+  proxied     INTEGER,
+  ttl         INTEGER,
+  comment     TEXT,
+  modified_on TEXT,
+  synced_at   TEXT
+);
+CREATE INDEX IF NOT EXISTS idx_dns_zone ON dns_records(zone_id);
+
+CREATE TABLE IF NOT EXISTS rulesets (
+  id           TEXT NOT NULL,
+  zone_id      TEXT NOT NULL,
+  name         TEXT,
+  phase        TEXT,
+  kind         TEXT,
+  description  TEXT,
+  version      TEXT,
+  last_updated TEXT,
+  synced_at    TEXT,
+  PRIMARY KEY (zone_id, id)
+);
+
+CREATE TABLE IF NOT EXISTS rules (
+  id           TEXT NOT NULL,
+  ruleset_id   TEXT NOT NULL,
+  zone_id      TEXT NOT NULL,
+  phase        TEXT,
+  position     INTEGER,
+  action       TEXT,
+  expression   TEXT,
+  description  TEXT,
+  enabled      INTEGER,
+  ref          TEXT,
+  action_parameters TEXT,     -- JSON
+  ratelimit    TEXT,          -- JSON
+  last_updated TEXT,
+  synced_at    TEXT,
+  PRIMARY KEY (zone_id, ruleset_id, id)
+);
+CREATE INDEX IF NOT EXISTS idx_rules_zone ON rules(zone_id);
+CREATE INDEX IF NOT EXISTS idx_rules_id ON rules(id);
+
+CREATE TABLE IF NOT EXISTS ip_access_rules (
+  id          TEXT PRIMARY KEY,
+  zone_id     TEXT NOT NULL,
+  mode        TEXT,
+  target      TEXT,
+  value       TEXT,
+  notes       TEXT,
+  scope       TEXT,
+  modified_on TEXT,
+  synced_at   TEXT
+);
+CREATE INDEX IF NOT EXISTS idx_iar_zone ON ip_access_rules(zone_id);
+
+CREATE TABLE IF NOT EXISTS security_events (
+  zone_id       TEXT NOT NULL,
+  datetime      TEXT NOT NULL,
+  ray_name      TEXT,
+  action        TEXT,
+  source        TEXT,
+  rule_id       TEXT,
+  ruleset_id    TEXT,
+  description   TEXT,
+  kind          TEXT,
+  match_index   INTEGER,
+  client_ip     TEXT,
+  client_asn    TEXT,
+  client_asn_desc TEXT,
+  country       TEXT,
+  host          TEXT,
+  method        TEXT,
+  path          TEXT,
+  query         TEXT,
+  user_agent    TEXT,
+  edge_status   INTEGER,
+  origin_status INTEGER,
+  sample_interval INTEGER,
+  hunt_flags    INTEGER,        -- bitmask do motor de hunting (src/hunting.ts); NULL = ainda não classificado
+  mitre         TEXT,           -- técnicas MITRE separadas por vírgula
+  hunt_match    TEXT,           -- o que casou (ex.: "path:.env,ua:nuclei")
+  UNIQUE (zone_id, datetime, ray_name, rule_id, source, match_index)
+);
+CREATE INDEX IF NOT EXISTS idx_ev_zone_dt ON security_events(zone_id, datetime);
+CREATE INDEX IF NOT EXISTS idx_ev_ip_dt ON security_events(client_ip, datetime);
+
+
+CREATE TABLE IF NOT EXISTS sync_state (
+  zone_id     TEXT NOT NULL,
+  kind        TEXT NOT NULL,   -- 'events' | 'config'
+  last_ts     TEXT,            -- último datetime coletado (events)
+  last_run    TEXT,
+  last_error  TEXT,
+  PRIMARY KEY (zone_id, kind)
+);
+
+-- 2) Índice parcial: só contém eventos ainda não classificados (normalmente vazio → custo zero).
+CREATE INDEX IF NOT EXISTS idx_ev_unclassified ON security_events(zone_id) WHERE hunt_flags IS NULL;
+
+-- 3) Consumo diário medido pelo próprio Worker (meta.rows_read / rows_written / size_after).
+CREATE TABLE IF NOT EXISTS usage_daily (
+  day           TEXT PRIMARY KEY,    -- YYYY-MM-DD (UTC, mesmo reset do D1)
+  rows_read     INTEGER NOT NULL DEFAULT 0,
+  rows_written  INTEGER NOT NULL DEFAULT 0,
+  d1_queries    INTEGER NOT NULL DEFAULT 0,
+  api_calls     INTEGER NOT NULL DEFAULT 0,
+  db_size       INTEGER,             -- último size_after visto (bytes)
+  events_in     INTEGER NOT NULL DEFAULT 0,
+  events_skipped INTEGER NOT NULL DEFAULT 0,
+  events_deleted INTEGER NOT NULL DEFAULT 0,
+  notes         TEXT,
+  updated_at    TEXT
+);
+
+-- 4) Eventos ingeridos por zona/dia: permite estimar o custo de leitura de um relatório sem varrer a tabela.
+CREATE TABLE IF NOT EXISTS ingest_daily (
+  zone_id TEXT NOT NULL,
+  day     TEXT NOT NULL,
+  events  INTEGER NOT NULL DEFAULT 0,
+  PRIMARY KEY (zone_id, day)
+);
+
+-- 5) Hash da última configuração gravada: só regrava DNS/regras/settings quando algo mudou.
+CREATE TABLE IF NOT EXISTS config_hash (
+  zone_id TEXT NOT NULL,
+  section TEXT NOT NULL,
+  hash    TEXT NOT NULL,
+  PRIMARY KEY (zone_id, section)
+);
+
+-- Incidentes (estilo Defender XDR) correlacionados a partir dos eventos de segurança.
+
+CREATE TABLE IF NOT EXISTS incidents (
+  id             INTEGER PRIMARY KEY AUTOINCREMENT,
+  zone_id        TEXT NOT NULL,
+  kind           TEXT NOT NULL,          -- 'ip' (um IP atacante) | 'campaign' (mesmo ASN + mesma ferramenta/user-agent, vários IPs)
+  corr_key       TEXT NOT NULL,          -- IP, ou "ASN|ferramenta"
+  title          TEXT NOT NULL,
+  severity       TEXT NOT NULL,          -- Crítica | Alta | Média | Baixa
+  status         TEXT NOT NULL DEFAULT 'new',   -- new | active | resolved
+  classification TEXT,                   -- true_positive | false_positive | informational
+  assigned_to    TEXT,
+  first_seen     TEXT NOT NULL,
+  last_seen      TEXT NOT NULL,
+  events         INTEGER NOT NULL DEFAULT 0,
+  mitigated      INTEGER NOT NULL DEFAULT 0,
+  not_mitigated  INTEGER NOT NULL DEFAULT 0,
+  exposed        INTEGER NOT NULL DEFAULT 0,   -- requisições suspeitas respondidas com 2xx pela origem
+  ip_count       INTEGER NOT NULL DEFAULT 1,
+  ips_json       TEXT,                   -- até 50 IPs do incidente
+  hosts_json     TEXT,                   -- até 20 hosts
+  techniques     TEXT,                   -- MITRE, separadas por vírgula
+  asn            TEXT,
+  asn_desc       TEXT,
+  country        TEXT,
+  tool           TEXT,                   -- ferramenta/cliente identificado pelo user-agent
+  created_at     TEXT NOT NULL,
+  updated_at     TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_inc_zone_last ON incidents(zone_id, last_seen);
+CREATE INDEX IF NOT EXISTS idx_inc_key ON incidents(zone_id, kind, corr_key);
+
+CREATE TABLE IF NOT EXISTS incident_activity (
+  id          INTEGER PRIMARY KEY AUTOINCREMENT,
+  incident_id INTEGER NOT NULL,
+  at          TEXT NOT NULL,
+  actor       TEXT NOT NULL,             -- e-mail do Access ou "sistema"
+  type        TEXT NOT NULL,             -- created | updated | status | assign | classification | verdict | comment | reopened
+  text        TEXT
+);
+CREATE INDEX IF NOT EXISTS idx_act_inc ON incident_activity(incident_id, at);
+
+CREATE TABLE IF NOT EXISTS evidence_verdicts (
+  incident_id INTEGER NOT NULL,
+  entity_type TEXT NOT NULL,             -- ip | uri | ua
+  value       TEXT NOT NULL,
+  verdict     TEXT NOT NULL,             -- malicious | suspicious | clean
+  set_by      TEXT,
+  at          TEXT,
+  PRIMARY KEY (incident_id, entity_type, value)
+);

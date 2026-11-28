@@ -1,0 +1,88 @@
+import type { Env } from "./env";
+import { accessToken, verifyAccess } from "./access";
+import { resolvePrincipal } from "./authz";
+import { handleApi } from "./api";
+import { syncAllConfig, syncAllEvents } from "./sync";
+import { correlateAll } from "./incidents";
+import { enforceStorage, flushUsage, getBudget, limits, Meter, meteredDb } from "./usage";
+
+const SECURITY_HEADERS: Record<string, string> = {
+  "Content-Security-Policy":
+    "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; connect-src 'self'; frame-ancestors 'none'; base-uri 'none'; form-action 'self'",
+  "X-Content-Type-Options": "nosniff",
+  "Referrer-Policy": "no-referrer",
+  "X-Frame-Options": "DENY",
+  "Permissions-Policy": "geolocation=(), camera=(), microphone=()",
+};
+
+function withHeaders(res: Response): Response {
+  const r = new Response(res.body, res);
+  for (const [k, v] of Object.entries(SECURITY_HEADERS)) r.headers.set(k, v);
+  return r;
+}
+
+/** Cria um env "medido" para esta invocação: conta subrequests e linhas lidas/escritas do D1. */
+function metered(env: Env): { env: Env; meter: Meter } {
+  const meter = new Meter(limits(env).subrequests);
+  return { env: { ...env, DB: meteredDb(env.DB, meter), METER: meter }, meter };
+}
+
+export default {
+  async fetch(req: Request, rawEnv: Env, ctx: ExecutionContext): Promise<Response> {
+    const who = await verifyAccess(req, rawEnv).catch((e) => {
+      console.error("Erro validando Access:", e);
+      return null;
+    });
+    if (!who) return withHeaders(new Response("403 — acesso negado (Cloudflare Access)", { status: 403 }));
+
+    const url = new URL(req.url);
+    if (!url.pathname.startsWith("/api/")) return withHeaders(await rawEnv.ASSETS.fetch(req));
+
+    // Proteção simples contra CSRF nas rotas que alteram estado.
+    if (req.method !== "GET" && req.headers.get("X-Requested-With") !== "panel") {
+      return withHeaders(new Response("CSRF", { status: 403 }));
+    }
+    const { env, meter } = metered(rawEnv);
+    try {
+      const principal = await resolvePrincipal(req, rawEnv, who, accessToken(req));
+      return withHeaders(await handleApi(req, env, ctx, principal));
+    } catch (e) {
+      const status = (e as { status?: number }).status ?? 500;
+      const ray = req.headers.get("cf-ray") || "";
+      console.error(`[${ray}]`, e);
+      // B2: erros internos não expõem detalhes ao navegador; 4xx (cota, permissão, validação) mantêm a mensagem.
+      const error = status >= 500 ? `Erro interno. Referência: ${ray || "sem ray id"}.` : (e as Error).message;
+      return withHeaders(new Response(JSON.stringify({ error, code: status === 403 ? "forbidden" : undefined }), {
+        status, headers: { "Content-Type": "application/json", "Cache-Control": "no-store" },
+      }));
+    } finally {
+      ctx.waitUntil(flushUsage(rawEnv.DB, meter));
+    }
+  },
+
+  // Um único Cron Trigger (*/10): o plano gratuito permite só 5 por conta.
+  // Na execução do início de cada hora roda configuração + limpeza; nas demais, eventos.
+  async scheduled(event: ScheduledController, rawEnv: Env, ctx: ExecutionContext) {
+    const { env, meter } = metered(rawEnv);
+    const minute = new Date(event.scheduledTime).getUTCMinutes();
+    ctx.waitUntil((async () => {
+      try {
+        const budget = await getBudget(env, env.DB);
+        if (minute < 10) {
+          const st = await enforceStorage(env, env.DB, meter, budget);
+          // Correlação primeiro (barata e mais importante), depois a configuração com o orçamento que sobrar.
+          const inc = budget.canReport ? await correlateAll(env, meter) : "pulada (cota de leitura)";
+          const cfg = await syncAllConfig(env, budget);
+          console.log("hourly", JSON.stringify({ storage: st, incidents: inc, config: cfg, subrequests: meter.subrequests }));
+        } else {
+          const r = await syncAllEvents(env, budget);
+          console.log("events", JSON.stringify({ ...r, subrequests: meter.subrequests, written: meter.rowsWritten }));
+        }
+      } catch (e) {
+        console.error("scheduled:", (e as Error).message);
+      } finally {
+        await flushUsage(rawEnv.DB, meter);
+      }
+    })());
+  },
+} satisfies ExportedHandler<Env>;

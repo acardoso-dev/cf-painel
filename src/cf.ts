@@ -1,0 +1,88 @@
+// Cliente mínimo da API da Cloudflare (REST v4 + GraphQL Analytics).
+
+import type { Env } from "./env";
+
+const API = "https://api.cloudflare.com/client/v4";
+
+export class CfError extends Error {
+  constructor(msg: string, public status?: number) { super(msg); }
+}
+
+async function call<T>(env: Env, path: string, init: RequestInit = {}): Promise<T> {
+  env.METER?.tick("api");
+  const res = await fetch(API + path, {
+    ...init,
+    headers: {
+      Authorization: `Bearer ${env.CF_API_TOKEN}`,
+      "Content-Type": "application/json",
+      ...(init.headers ?? {}),
+    },
+  });
+  const text = await res.text();
+  let body: any;
+  try { body = JSON.parse(text); } catch { throw new CfError(`Resposta inválida (${res.status}) em ${path}`, res.status); }
+  if (!res.ok || body.success === false) {
+    const msg = (body.errors ?? []).map((e: any) => `${e.code}: ${e.message}`).join("; ") || res.statusText;
+    throw new CfError(`${path} → ${res.status} ${msg}`, res.status);
+  }
+  return body as T;
+}
+
+/** GET paginado da REST API (page/per_page). */
+export async function getAll<T>(env: Env, path: string, perPage = 100, maxPages = 50): Promise<T[]> {
+  const out: T[] = [];
+  for (let page = 1; page <= maxPages; page++) {
+    const sep = path.includes("?") ? "&" : "?";
+    const body = await call<{ result: T[]; result_info?: { total_pages?: number } }>(
+      env, `${path}${sep}page=${page}&per_page=${perPage}`,
+    );
+    out.push(...(body.result ?? []));
+    const total = body.result_info?.total_pages ?? 1;
+    if (page >= total || (body.result ?? []).length === 0) break;
+  }
+  return out;
+}
+
+export async function getOne<T>(env: Env, path: string): Promise<T> {
+  const body = await call<{ result: T }>(env, path);
+  return body.result;
+}
+
+export async function graphql<T>(env: Env, query: string, variables: Record<string, unknown>): Promise<T> {
+  env.METER?.tick("api");
+  const res = await fetch(API + "/graphql", {
+    method: "POST",
+    headers: { Authorization: `Bearer ${env.CF_API_TOKEN}`, "Content-Type": "application/json" },
+    body: JSON.stringify({ query, variables }),
+  });
+  const body = (await res.json()) as { data?: T; errors?: { message: string }[] | null };
+  if (!res.ok || (body.errors && body.errors.length)) {
+    throw new CfError(`GraphQL: ${(body.errors ?? []).map((e) => e.message).join("; ") || res.status}`, res.status);
+  }
+  return body.data as T;
+}
+
+// ---------- Tipos usados ----------
+
+export interface Zone {
+  id: string; name: string; status: string; paused: boolean;
+  plan?: { name?: string }; account?: { name?: string };
+}
+export interface DnsRecord {
+  id: string; type: string; name: string; content: string; proxied?: boolean;
+  ttl: number; comment?: string | null; modified_on?: string;
+}
+export interface RulesetMeta {
+  id: string; name: string; phase: string; kind: string; description?: string;
+  version?: string; last_updated?: string;
+}
+export interface Rule {
+  id: string; action?: string; expression?: string; description?: string; enabled?: boolean;
+  ref?: string; action_parameters?: unknown; ratelimit?: unknown; last_updated?: string;
+}
+export interface IpAccessRule {
+  id: string; mode: string; notes?: string; modified_on?: string;
+  configuration: { target: string; value: string };
+  scope?: { type?: string };
+}
+export interface ZoneSetting { id: string; value: unknown }

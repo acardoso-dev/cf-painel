@@ -1,0 +1,52 @@
+name = "cf-waf-panel"
+main = "src/index.ts"
+compatibility_date = "2026-11-01"
+compatibility_flags = ["nodejs_compat"]
+
+# Se for publicar em domínio próprio (recomendado), troque para false e use [[routes]] abaixo.
+# Seja qual for a URL, ela PRECISA estar protegida por uma aplicação do Cloudflare Access.
+workers_dev = false
+preview_urls = false
+# [[routes]]
+# pattern = "painel.seudominio.com.br"
+# custom_domain = true
+
+# Painel estático (public/). run_worker_first garante que TODA requisição,
+# inclusive HTML/JS/CSS, passe pela validação do JWT do Cloudflare Access.
+[assets]
+directory = "./public"
+binding = "ASSETS"
+run_worker_first = true
+
+[[d1_databases]]
+binding = "DB"
+database_name = "cf-waf-panel"
+database_id = "COLE_AQUI_O_ID_DO_D1"   # saída de: npx wrangler d1 create cf-waf-panel
+
+# Um único Cron Trigger (o plano gratuito permite 5 por conta):
+#  - a cada 10 min: eventos de segurança (WAF)
+#  - na execução do início de cada hora: zonas, DNS, regras, configurações + limpeza
+[triggers]
+crons = ["*/10 * * * *"]
+
+[vars]
+# Domínio do time no Zero Trust, ex.: "minhaempresa.cloudflareaccess.com"
+ACCESS_TEAM_DOMAIN = "SEU-TIME.cloudflareaccess.com"
+# Application Audience (AUD) Tag da aplicação no Access
+ACCESS_AUD = "COLE_AQUI_O_AUD_TAG"
+# Opcional: restringe o painel a estes domínios (separados por vírgula). Vazio = todas as zonas que o token enxerga.
+ALLOWED_ZONES = ""
+# Papéis: quem pode alterar (e-mails, @dominio.com ou group:<grupo do IdP>). Vazio = todos os usuários do Access.
+ANALYSTS = ""
+# Zonas por usuário/grupo (JSON). Ex.: '{"group:soc":["*"],"ana@empresa.com":["exemplo.com"]}'. Vazio = todas para todos.
+ZONE_ACL = ""
+# Retenção local dos eventos no D1 (dias). Os eventos têm IP e user-agent (dados pessoais).
+RETENTION_DAYS = "90"
+# Na primeira coleta de uma zona, quantas horas para trás buscar (máx. ~720 = 30 dias)
+BACKFILL_HOURS = "72"
+
+# Segredo (NÃO coloque aqui):
+#   npx wrangler secret put CF_API_TOKEN
+
+[observability]
+enabled = true

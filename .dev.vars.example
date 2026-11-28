@@ -1,0 +1,3 @@
+# Só para desenvolvimento local (wrangler dev). Nunca commitar o .dev.vars real.
+DEV_BYPASS_ACCESS=true
+CF_API_TOKEN=cole_o_token_aqui

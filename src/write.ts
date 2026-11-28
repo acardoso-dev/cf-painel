@@ -6,6 +6,7 @@ import type { Env } from "./env";
 import type { Principal } from "./authz";
 import { cfWrite, writeStatus } from "./cf";
 import { syncZoneConfig } from "./sync";
+import { notifyAudit } from "./alerts";
 
 const bad = (m: string) => Object.assign(new Error(m), { status: 400 });
 const MAX_WRITES_PER_HOUR = 30;
@@ -74,6 +75,7 @@ async function audit(env: Env, who: Principal | string, zoneId: string | null, a
       .bind(incidentId, at, actor, "response", `${action} ${target}: ${result}`.slice(0, 2000)));
   }
   await env.DB.batch(stmts);
+  await notifyAudit(env, actor, zoneId, action, target, result);
 }
 
 /** Executa a alteração, registra o resultado e atualiza a cópia local da configuração. */

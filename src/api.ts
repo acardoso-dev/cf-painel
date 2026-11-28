@@ -8,6 +8,7 @@ import { getBudget, guardReport, withCache } from "./usage";
 import { advancedReport } from "./advanced";
 import { listConfig, resetConfig, saveConfig } from "./config";
 import { tokenInfo } from "./cf";
+import { alertsView, saveAlertCfg, testAlert } from "./alerts";
 import { auditLog, createIpRule, createWafRule, deleteIpRule, deleteWafRule, updateDns, updateSetting, updateWafRule, writeCatalog } from "./write";
 import { correlateAll, incidentDetail, listIncidents, sankeyReport, setVerdict, updateIncident } from "./incidents";
 
@@ -63,7 +64,7 @@ function eventFilter(zoneId: string, p: URLSearchParams) {
 
 export async function handleApi(req: Request, env: Env, ctx: ExecutionContext, who: Principal): Promise<Response> {
   const path = new URL(req.url).pathname;
-  const ttl = /^\/api\/(incidents|config|audit|write)/.test(path) || path.includes("/write/") ? 0
+  const ttl = /^\/api\/(incidents|config|audit|write|alerts)/.test(path) || path.includes("/write/") ? 0
     : /\/(summary|hunting|actions|sankey|advanced|events\.csv)$/.test(path) || path.startsWith("/api/ip/") ? TTL.report
     : path.endsWith("/traffic") ? TTL.live
     : path === "/api/me" || req.method !== "GET" ? 0 : TTL.list;
@@ -162,6 +163,15 @@ async function route(req: Request, env: Env, ctx: ExecutionContext, who: Princip
   }
   if (parts[0] === "audit" && req.method === "GET") { requireAnalyst(who); return json(await auditLog(env, allowed, url.searchParams)); }
   if (parts[0] === "write" && parts[1] === "catalog") return json(writeCatalog(env));
+  if (parts[0] === "alerts") {
+    requireAnalyst(who);
+    if (parts.length === 1 && req.method === "GET") return json(await alertsView(env));
+    // Trocar canais ou testar envia mensagens para fora: só quem vê todas as zonas.
+    if (!allZones) throw new Forbidden("Só quem vê todas as zonas pode alterar os alertas.");
+    if (parts.length === 1 && req.method === "PUT") return json(await saveAlertCfg(env, who.email, await readJson()));
+    if (parts[1] === "test" && req.method === "POST") return json(await testAlert(env, who.email, String((await readJson()).channel || "all")));
+    return json({ error: "rota não encontrada" }, 404);
+  }
   if (parts[0] === "token" && req.method === "GET") {
     requireAnalyst(who);
     return json({ read: await tokenInfo(env, "read"), write: await tokenInfo(env, "write") });

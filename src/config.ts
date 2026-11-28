@@ -1,6 +1,7 @@
 // Configurações editáveis pelo menu "Configurações do painel".
 // O valor salvo no D1 (panel_config) tem prioridade sobre o do wrangler.toml; apagar volta ao do wrangler.
 
+import { notifyAudit } from "./alerts";
 import type { Env } from "./env";
 import { Forbidden, type Principal } from "./authz";
 
@@ -138,6 +139,7 @@ export async function saveConfig(env: Env, who: Principal, key: string, value: u
       .bind(now, who.email, "config.update", key, JSON.stringify(before), JSON.stringify(v), "ok"),
   ]);
   cache = null;
+  await notifyAudit(env, who.email, null, "config.update", key, "ok");
   return { ok: true, value: v };
 }
 
@@ -153,5 +155,6 @@ export async function resetConfig(env: Env, who: Principal, key: string) {
       .bind(now, who.email, "config.reset", key, JSON.stringify(before), JSON.stringify(null), "ok"),
   ]);
   cache = null;
+  await notifyAudit(env, who.email, null, "config.reset", key, "ok");
   return { ok: true };
 }

@@ -3,6 +3,8 @@
 Painel em **Cloudflare Workers + D1**, protegido por **Cloudflare Access**. Ele lê, pela API, os dados de zonas que ficam em **outra conta** (a dos administradores) e mostra tudo separado por domínio:
 
 - **Visão geral**: eventos de segurança por hora ou dia, ação, serviço, top IPs, regras, países, ASNs, paths e hosts. Clicar em qualquer item filtra os eventos.
+- **Navegação**: sidebar fixa com os módulos agrupados (Monitoramento, Investigação, Proteção e infraestrutura).
+- **Linha do tempo**, **Grafo de ataque** (ASN → IP → evento → caminho, em tela cheia) e **Mapa-múndi**: veja [docs/navegacao-timeline-grafo-mapa.md](docs/navegacao-timeline-grafo-mapa.md).
 - **Eventos WAF**: busca, filtros, detalhe de cada evento (Ray ID, regra, IP, ASN, UA…) e exportação em CSV.
 - **Regras**: custom rules, exceções e execução de managed rules, rate limiting e demais rulesets da zona, com *hits nos últimos 7 dias*; também IP Access Rules.
 - **DNS**: registros com destaque para o que é *proxied* (passa pelo WAF) e o que é *DNS only* (exposto direto).
@@ -26,6 +28,12 @@ Capturas com dados fictícios (domínio `exemplo.com.br`).
 
 ![Visão geral](docs/img/visao-geral.png)
 ![Eventos WAF](docs/img/eventos.png)
+
+**Linha do tempo** (filtro por IP e ASN), **Grafo de ataque** e **Mapa-múndi**
+
+![Linha do tempo](docs/img/timeline.png)
+![Grafo de ataque](docs/img/grafo.png)
+![Mapa-múndi](docs/img/mapa.png)
 
 **Configuração de regras**: custom rules, managed e rate limiting, com criação de regra por campos.
 

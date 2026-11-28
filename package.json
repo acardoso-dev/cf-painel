@@ -2,7 +2,7 @@
   "name": "cf-waf-panel",
   "version": "1.0.0",
   "private": true,
-  "description": "Painel de DNS, regras e eventos de seguran\u00e7a (WAF) da Cloudflare, por dom\u00ednio, em Workers + D1 + Access",
+  "description": "Painel de DNS, regras e eventos de segurança (WAF) da Cloudflare, por domínio, em Workers + D1 + Access",
   "scripts": {
     "dev": "wrangler dev",
     "deploy": "npm run build && wrangler deploy",
@@ -14,21 +14,28 @@
   },
   "devDependencies": {
     "@cloudflare/workers-types": "^5.20261123.1",
-    "typescript": "^5.6.0",
-    "wrangler": "^4.0.0",
     "@tailwindcss/vite": "^4.1.0",
-    "tailwindcss": "^4.1.0",
-    "@vitejs/plugin-react": "^5.0.0",
-    "vite": "^7.0.0",
+    "@types/d3-geo": "^3.1.1",
+    "@types/geojson": "^7946.0.16",
     "@types/react": "^19.0.0",
-    "@types/react-dom": "^19.0.0"
+    "@types/react-dom": "^19.0.0",
+    "@types/topojson-client": "^3.1.5",
+    "@types/topojson-specification": "^1.0.5",
+    "@vitejs/plugin-react": "^5.0.0",
+    "tailwindcss": "^4.1.0",
+    "typescript": "^5.6.0",
+    "vite": "^7.0.0",
+    "wrangler": "^4.0.0"
   },
   "dependencies": {
     "@cloudflare/kumo": "^2.19.1",
     "@phosphor-icons/react": "^2.1.10",
+    "d3-geo": "^3.1.2",
     "echarts": "^6.0.0",
     "react": "^19.0.0",
     "react-dom": "^19.0.0",
+    "topojson-client": "^3.1.0",
+    "world-atlas": "^2.0.2",
     "zod": "^4.0.0"
   }
 }

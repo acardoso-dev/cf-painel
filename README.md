@@ -315,6 +315,28 @@ npx wrangler d1 execute cf-waf-panel --remote --file=schema.sql   # cria a tabel
 - Sem o binding, tudo continua funcionando: o PDF é gerado e baixado na hora, sem lista, e sem logo personalizada.
 - Fonte embutida custa mais CPU do que a Helvetica: no plano Free pode estourar o limite de 10 ms; use o Workers Paid.
 
+## Detecção e resposta (aba "SOC e detecção")
+
+Todos os recursos abaixo funcionam sem configuração extra no que depende só dos eventos já coletados. Onde o plano, o token ou um binding não oferece o recurso, a tela mostra o aviso **"Recurso ausente devido ao plano"** (ou "configuração pendente") em vez de esconder a função.
+
+| Recurso | O que faz | Depende de |
+|---|---|---|
+| Watchlist de IOCs | IP/CIDR, ASN, JA4, user-agent e caminho; importa CSV (`tipo,valor,nota`) ou STIX; retro-hunt nos eventos retidos; alerta no cron quando aparece evento novo | só dos eventos |
+| Anomalias | volume 3x maior por host, país ou ASN (24 h x 24 h) e ASN nunca visto em caminho administrativo; alerta tipo `noc` | só dos eventos |
+| Cobertura de regras do WAF | zonas sem ruleset gerenciado e regras novas só em Log/desativadas (emergency release); alerta tipo `drift` | regras sincronizadas |
+| Page Shield | scripts de terceiros, novos na semana e suspeitos | plano com Page Shield |
+| Logins no Access | falhas, países e viagem impossível | token com *Access: Audit Logs Read* em `CF_API_TOKEN_ACCESS` (opcional) e `CF_ACCOUNT_ID` |
+| Decodificador | URL/base64/hex/entidades/`\u` em cadeia, JWT, user-agent, CIDR; também no detalhe do evento | local |
+| Mapa MITRE | heatmap por tática e exportação de camada do ATT&CK Navigator | só dos eventos |
+| Simulação de impacto | no diálogo de regra de IP, no incidente e em Ferramentas: o que a condição pegaria em 7 dias | só dos eventos |
+| Métricas de SOC | MTTD, MTTA, MTTR, incidentes por severidade e idade; escalonamento se Crítica/Alta ficar sem reconhecimento após `SLA_ACK_MINUTES` (padrão 30) | só dos incidentes |
+| Playbooks | checklist de contenção/erradicação/recuperação por incidente, com progresso salvo | só dos incidentes |
+| Evidências e relatório de incidente | snapshot NDJSON com SHA-256 no R2 (manual e ao resolver) e PDF do incidente (linha do tempo, IOCs, MITRE, ações, recomendações) | bucket R2 (`REPORTS`) |
+| Resumo por IA | sugestão do Workers AI com e-mails e IPs mascarados | descomentar `[ai]` no `wrangler.toml` (`AI_MODEL` opcional) |
+| Teste de fumaça do WAF | sondas inofensivas (XSS, SQLi, traversal, `.env`, UA de scanner) nos hosts com proxy; só analistas, 1 execução a cada 10 min por zona | `ALLOW_PROBES=true` |
+
+Observação do teste de fumaça: subrequisições de um Worker para a própria zona podem não passar pelo WAF; trate "passou" como indício e confirme com um teste externo.
+
 ## Postura, exposição, NOC e auditoria da conta
 
 - **Postura** (aba por zona): checklist com nota (TLS, WAF, DNS, SPF/DMARC, origem), achados de exposição e mudanças de configuração. Mudança feita fora do painel gera alerta `drift`.

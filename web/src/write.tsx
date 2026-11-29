@@ -1,5 +1,6 @@
 // Peças compartilhadas pelas edições na Cloudflare: catálogo, confirmação e diálogo de regra de IP.
 
+import { SimulateInline } from "./Soc";
 import { useEffect, useState, type ReactNode } from "react";
 import { Banner, Button, Dialog, Input, Select, Switch, Text, useKumoToastManager } from "@cloudflare/kumo";
 import { PlusIcon, TrashIcon, WarningIcon } from "@phosphor-icons/react";
@@ -134,6 +135,7 @@ export function IpRuleDialog({ open, onOpenChange, zoneId, zoneName, initial, in
       <Select label={tr("Validade")} value={hours} onValueChange={(v) => setHours(String(v))}
         items={{ "1": "1 hora", "24": tr("24 horas"), "168": tr("7 dias"), "720": tr("30 dias"), "2160": tr("90 dias"), "0": tr("Sem validade") }} />
       <Input label={tr("Nota")} value={notes} placeholder={tr("Motivo, ticket, incidente…")} onChange={(e) => setNotes(e.target.value)} />
+      <SimulateInline zoneId={zoneId} field={target === "ip_range" ? "ip" : target} value={value} />
       {target === "country" && mode === "block" && (
         <Banner variant="alert" icon={<WarningIcon weight="fill" />} title={tr("Bloqueio de país inteiro")}
           description={tr("Confirme que nenhum usuário legítimo acessa o site a partir desse país.")} />

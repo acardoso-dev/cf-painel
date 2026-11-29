@@ -5,7 +5,7 @@
 import type { Env } from "./env";
 import { tr } from "./i18n";
 
-export type FileKind = "weekly" | "monthly" | "logo" | "artifact";
+export type FileKind = "weekly" | "monthly" | "logo" | "artifact" | "evidence" | "incident";
 
 export interface FileRow {
   id: string; zone_id: string; kind: FileKind; r2_key: string; filename: string; mime_type: string;

@@ -316,6 +316,28 @@ npx wrangler d1 execute cf-waf-panel --remote --file=schema.sql   # creates the 
 - Without the binding everything still works: the PDF is generated and downloaded on the spot, with no list and no custom logo.
 - An embedded font costs more CPU than Helvetica: on the Free plan it may exceed the 10 ms limit; use Workers Paid.
 
+## Detection and response ("SOC and detection" tab)
+
+Everything below that depends only on already-collected events works with no extra setup. Where the plan, token or a binding does not offer a feature, the screen shows **"Feature missing due to plan"** (or "pending configuration") instead of hiding it.
+
+| Feature | What it does | Depends on |
+|---|---|---|
+| IOC watchlist | IP/CIDR, ASN, JA4, user-agent and path; imports CSV (`type,value,note`) or STIX; retro-hunt over retained events; cron alert on new events | events only |
+| Anomalies | 3x volume per host, country or ASN (24 h vs 24 h) and ASNs never seen on admin paths; `noc` alert | events only |
+| WAF rule coverage | zones without the managed ruleset and new rules only in Log/disabled (emergency release); `drift` alert | synced rules |
+| Page Shield | third-party scripts, new this week and suspicious | plan with Page Shield |
+| Access logins | failures, countries and impossible travel | token with *Access: Audit Logs Read* in `CF_API_TOKEN_ACCESS` (optional) and `CF_ACCOUNT_ID` |
+| Decoder | chained URL/base64/hex/entities/`\u`, JWT, user-agent, CIDR; also in event details | local |
+| MITRE map | heatmap per tactic and ATT&CK Navigator layer export | events only |
+| Impact simulation | in the IP rule dialog, on the incident and in Tools: what the condition would catch over 7 days | events only |
+| SOC metrics | MTTD, MTTA, MTTR, incidents by severity and age; escalation if Critical/High stays unacknowledged after `SLA_ACK_MINUTES` (default 30) | incidents only |
+| Playbooks | containment/eradication/recovery checklist per incident with saved progress | incidents only |
+| Evidence and incident report | NDJSON snapshot with SHA-256 in R2 (manual and on resolution) and incident PDF (timeline, IOCs, MITRE, actions, recommendations) | R2 bucket (`REPORTS`) |
+| AI summary | Workers AI suggestion with emails and IPs masked | uncomment `[ai]` in `wrangler.toml` (optional `AI_MODEL`) |
+| WAF smoke test | harmless probes (XSS, SQLi, traversal, `.env`, scanner UA) against proxied hosts; analysts only, one run per zone every 10 min | `ALLOW_PROBES=true` |
+
+Smoke test note: subrequests from a Worker to its own zone may not go through the WAF; treat "passed" as an indication and confirm with an external test.
+
 ## Posture, exposure, NOC and account audit
 
 - **Posture** (per-zone tab): checklist with a grade (TLS, WAF, DNS, SPF/DMARC, origin), exposure findings and configuration changes. A change made outside the panel raises a `drift` alert.

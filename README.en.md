@@ -11,6 +11,7 @@ A panel on **Cloudflare Workers + D1**, protected by **Cloudflare Access**. It r
 - **Rules**: custom rules, exceptions and managed rules execution, rate limiting and the zone's other rulesets, with *hits in the last 7 days*; also IP Access Rules.
 - **DNS**: records, highlighting what is *proxied* (goes through the WAF) and what is *DNS only* (directly exposed).
 - **Settings**: SSL/TLS, minimum TLS, HSTS, security level, etc.
+- **PDF reports** (weekly and monthly): Executive Summary and Technical Topics, on demand or scheduled by email, with the logo and font (Google Fonts) chosen in the panel and, optionally, stored in a **private R2** bucket. See [Weekly and monthly reports (PDF)](#weekly-and-monthly-reports-pdf).
 
 ```
  Admins' account (zones)             Your account
@@ -167,6 +168,24 @@ In the Investigation tab, the "Cloudflare Intel and Radar" card queries on deman
 
 - Token: read on Intel and Radar (Analysis and records).
 - Routes: `GET /api/intel/ip/:ip` and `GET /api/intel/asn/:asn` (`?refresh=1` forces a new lookup). They require the analyst role.
+
+## Guided setup (one command)
+
+To install without memorizing the steps, use the assistant. It **does nothing without your confirmation**: every step shows the command and the changes (with a `wrangler.toml` *diff*) and waits for a "y".
+
+```bash
+git clone https://github.com/acardoso-dev/cf-painel.git && cd cf-painel
+./scripts/setup.sh              # full assistant
+./scripts/setup.sh --dry-run    # only shows what it would do, runs and writes nothing
+SETUP_LANG=en ./scripts/setup.sh   # in English
+```
+
+What it walks you through, in order: requirements (Node 20+) → dependencies → `wrangler` login → **Cloudflare Access** details (team domain, AUD and hostname) → **D1** database (creates it and writes the `database_id`) → tables (`schema.sql`, idempotent) → optional: **R2** for reports (private bucket + `REPORTS` binding) and the **email** binding → **deploy** → `CF_API_TOKEN` secret → check that the hostname asks for an Access login.
+
+- **Safety:** the panel is not deployed until you confirm the hostname is protected by an Access application, and the end checks whether the address answers without a login (a `200` becomes a warning). The API token is typed straight into `wrangler secret put`: the script never sees or stores it.
+- **Safe to repeat:** each step detects what is already done and skips it (database created, R2 enabled, etc.). `wrangler.toml` is copied to `wrangler.toml.bak-<date>` before every change.
+- **Before running:** create the Access application (Zero Trust → Access → Applications → Self-hosted) for the hostname and have the read token ready (section 1). The script reminds you at step 4.
+- If you prefer the manual walkthrough, follow section 2 below; the result is the same.
 
 ## 1. Token to request from the administrators
 
@@ -425,6 +444,7 @@ npm run dev:web    # Vite with hot reload (use together with `npx wrangler dev`)
 ## Structure
 
 ```
+scripts/setup.sh   guided setup (asks for confirmation at every step)
 wrangler.toml     bindings, cron, vars
 schema.sql        D1 tables (everything with zone_id)
 shared/en.ts      pt → en dictionary (used by the UI and the Worker)

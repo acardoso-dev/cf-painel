@@ -166,7 +166,6 @@ Screenshots with fictional data (domain `exemplo.com.br`), taken in the Portugue
 In the Investigation tab, the "Cloudflare Intel and Radar" card queries on demand (Enrich button) the risk type, country, organization and estimated users of the IP and the ASN. It uses the Intel API (per account) and the Radar API. Each source fails on its own without taking down the other, and the result is cached in D1 for 24 h.
 
 - Token: read on Intel and Radar (Analysis and records).
-- Migration: `npx wrangler d1 execute cf-waf-panel --remote --file=migrations/0008_intel_cache.sql`.
 - Routes: `GET /api/intel/ip/:ip` and `GET /api/intel/asn/:asn` (`?refresh=1` forces a new lookup). They require the analyst role.
 
 ## 1. Token to request from the administrators
@@ -205,6 +204,9 @@ npx wrangler secret put CF_API_TOKEN
 
 npm run deploy
 ```
+
+`schema.sql` is the only database definition and is idempotent (`CREATE ... IF NOT EXISTS`), so `npm run db:init` can be repeated. The project keeps no migrations: if a future version changes columns of an existing table, the `ALTER TABLE` is applied by hand to your database and recorded in the commit.
+
 
 ## 3. Cloudflare Access (required)
 
@@ -258,7 +260,6 @@ Under **Panel settings → Alerts**. Types: new incident (configurable minimum s
 - **Slack:** Incoming Webhook (`https://hooks.slack.com/services/…`).
 - **Email:** Cloudflare Email Service. Uncomment `[[send_email]]` in `wrangler.toml`; on the Free plan it only sends to addresses verified in Email Routing.
 - Webhook URLs are credentials: the panel only shows the host and the end. Prefer setting them as secrets (`wrangler secret put ALERT_TEAMS_WEBHOOK` and `ALERT_SLACK_WEBHOOK`), which take priority and do not sit in D1.
-- Apply the migration: `npx wrangler d1 execute cf-waf-panel --remote --file=migrations/0006_alerts.sql`.
 
 ## Weekly and monthly reports (PDF)
 
@@ -271,7 +272,7 @@ Under **Panel settings → Alerts**. Types: new incident (configurable minimum s
 - **On demand:** `GET /api/reports/pdf?kind=weekly|monthly&zone=<id|all>&mode=closed|rolling[&end=YYYY-MM-DD]` (PDF) and `GET /api/reports/preview` (JSON). One report every 30 s per user; it respects the zone ACL and the D1 quota guard.
 - **Scheduled:** the existing cron sends the weekly report on Monday and the monthly report on the 1st business day (Monday to Friday, no holiday calendar), from 08:00 local, as a PDF attachment covering all zones. Switch it on or off in the tab (only users who see all zones can change it); it uses the `EMAIL` binding and the sender from the Alerts tab; without its own recipients it uses the alert recipients. Each delivery goes into the alert log and is not repeated.
 - Numbers are **security events sampled by the WAF**, not total requests. Direct origin exposure comes from unproxied DNS records, and BOLA/IDOR shows up only as an indication to confirm by testing.
-- Email delivery with an attachment needs Email Sending (Workers Paid plan); the message is capped at 5 MiB. No new migration.
+- Email delivery with an attachment needs Email Sending (Workers Paid plan); the message is capped at 5 MiB.
 
 ## Posture, exposure, NOC and account audit
 
@@ -279,7 +280,6 @@ Under **Panel settings → Alerts**. Types: new incident (configurable minimum s
 - **Exposure**: origin IP in records without proxy, SPF or MX; orphan CNAME (Cloudflare DNS-over-HTTPS); new names in Certificate Transparency (Cert Spotter; optional secret `CERTSPOTTER_API_KEY`). Daily scan at 07:00 UTC.
 - **Login and NOC**: credential stuffing, brute force, traffic spike and 5xx (GraphQL Analytics; needs Analytics Read). Checked every hour.
 - **Cloudflare audit** (Settings): account audit log; needs a token with Account Settings: Read. Token, member, MFA and billing actions raise a `cfaudit` alert.
-- Apply `migrations/0006_alerts.sql` and `migrations/0007_posture_exposure.sql` in D1 before deploying.
 
 ## API (use by code)
 
@@ -291,7 +291,6 @@ Off by default. To turn it on:
 
 1. Give the token (or a separate token, stored as `CF_API_TOKEN_WRITE`) only the permissions you will use: **Firewall Services:Edit** (IP rules), **Zone WAF:Edit** (custom rules), **Zone Settings:Edit** and **DNS:Edit**.
 2. In `[vars]`: `ALLOW_WRITE = "true"` and `npm run deploy`.
-3. Apply the migration: `npx wrangler d1 execute cf-waf-panel --remote --file=migrations/0005_config_write.sql`.
 
 | Where | Action |
 |---|---|
@@ -333,7 +332,7 @@ Safeguards: analysts only and only on released zones; confirmation with before �
 
 ### Event explorer
 
-The **Event explorer** tab: KQL-style queries over the collected events, for example `action == block and country in (CN, RU) and path contains ".env"`. Operators: `== != contains !contains startswith endswith in !in > >= < <=`, `has` (MITRE technique and hunting signals), `and`, `or`, `not` and parentheses. There are ready-made queries (passes with origin 2xx, low Attack Score that got through, Tor, web shells…), summary by field (count, distinct IPs, % mitigated), histogram, selectable columns, click-to-filter on the table, CSV export and per-zone saved queries (analysts). Database created before this version: `npx wrangler d1 execute cf-waf-panel --remote --file=migrations/0010_saved_queries.sql`.
+The **Event explorer** tab: KQL-style queries over the collected events, for example `action == block and country in (CN, RU) and path contains ".env"`. Operators: `== != contains !contains startswith endswith in !in > >= < <=`, `has` (MITRE technique and hunting signals), `and`, `or`, `not` and parentheses. There are ready-made queries (passes with origin 2xx, low Attack Score that got through, Tor, web shells…), summary by field (count, distinct IPs, % mitigated), histogram, selectable columns, click-to-filter on the table, CSV export and per-zone saved queries (analysts).
 
 SQL injection protection (`src/explorer.ts`): the typed text never becomes SQL. A tokenizer and a parser of its own turn it into a tree; field names and operators come from a closed catalog; every value goes as a bound parameter; `by` and `sort` only accept catalog names; there are limits on size, conditions, list values and nesting; `LIKE` escapes `%`, `_` and `\`.
 
@@ -341,11 +340,9 @@ The hunting engine (`src/hunting.ts`) classifies each event at collection (colum
 
 Techniques covered (only those a WAF can observe over HTTP): T1595.001/.002/.003, T1592.002, T1190, T1133, T1078, T1059 (.001/.003/.004/.007), T1105, T1505.003, T1027, T1090.003, T1110 (.001/.003/.004), T1552.001/.005, T1499 and T1499.002.
 
-WAF signals depend on the zone plan. Collection requests all fields and, if the API refuses one, ignores only that one; the Hunting tab shows the coverage of each signal. Database created before this version: `npx wrangler d1 execute cf-waf-panel --remote --file=migrations/0009_waf_signals.sql` (also reclassifies the history).
+WAF signals depend on the zone plan. Collection requests all fields and, if the API refuses one, ignores only that one; the Hunting tab shows the coverage of each signal.
 
 > Limitation: events come from GraphQL (`firewallEventsAdaptive`), i.e. only requests that **triggered** some security product. Per-request Attack Score, Bot Score and JA4 require the `http_requests` Logpush (Enterprise).
-
-Database created before this version: `npx wrangler d1 execute cf-waf-panel --remote --file=migrations/0002_hunting.sql`.
 
 ## Incidents (Microsoft Defender XDR style)
 
@@ -356,8 +353,6 @@ The **Incidents** tab groups correlated events by two criteria, both active:
 Each incident has: attack story (Sankey graph IP → host → rule → outcome, and a timeline), alerts, assets, evidence with a **verdict** (malicious/suspicious/clean), **status / owner / classification**, comments and an activity history (with the Access email), similar incidents and a ready-to-copy **block rule expression** (the token is read-only). Correlation runs at the start-of-hour collection or with the "Correlate now" button.
 
 Sankeys also in: Overview (country → ASN → host → outcome), Hunting (technique → host → outcome) and Actions and rules (product → action → origin response).
-
-Database created before this version: `npx wrangler d1 execute cf-waf-panel --remote --file=migrations/0004_incidents.sql`.
 
 ## Advanced features (automatic activation per plan)
 
@@ -393,8 +388,6 @@ The panel measures its own consumption (`meta.rows_read`, `rows_written`, `size_
 On the free plan, going over a limit **does not incur charges**: queries fail until 00:00 UTC. The safeguards exist so the panel keeps working. If the account is on Workers Paid, raise the limits in the variables (`D1_*`, `SUBREQUEST_BUDGET`, `MAX_EVENTS_PER_RUN`).
 
 Optional variables (free plan defaults): `D1_READS_PER_DAY`, `D1_WRITES_PER_DAY`, `D1_MAX_DB_MB`, `USAGE_SHARE`, `SUBREQUEST_BUDGET`, `MAX_EVENTS_PER_RUN`, `EVENTS_PAGE_SIZE`, `MAX_LAG_HOURS`, `MIN_KEEP_HOURS`.
-
-Database created before this version: `npx wrangler d1 execute cf-waf-panel --remote --file=migrations/0003_limits.sql`.
 
 ## Interface (Kumo)
 

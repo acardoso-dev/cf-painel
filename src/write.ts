@@ -73,12 +73,12 @@ export function writeCatalog(env: Env) {
 async function guardWrite(env: Env, who: Principal) {
   if (env.ALLOW_WRITE !== "true") throw Object.assign(new Error(tr("Edição na Cloudflare desligada (ALLOW_WRITE).")), { status: 403 });
   const since = new Date(Date.now() - 3600_000).toISOString();
-  const r = await env.DB.prepare("SELECT COUNT(*) AS n FROM audit_log WHERE actor = ? AND at >= ? AND action NOT LIKE 'config.%'")
+  const r = await env.DB.prepare("SELECT COUNT(*) AS n FROM audit_log WHERE actor = ? AND at >= ? AND action NOT LIKE 'config.%' AND action NOT LIKE 'report.%'")
     .bind(who.email, since).first<{ n: number }>();
   if ((r?.n ?? 0) >= MAX_WRITES_PER_HOUR) throw Object.assign(new Error(tr("Limite de {0} alterações por hora atingido.", [MAX_WRITES_PER_HOUR])), { status: 429 });
 }
 
-async function audit(env: Env, who: Principal | string, zoneId: string | null, action: string, target: string,
+export async function audit(env: Env, who: Principal | string, zoneId: string | null, action: string, target: string,
   before: unknown, after: unknown, result: string, incidentId?: number | null) {
   const actor = typeof who === "string" ? who : who.email;
   const at = new Date().toISOString();

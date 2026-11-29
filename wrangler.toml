@@ -34,6 +34,12 @@ crons = ["*/10 * * * *"]
 # [[send_email]]
 # name = "EMAIL"
 
+# Relatórios em PDF guardados no R2 (opcional). Crie o bucket PRIVADO (sem domínio público nem r2.dev):
+#   npx wrangler r2 bucket create waf-reports-artifacts
+# [[r2_buckets]]
+# binding = "REPORTS"
+# bucket_name = "waf-reports-artifacts"
+
 [vars]
 # Domínio do time no Zero Trust, ex.: "minhaempresa.cloudflareaccess.com"
 ACCESS_TEAM_DOMAIN = "SEU-TIME.cloudflareaccess.com"

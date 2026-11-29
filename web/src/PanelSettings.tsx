@@ -6,6 +6,7 @@ import { CheckCircleIcon, LockKeyIcon, WarningIcon } from "@phosphor-icons/react
 import { api, fmtDt } from "./lib";
 import { DataTable, ErrorBanner, Loading, Mono, useApi } from "./ui";
 import type { Catalog } from "./write";
+import { Appearance } from "./Appearance";
 import { AlertsTab } from "./AlertsTab";
 import { CfAudit } from "./CfAudit";
 import { tr } from "./i18n";
@@ -187,7 +188,7 @@ export function PanelSettings() {
       <div className="overflow-x-auto">
         <Tabs variant="underline" value={tab} onValueChange={(v) => setTab(String(v))} tabs={[
           { value: "hunting", label: tr("Hunting e incidentes") }, { value: "dados", label: tr("Dados") },
-          { value: "acesso", label: tr("Acesso") }, { value: "alerts", label: tr("Alertas") }, { value: "write", label: tr("Edição na Cloudflare") }, { value: "audit", label: tr("Auditoria") }, { value: "cfaudit", label: tr("Audit Cloudflare") },
+          { value: "acesso", label: tr("Acesso") }, { value: "alerts", label: tr("Alertas") }, { value: "appearance", label: tr("Aparência dos relatórios") }, { value: "write", label: tr("Edição na Cloudflare") }, { value: "audit", label: tr("Auditoria") }, { value: "cfaudit", label: tr("Audit Cloudflare") },
         ]} />
       </div>
       {(tab === "hunting" || tab === "dados" || tab === "acesso") && (
@@ -198,6 +199,7 @@ export function PanelSettings() {
         </LayerCard>
       )}
       {tab === "alerts" && <AlertsTab canEdit={data.me.scope === "all"} />}
+      {tab === "appearance" && <Appearance canEdit={data.me.scope === "all"} />}
       {tab === "write" && <WriteStatus w={data.write} />}
       {tab === "audit" && <Audit />}
       {tab === "cfaudit" && <CfAudit />}

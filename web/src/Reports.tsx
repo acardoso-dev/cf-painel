@@ -2,7 +2,7 @@
 
 import { useEffect, useState } from "react";
 import { Badge, Banner, Button, Input, LayerCard, Select, Switch, Text, useKumoToastManager } from "@cloudflare/kumo";
-import { DownloadSimpleIcon, EyeIcon, InfoIcon } from "@phosphor-icons/react";
+import { DownloadSimpleIcon, EyeIcon, InfoIcon, TrashIcon } from "@phosphor-icons/react";
 import { api, fmtDt, fmtN, getMe, markFresh } from "./lib";
 import { DataTable, ErrorBanner, Kpi, Loading, Section, useAnalyst, useApi } from "./ui";
 import { getLang, tr } from "./i18n";
@@ -29,20 +29,20 @@ const PRIO: Record<string, React.ComponentProps<typeof Badge>["variant"]> = { P1
 
 const fmtPct = (d: Delta) => (d.pct === null ? tr("novo") : `${d.pct > 0 ? "+" : ""}${d.pct.toLocaleString(getLang() === "en" ? "en-US" : "pt-BR")}%`);
 
-async function downloadPdf(query: string) {
-  const res = await fetch(`/api/reports/pdf?${query}`, { credentials: "same-origin", headers: { "X-Requested-With": "panel", "X-Lang": getLang() } });
+async function downloadFile(path: string, fallbackName = "relatorio-waf.pdf") {
+  const res = await fetch(path, { credentials: "same-origin", headers: { "X-Requested-With": "panel", "X-Lang": getLang() } });
   if (!res.ok) {
     const j = await res.json().catch(() => ({})) as { error?: string };
     throw new Error(j.error || `HTTP ${res.status}`);
   }
-  const name = /filename="([^"]+)"/.exec(res.headers.get("Content-Disposition") || "")?.[1] || "relatorio-waf.pdf";
+  const name = /filename="([^"]+)"/.exec(res.headers.get("Content-Disposition") || "")?.[1] || fallbackName;
   const url = URL.createObjectURL(await res.blob());
   const a = document.createElement("a");
   a.href = url; a.download = name; document.body.appendChild(a); a.click(); a.remove();
   setTimeout(() => URL.revokeObjectURL(url), 10_000);
 }
 
-function Generate({ zoneId, zoneName }: { zoneId: string; zoneName: string }) {
+function Generate({ zoneId, zoneName, onGenerated }: { zoneId: string; zoneName: string; onGenerated: () => void }) {
   const toast = useKumoToastManager();
   const [kind, setKind] = useState<"weekly" | "monthly">("weekly");
   const [mode, setMode] = useState<"closed" | "rolling">("closed");
@@ -56,7 +56,7 @@ function Generate({ zoneId, zoneName }: { zoneId: string; zoneName: string }) {
   const run = async (what: "pdf" | "preview") => {
     setBusy(what); setError("");
     try {
-      if (what === "pdf") { await downloadPdf(query); toast.add({ title: tr("Relatório gerado"), description: tr("O PDF foi baixado."), variant: "success" }); }
+      if (what === "pdf") { await downloadFile(`/api/reports/pdf?${query}`); onGenerated(); toast.add({ title: tr("Relatório gerado"), description: tr("O PDF foi baixado."), variant: "success" }); }
       else setPreview(await api<Preview>(`/api/reports/preview?${query}`));
     } catch (e) { setError((e as Error).message); } finally { setBusy(""); }
   };
@@ -88,6 +88,56 @@ function Generate({ zoneId, zoneName }: { zoneId: string; zoneName: string }) {
       {busy === "preview" && !preview && <Loading />}
       {preview && <PreviewView p={preview} />}
     </div>
+  );
+}
+
+interface RFile {
+  id: string; kind: "weekly" | "monthly"; zone_id: string; zone: string | null; filename: string; size_bytes: number;
+  period_from: string | null; period_to: string | null; created_at: string; created_by: string;
+  artifacts: { id: string; filename: string; size_bytes: number }[];
+}
+const fmtSize = (n: number) => (n >= 1048576 ? `${(n / 1048576).toFixed(1)} MB` : `${Math.max(1, Math.round(n / 1024))} KB`);
+const csvLabel = (name: string) => (name.endsWith("-evidencias.csv") ? tr("Evidências (CSV)") : name.endsWith("-priorizacao.csv") ? tr("Priorização (CSV)") : "CSV");
+
+function Files({ reload }: { reload: number }) {
+  const analyst = useAnalyst();
+  const toast = useKumoToastManager();
+  const [n, setN] = useState(0);
+  const { data, error, loading } = useApi(() => api<{ storage: boolean; files: RFile[] }>("/api/reports/files"), [reload, n]);
+  const [busy, setBusy] = useState("");
+  if (loading && !data) return <Loading />;
+  if (error) return <ErrorBanner message={error} />;
+  if (!data) return null;
+  if (!data.storage) return (
+    <Banner icon={<InfoIcon />} variant="alert" description={tr("Para guardar e listar os relatórios gerados, configure o armazenamento R2 (binding REPORTS no wrangler.toml). Enquanto isso, o PDF é gerado e baixado na hora.")} />
+  );
+  const get = async (id: string, path: string, name: string) => {
+    setBusy(id);
+    try { await downloadFile(path, name); } catch (e) { toast.add({ title: tr("Não foi possível baixar"), description: (e as Error).message, variant: "error" }); } finally { setBusy(""); }
+  };
+  const del = async (f: RFile) => {
+    setBusy(f.id);
+    try { await api(`/api/reports/${f.id}`, { method: "DELETE" }); markFresh(); setN((x) => x + 1); toast.add({ title: tr("Relatório removido"), variant: "success" }); }
+    catch (e) { toast.add({ title: tr("Não foi possível remover"), description: (e as Error).message, variant: "error" }); } finally { setBusy(""); }
+  };
+  return (
+    <Section title={tr("Relatórios gerados")} description={tr("Guardados no R2 privado. O download passa pelo painel, com checagem de acesso e de zona.")} flush>
+      <DataTable<RFile> rows={data.files} empty={tr("Nenhum relatório guardado ainda.")} cols={[
+        { key: "created_at", label: tr("Gerado em"), render: (r) => fmtDt(r.created_at) },
+        { key: "kind", label: tr("Tipo"), render: (r) => (r.kind === "weekly" ? tr("Semanal") : tr("Mensal")) },
+        { key: "zone", label: tr("Escopo"), render: (r) => r.zone ?? tr("Todas as zonas") },
+        { key: "period", label: tr("Período"), render: (r) => `${(r.period_from || "").slice(0, 10)} → ${(r.period_to || "").slice(0, 10)}` },
+        { key: "size", label: tr("Tamanho"), render: (r) => fmtSize(r.size_bytes) },
+        { key: "by", label: tr("Por"), render: (r) => r.created_by },
+        { key: "act", label: "", render: (r) => (
+          <div className="flex flex-wrap items-center gap-1">
+            <Button size="sm" icon={<DownloadSimpleIcon />} loading={busy === r.id} disabled={!!busy} onClick={() => get(r.id, `/api/reports/${r.id}/download`, r.filename)}>PDF</Button>
+            {r.artifacts.map((a) => <Button key={a.id} size="sm" variant="secondary" disabled={!!busy} onClick={() => get(a.id, `/api/artifacts/${a.id}/download`, a.filename)}>{csvLabel(a.filename)}</Button>)}
+            {analyst && <Button size="sm" variant="secondary-destructive" icon={<TrashIcon />} aria-label={tr("Remover")} disabled={!!busy} onClick={() => del(r)} />}
+          </div>
+        ) },
+      ]} />
+    </Section>
   );
 }
 
@@ -183,9 +233,11 @@ function Schedule() {
 }
 
 export function Reports({ zoneId, zoneName }: { zoneId: string; zoneName: string }) {
+  const [reload, setReload] = useState(0);
   return (
     <div className="flex flex-col gap-5">
-      <Generate zoneId={zoneId} zoneName={zoneName} />
+      <Generate zoneId={zoneId} zoneName={zoneName} onGenerated={() => setReload((n) => n + 1)} />
+      <Files reload={reload} />
       <Schedule />
     </div>
   );

@@ -20,7 +20,9 @@ import { alertsView, saveAlertCfg, testAlert } from "./alerts";
 import { auditLog, createIpRule, createWafRule, previewWafRule, deleteIpRule, deleteWafRule, updateDns, updateSetting, updateWafRule, writeCatalog } from "./write";
 import { correlateAll, incidentDetail, listIncidents, sankeyReport, setVerdict, updateIncident } from "./incidents";
 import { tr, getLang } from "./i18n";
-import { buildReportModel, buildReportPdf, reportRateLimit, reportsView, saveReportCfg } from "./reports";
+import { buildReportModel, buildReportPdf, persistReport, reportRateLimit, reportsView, saveReportCfg } from "./reports";
+import { brandingView, logoRow, MAX_LOGO_BYTES, removeLogo, setFont, uploadLogo } from "./branding";
+import { auditAccess, deleteFile, getRow, listReports, requireStorage, storageReady, streamFile, visibleTo } from "./storage";
 
 // TTL do cache de respostas (s). A coleta roda a cada 10 min, então 5 min não esconde nada relevante.
 const TTL = { report: 300, list: 60, live: 300 };
@@ -74,7 +76,7 @@ function eventFilter(zoneId: string, p: URLSearchParams) {
 
 export async function handleApi(req: Request, env: Env, ctx: ExecutionContext, who: Principal): Promise<Response> {
   const path = new URL(req.url).pathname;
-  const ttl = /^\/api\/(incidents|config|audit|write|alerts|cf-audit|intel|reports)/.test(path) || path.includes("/write/") || path.includes("/explore/saved") ? 0
+  const ttl = /^\/api\/(incidents|config|audit|write|alerts|cf-audit|intel|reports|settings|artifacts)/.test(path) || path.includes("/write/") || path.includes("/explore/saved") ? 0
     : /\/(summary|hunting|actions|sankey|advanced|events\.csv|explore|explore\.csv|posture|noc|auth-abuse|timeline|graph|geo)$/.test(path) || path.startsWith("/api/ip/") ? TTL.report
     : path.endsWith("/traffic") ? TTL.live
     : path === "/api/me" || req.method !== "GET" ? 0 : TTL.list;
@@ -196,6 +198,41 @@ async function route(req: Request, env: Env, ctx: ExecutionContext, who: Princip
     if (parts[1] === "test" && req.method === "POST") return json(await testAlert(env, who.email, String((await readJson()).channel || "all")));
     return json({ error: tr("rota não encontrada") }, 404);
   }
+  if (parts[0] === "artifacts" && parts[1] && parts[2] === "download" && req.method === "GET") {
+    const row = await getRow(env, parts[1]);
+    const parent = row?.parent_id ? await getRow(env, row.parent_id) : null;
+    if (!row || row.kind !== "artifact" || !parent || !visibleTo(allowed, row.zone_id)) return json({ error: tr("arquivo não encontrado") }, 404);
+    const res = await streamFile(env, row);
+    if (res.ok) await auditAccess(env, who.email, "report.download", row);
+    return res;
+  }
+  if (parts[0] === "settings") {
+    // Aparência dos relatórios: logo (PNG/JPEG no R2 privado) e fonte do Google Fonts.
+    if (parts[1] === "branding" && req.method === "GET") return json(await brandingView(env));
+    if (parts[1] === "logo" && req.method === "GET") {
+      const row = storageReady(env) ? await logoRow(env) : null;
+      if (!row) return json({ error: tr("arquivo não encontrado") }, 404);
+      return streamFile(env, row, true);
+    }
+    if (parts[1] === "logo" || parts[1] === "font") {
+      requireAnalyst(who);
+      if (!allZones) throw new Forbidden(tr("Só quem vê todas as zonas pode alterar a aparência dos relatórios."));
+      try {
+        if (parts[1] === "logo" && req.method === "POST") {
+          const len = Number(req.headers.get("Content-Length") || 0);
+          if (len > MAX_LOGO_BYTES + 1024) return json({ error: tr("A logo passa de {0} MB.", [MAX_LOGO_BYTES / 1024 / 1024]) }, 413);
+          return json(await uploadLogo(env, who, new Uint8Array(await req.arrayBuffer())));
+        }
+        if (parts[1] === "logo" && req.method === "DELETE") { requireStorage(env); return json(await removeLogo(env, who)); }
+        if (parts[1] === "font" && req.method === "PUT") return json(await setFont(env, who, (await readJson()).family));
+      } catch (e) {
+        const st = (e as { status?: number }).status;
+        if (st && st >= 400 && st < 600 && !(e instanceof Forbidden)) return json({ error: (e as Error).message }, st);
+        throw e;
+      }
+    }
+    return json({ error: tr("rota não encontrada") }, 404);
+  }
   if (parts[0] === "reports") {
     // /api/reports/config (GET|PUT) · /api/reports/preview · /api/reports/pdf?kind=weekly|monthly&zone=<id|all>&mode=closed|rolling&end=YYYY-MM-DD
     if (parts[1] === "config") {
@@ -214,9 +251,39 @@ async function route(req: Request, env: Env, ctx: ExecutionContext, who: Princip
       const o = { kind, mode: q.get("mode") === "rolling" ? "rolling" : "closed", end: q.get("end"), zones: zone === "all" ? "all" : [zone], allowed, lang: getLang() } as const;
       if (parts[1] === "preview") return json(await buildReportModel(env, o));
       const r = await buildReportPdf(env, o);
-      return new Response(r.bytes, {
-        headers: { "Content-Type": "application/pdf", "Content-Disposition": `attachment; filename="${r.filename}"`, "Cache-Control": "no-store", "X-Content-Type-Options": "nosniff" },
-      });
+      const headers: Record<string, string> = { "Content-Type": "application/pdf", "Content-Disposition": `attachment; filename="${r.filename}"`, "Cache-Control": "private, no-store", "X-Content-Type-Options": "nosniff" };
+      // Guarda no R2 (se houver): "todas as zonas" de quem tem escopo restrito não é guardado, porque o arquivo seria visto por outros escopos.
+      if (storageReady(env) && (zone !== "all" || allowed === null)) {
+        try {
+          const row = await persistReport(env, r.model, r.bytes, r.filename, zone, who.email);
+          if (row) { headers["X-Report-Id"] = row.id; await auditAccess(env, who.email, "report.generate", row); }
+        } catch (e) { console.error("persistir relatório:", (e as Error).message); }
+      }
+      return new Response(r.bytes, { headers });
+    }
+    // Lista e download protegidos: sessão do Access → papel → escopo de zona. Nada do bucket é público.
+    if (parts[1] === "files" && req.method === "GET") {
+      if (!storageReady(env)) return json({ storage: false, files: [] });
+      const q = url.searchParams;
+      const zone = q.get("zone");
+      if (zone && zone !== "all" && (!/^[a-f0-9]{32}$/.test(zone) || !canSeeZone(allowed, zone))) return json({ error: tr("zona não encontrada ou fora do escopo") }, 404);
+      return json({ storage: true, files: await listReports(env, allowed, { kind: q.get("kind"), zone, limit: clampInt(q.get("limit"), 50, 1, 200) }) });
+    }
+    if (parts[1] && /^[a-f0-9]{32}$/.test(parts[1])) {
+      const row = await getRow(env, parts[1]);
+      // 404 igual para "não existe" e "fora do escopo": não revela a existência de arquivos de outras zonas.
+      if (!row || (row.kind !== "weekly" && row.kind !== "monthly") || !visibleTo(allowed, row.zone_id)) return json({ error: tr("arquivo não encontrado") }, 404);
+      if (parts[2] === "download" && req.method === "GET") {
+        const res = await streamFile(env, row);
+        if (res.ok) await auditAccess(env, who.email, "report.download", row);
+        return res;
+      }
+      if (!parts[2] && req.method === "DELETE") {
+        requireAnalyst(who);
+        await deleteFile(env, row);
+        await auditAccess(env, who.email, "report.delete", row);
+        return json({ ok: true });
+      }
     }
     return json({ error: tr("rota não encontrada") }, 404);
   }

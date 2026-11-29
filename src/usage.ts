@@ -10,6 +10,7 @@
 // Como os limites do D1 são por CONTA (somam todos os bancos), o painel só usa uma fração
 // (USAGE_SHARE) e mede o próprio consumo a partir de meta.rows_read / rows_written / size_after.
 
+import { getLang, tr } from "./i18n";
 import type { Env } from "./env";
 
 // ===================================================================== configuração
@@ -47,7 +48,7 @@ export const today = () => new Date().toISOString().slice(0, 10);
 // ===================================================================== medidor por invocação
 
 export class BudgetExceeded extends Error {
-  constructor(what: string) { super(`Orçamento de ${what} desta execução esgotado (limite do plano gratuito)`); }
+  constructor(what: string) { super(tr("Orçamento de {0} desta execução esgotado (limite do plano gratuito)", [what])); }
 }
 
 export class Meter {
@@ -211,8 +212,8 @@ export async function guardReport(env: Env, db: D1Database, zoneIds: string[] | 
   const b = await getBudget(env, db);
   if (!b.canReport) {
     throw new QuotaError(
-      `A cota diária de leitura do D1 reservada ao painel está em ${(b.readPct * 100).toFixed(0)}%. ` +
-      "Relatórios pesados ficam suspensos até 00:00 UTC (21:00 em Brasília) para não estourar o plano gratuito.",
+      tr("A cota diária de leitura do D1 reservada ao painel está em {0}%. ", [(b.readPct * 100).toFixed(0)]) +
+      tr("Relatórios pesados ficam suspensos até 00:00 UTC (21:00 em Brasília) para não estourar o plano gratuito."),
     );
   }
   const since = new Date(Date.now() - hours * 3600_000).toISOString().slice(0, 10);
@@ -229,8 +230,8 @@ export async function guardReport(env: Env, db: D1Database, zoneIds: string[] | 
   const remaining = Math.max(0, b.readsCap - b.usage.rows_read);
   if (estimate > remaining * 0.25) {
     throw new QuotaError(
-      `Este relatório leria ~${estimate.toLocaleString("pt-BR")} linhas do D1 (${Math.round((estimate / Math.max(1, remaining)) * 100)}% do que resta da cota de hoje). ` +
-      "Escolha um período menor.",
+      tr("Este relatório leria ~{0} linhas do D1 ({1}% do que resta da cota de hoje). ", [estimate.toLocaleString("pt-BR"), Math.round((estimate / Math.max(1, remaining)) * 100)]) +
+      tr("Escolha um período menor."),
     );
   }
   return { estimate, remaining };
@@ -276,12 +277,12 @@ export async function enforceStorage(env: Env, db: D1Database, m: Meter, b: Budg
       out.deletedBySize += n;
       const newSize = Number(r.meta.size_after || 0);
       if (!n) {
-        out.note = `Banco em ${(size / 1048576).toFixed(0)} MB, mas só restam eventos das últimas ${L.minKeepHours} h — limpeza interrompida (reduza RETENTION_DAYS ou o volume coletado).`;
+        out.note = tr("Banco em {0} MB, mas só restam eventos das últimas {1} h — limpeza interrompida (reduza RETENTION_DAYS ou o volume coletado).", [(size / 1048576).toFixed(0), L.minKeepHours]);
         break;
       }
       if (newSize) size = newSize;
     }
-    if (out.deletedBySize && !out.note) out.note = `Limpeza por tamanho: ${out.deletedBySize} eventos antigos removidos (banco em ${(size / 1048576).toFixed(1)} MB).`;
+    if (out.deletedBySize && !out.note) out.note = tr("Limpeza por tamanho: {0} eventos antigos removidos (banco em {1} MB).", [out.deletedBySize, (size / 1048576).toFixed(1)]);
   }
   out.size = size;
 
@@ -314,6 +315,7 @@ export async function withCache(req: Request, ctx: ExecutionContext, ttl: number
   url.searchParams.sort();
   // O perfil de acesso entra na chave: usuários com zonas diferentes nunca compartilham resposta.
   url.searchParams.set("__scope", scope);
+  url.searchParams.set("__lang", getLang());
   const key = new Request(url.toString(), { method: "GET" });
   const cache = caches.default;
   if (!fresh) {

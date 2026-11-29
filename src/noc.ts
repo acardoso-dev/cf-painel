@@ -4,6 +4,7 @@
 import type { Env } from "./env";
 import { graphql } from "./cf";
 import { notify } from "./alerts";
+import { tr } from "./i18n";
 
 const LOGIN_PATH = ["login", "signin", "sign-in", "auth", "xmlrpc", "token", "session", "wp-login"];
 
@@ -107,15 +108,15 @@ export async function runNocChecks(env: Env): Promise<void> {
       const s = await nocSnapshot(env, z.id);
       const hour = s.last?.t ?? "";
       if (s.spike && s.last) await notify(env, { type: "noc", dedupe: `noc:spike:${z.id}`, dedupeHours: 6,
-        title: `Pico de tráfego em ${z.name}`, lines: [["Hora", hour], ["Requisições", String(s.last.total)], ["Mediana normal", String(s.median)]] });
+        title: tr("Pico de tráfego em {0}", [z.name]), lines: [[tr("Hora"), hour], [tr("Requisições"), String(s.last.total)], [tr("Mediana normal"), String(s.median)]] });
       if (s.highErrors && s.last) await notify(env, { type: "noc", dedupe: `noc:5xx:${z.id}`, dedupeHours: 6,
-        title: `Erros 5xx altos em ${z.name}`, lines: [["Hora", hour], ["5xx", `${s.last.e5xx} de ${s.last.total} (${Math.round(s.last.rate5xx * 100)}%)`]] });
+        title: tr("Erros 5xx altos em {0}", [z.name]), lines: [[tr("Hora"), hour], ["5xx", tr("{0} de {1} ({2}%)", [s.last.e5xx, s.last.total, Math.round(s.last.rate5xx * 100)])]] });
       const a = await authAbuseReport(env, z.id, 3);
       for (const p of a.paths.filter((x) => x.verdict === "credential_stuffing" || x.verdict === "brute_force").slice(0, 2)) {
         await notify(env, { type: "noc", dedupe: `noc:auth:${z.id}:${p.path}`, dedupeHours: 6,
-          title: `${p.verdict === "credential_stuffing" ? "Credential stuffing" : "Força bruta"} em ${z.name}${p.path}`,
-          lines: [["Requisições (3h)", String(p.requests)], ["IPs distintos", String(p.ips)], ["Falhas", `${Math.round(p.failShare * 100)}%`],
-            ["IP mais ativo", p.topIp ? `${p.topIp.ip} (${p.topIp.n})` : "—"]] });
+          title: `${p.verdict === "credential_stuffing" ? "Credential stuffing" : tr("Força bruta")} em ${z.name}${p.path}`,
+          lines: [[tr("Requisições (3h)"), String(p.requests)], ["IPs distintos", String(p.ips)], ["Falhas", `${Math.round(p.failShare * 100)}%`],
+            [tr("IP mais ativo"), p.topIp ? `${p.topIp.ip} (${p.topIp.n})` : "—"]] });
       }
     } catch (e) { console.error("noc:", z.name, (e as Error).message); }
   }

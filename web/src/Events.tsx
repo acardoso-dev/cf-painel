@@ -3,6 +3,7 @@ import { Badge, Button, Dialog, Empty, InlineCopyText, Input, LayerCard, Paginat
 import { DownloadSimpleIcon, FunnelIcon, MagnifyingGlassIcon, ShieldCheckIcon, XIcon } from "@phosphor-icons/react";
 import { api, fmtDt, FILTER_LABELS, qs, type Filters, type SecEvent } from "./lib";
 import { ActionBadge, ErrorBanner, IpLink, Loading, Mono, useApi } from "./ui";
+import { tr } from "./i18n";
 
 const PER_PAGE = 50;
 const ACTIONS = ["block", "managed_challenge", "challenge", "jschallenge", "log", "skip", "allow", "connectionClose"];
@@ -40,27 +41,27 @@ export function Events({
       >
         <div className="min-w-64 flex-1">
           <Input
-            size="sm" className="w-full" aria-label="Busca" placeholder="Buscar em path, query, user-agent, IP, Ray ID…"
+            size="sm" className="w-full" aria-label={tr("Busca")} placeholder={tr("Buscar em path, query, user-agent, IP, Ray ID…")}
             value={draft.q} onChange={(e) => setDraft({ ...draft, q: e.target.value })}
           />
         </div>
         <div className="w-40">
-          <Input size="sm" className="w-full" aria-label="IP" placeholder="IP" value={draft.ip} onChange={(e) => setDraft({ ...draft, ip: e.target.value })} />
+          <Input size="sm" className="w-full" aria-label={tr("IP")} placeholder={tr("IP")} value={draft.ip} onChange={(e) => setDraft({ ...draft, ip: e.target.value })} />
         </div>
         <div className="w-44">
-          <Input size="sm" className="w-full" aria-label="Path" placeholder="Path contém…" value={draft.path} onChange={(e) => setDraft({ ...draft, path: e.target.value })} />
+          <Input size="sm" className="w-full" aria-label={tr("Path")} placeholder={tr("Path contém…")} value={draft.path} onChange={(e) => setDraft({ ...draft, path: e.target.value })} />
         </div>
         <Select
-          aria-label="Ação"
+          aria-label={tr("Ação")}
           size="sm"
           className="w-48"
           value={filters.action || "all"}
           onValueChange={(v) => apply({ action: v && v !== "all" ? String(v) : "" })}
-          items={{ all: "Todas as ações", ...Object.fromEntries(ACTIONS.map((a) => [a, a])) }}
+          items={{ all: tr("Todas as ações"), ...Object.fromEntries(ACTIONS.map((a) => [a, a])) }}
         />
-        <Button type="submit" size="sm" variant="primary" icon={<MagnifyingGlassIcon />}>Filtrar</Button>
+        <Button type="submit" size="sm" variant="primary" icon={<MagnifyingGlassIcon />}>{tr("Filtrar")}</Button>
         <Button size="sm" variant="outline" icon={<DownloadSimpleIcon />} onClick={() => { window.location.href = csvHref; }}>
-          CSV
+          {tr("CSV")}
         </Button>
       </form>
 
@@ -68,17 +69,17 @@ export function Events({
         <div className="flex flex-wrap items-center gap-2">
           <FunnelIcon className="text-kumo-subtle" />
           {(Object.entries(filters) as [keyof Filters, string][]).map(([k, v]) => (
-            <button key={k} type="button" onClick={() => remove(k)} className="cursor-pointer" title="Remover filtro">
+            <button key={k} type="button" onClick={() => remove(k)} className="cursor-pointer" title={tr("Remover filtro")}>
               <Badge variant="outline" icon={<XIcon />}>{`${FILTER_LABELS[k] || k}: ${v}`}</Badge>
             </button>
           ))}
-          <Button size="xs" variant="ghost" onClick={() => setFilters({})}>Limpar tudo</Button>
+          <Button size="xs" variant="ghost" onClick={() => setFilters({})}>{tr("Limpar tudo")}</Button>
         </div>
       )}
 
       {error ? <ErrorBanner message={error} /> : loading && !data ? <Loading /> : data && data.rows.length === 0 ? (
         <LayerCard>
-          <Empty icon={<ShieldCheckIcon size={40} />} title="Nenhum evento" description="Nenhum evento de segurança para os filtros e o período escolhidos." />
+          <Empty icon={<ShieldCheckIcon size={40} />} title={tr("Nenhum evento")} description={tr("Nenhum evento de segurança para os filtros e o período escolhidos.")} />
         </LayerCard>
       ) : data ? (
         <>
@@ -87,13 +88,13 @@ export function Events({
               <Table>
                 <Table.Header>
                   <Table.Row>
-                    <Table.Head>Data/hora</Table.Head>
-                    <Table.Head>Ação</Table.Head>
-                    <Table.Head>Serviço</Table.Head>
-                    <Table.Head>IP</Table.Head>
-                    <Table.Head>País</Table.Head>
-                    <Table.Head>Requisição</Table.Head>
-                    <Table.Head>Regra</Table.Head>
+                    <Table.Head>{tr("Data/hora")}</Table.Head>
+                    <Table.Head>{tr("Ação")}</Table.Head>
+                    <Table.Head>{tr("Serviço")}</Table.Head>
+                    <Table.Head>{tr("IP")}</Table.Head>
+                    <Table.Head>{tr("País")}</Table.Head>
+                    <Table.Head>{tr("Requisição")}</Table.Head>
+                    <Table.Head>{tr("Regra")}</Table.Head>
                   </Table.Row>
                 </Table.Header>
                 <Table.Body>
@@ -139,28 +140,28 @@ function EventDetails({ e, onFilter, onInvestigate }: { e: SecEvent; onFilter: (
   const rows: [string, React.ReactNode][] = [
     ["Data/hora", fmtDt(e.datetime)],
     ["Ray ID", e.ray_name ? <InlineCopyText>{e.ray_name}</InlineCopyText> : null],
-    ["Ação", <ActionBadge action={e.action} />],
-    ["Serviço (source)", e.source],
-    ["Regra", e.rule_description || e.description],
+    [tr("Ação"), <ActionBadge action={e.action} />],
+    [tr("Serviço (source)"), e.source],
+    [tr("Regra"), e.rule_description || e.description],
     ["Rule ID", e.rule_id ? <InlineCopyText>{e.rule_id}</InlineCopyText> : null],
     ["Ruleset ID", e.ruleset_id],
     ["IP", e.client_ip ? <InlineCopyText>{e.client_ip}</InlineCopyText> : null],
-    ["País", e.country],
-    ["ASN", e.client_asn ? `AS${e.client_asn} ${e.client_asn_desc || ""}` : null],
-    ["Host", e.host], ["Método", e.method], ["Path", e.path], ["Query", e.query],
+    [tr("País"), e.country],
+    ["ASN", e.client_asn ? tr("AS{0} {1}", [e.client_asn, e.client_asn_desc || ""]) : null],
+    ["Host", e.host], [tr("Método"), e.method], ["Path", e.path], ["Query", e.query],
     ["User-Agent", e.user_agent],
-    ["Status edge", e.edge_status], ["Status origem", e.origin_status], ["Sample interval", e.sample_interval],
+    ["Status edge", e.edge_status], [tr("Status origem"), e.origin_status], ["Sample interval", e.sample_interval],
   ];
   return (
     <div className="flex flex-col gap-4">
       <div className="flex items-start justify-between gap-4">
         <div>
-          <Dialog.Title className="text-xl font-semibold">Detalhes do evento</Dialog.Title>
+          <Dialog.Title className="text-xl font-semibold">{tr("Detalhes do evento")}</Dialog.Title>
           <Dialog.Description className="text-kumo-subtle">{fmtDt(e.datetime)} · {e.host}{e.path}</Dialog.Description>
         </div>
         <Dialog.Close
-          aria-label="Fechar"
-          render={(p) => <Button {...p} variant="ghost" shape="square" icon={<XIcon />} aria-label="Fechar" />}
+          aria-label={tr("Fechar")}
+          render={(p) => <Button {...p} variant="ghost" shape="square" icon={<XIcon />} aria-label={tr("Fechar")} />}
         />
       </div>
       <dl className="grid grid-cols-[160px_minmax(0,1fr)] gap-x-4 gap-y-2">
@@ -172,9 +173,9 @@ function EventDetails({ e, onFilter, onInvestigate }: { e: SecEvent; onFilter: (
         ))}
       </dl>
       <div className="flex flex-wrap gap-2">
-        {e.client_ip && <Button size="sm" variant="primary" onClick={() => onInvestigate(e.client_ip!)}>Investigar IP</Button>}
-        {e.client_ip && <Button size="sm" variant="secondary" onClick={() => onFilter({ ip: e.client_ip! })}>Todos os eventos deste IP</Button>}
-        {e.rule_id && <Button size="sm" variant="secondary" onClick={() => onFilter({ rule: e.rule_id })}>Todos desta regra</Button>}
+        {e.client_ip && <Button size="sm" variant="primary" onClick={() => onInvestigate(e.client_ip!)}>{tr("Investigar IP")}</Button>}
+        {e.client_ip && <Button size="sm" variant="secondary" onClick={() => onFilter({ ip: e.client_ip! })}>{tr("Todos os eventos deste IP")}</Button>}
+        {e.rule_id && <Button size="sm" variant="secondary" onClick={() => onFilter({ rule: e.rule_id })}>{tr("Todos desta regra")}</Button>}
       </div>
     </div>
   );

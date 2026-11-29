@@ -24,15 +24,16 @@ function EditDialog({ zoneId, rec, onClose, onDone }: { zoneId: string; rec: Dns
         await write(`/api/zones/${zoneId}/write/dns/${rec.id}`, "PATCH", body);
         onDone();
       }}>
-      <Input label="Conteúdo" value={content} onChange={(e) => setContent(e.target.value)} />
-      <Select label="TTL" value={ttl} onValueChange={(v) => setTtl(String(v))} items={TTLS} />
-      <Input label="Comentário" value={comment} onChange={(e) => setComment(e.target.value)} />
-      {rec && content !== rec.content && <Change label="Conteúdo" from={rec.content} to={content} />}
+      <Input label={tr("Conteúdo")} value={content} onChange={(e) => setContent(e.target.value)} />
+      <Select label={tr("TTL")} value={ttl} onValueChange={(v) => setTtl(String(v))} items={TTLS} />
+      <Input label={tr("Comentário")} value={comment} onChange={(e) => setComment(e.target.value)} />
+      {rec && content !== rec.content && <Change label={tr("Conteúdo")} from={rec.content} to={content} />}
     </Confirm>
   );
 }
 import { api, fmtDt, fmtN, type DnsRecord } from "./lib";
 import { ErrorBanner, Kpi, Loading, Mono, useApi } from "./ui";
+import { tr } from "./i18n";
 
 export function Dns({ zoneId }: { zoneId: string }) {
   const [reload, setReload] = useState(0);
@@ -62,7 +63,7 @@ export function Dns({ zoneId }: { zoneId: string }) {
       <WriteHint />
       <EditDialog zoneId={zoneId} rec={editing} onClose={() => setEditing(null)} onDone={done} />
       <Confirm open={!!proxyChange} onOpenChange={(o) => !o && setProxyChange(null)}
-        title={proxyChange?.on ? "Ligar o proxy da Cloudflare?" : "Desligar o proxy (DNS only)?"} danger={!proxyChange?.on}
+        title={proxyChange?.on ? tr("Ligar o proxy da Cloudflare?") : "Desligar o proxy (DNS only)?"} danger={!proxyChange?.on}
         onConfirm={async () => {
           if (!proxyChange) return;
           await write(`/api/zones/${zoneId}/write/dns/${proxyChange.rec.id}`, "PATCH", { proxied: proxyChange.on });
@@ -70,25 +71,25 @@ export function Dns({ zoneId }: { zoneId: string }) {
         }}>
         {proxyChange && <Change label={`${proxyChange.rec.type} ${proxyChange.rec.name}`} from={proxyChange.rec.proxied ? "proxied" : "DNS only"} to={proxyChange.on ? "proxied" : "DNS only"} />}
         <Text variant="secondary" size="sm">{proxyChange?.on
-          ? "O tráfego passa a ser protegido pelo WAF. Confirme que a origem aceita conexões da Cloudflare."
-          : "O IP da origem fica exposto e o tráfego deixa de passar pelo WAF."}</Text>
+          ? tr("O tráfego passa a ser protegido pelo WAF. Confirme que a origem aceita conexões da Cloudflare.")
+          : tr("O IP da origem fica exposto e o tráfego deixa de passar pelo WAF.")}</Text>
       </Confirm>
       <Grid variant="3up" gap="sm">
-        <Kpi label="Registros" value={fmtN(data.length)} sub={Object.entries(counts).map(([t, n]) => `${t}: ${n}`).join(" · ")} />
-        <Kpi label="Proxied" value={fmtN(proxied)} sub="protegidos pelo WAF/CDN" />
-        <Kpi label="DNS only" value={fmtN(data.length - proxied)} sub="expostos direto, sem WAF" />
+        <Kpi label={tr("Registros")} value={fmtN(data.length)} sub={Object.entries(counts).map(([t, n]) => `${t}: ${n}`).join(" · ")} />
+        <Kpi label={tr("Proxied")} value={fmtN(proxied)} sub={tr("protegidos pelo WAF/CDN")} />
+        <Kpi label={tr("DNS only")} value={fmtN(data.length - proxied)} sub={tr("expostos direto, sem WAF")} />
       </Grid>
 
       <div className="max-w-md">
-        <Input size="sm" className="w-full" aria-label="Filtrar registros" placeholder="Filtrar por nome, conteúdo ou tipo…" value={q} onChange={(e) => setQ(e.target.value)} />
+        <Input size="sm" className="w-full" aria-label={tr("Filtrar registros")} placeholder={tr("Filtrar por nome, conteúdo ou tipo…")} value={q} onChange={(e) => setQ(e.target.value)} />
       </div>
 
       <LayerCard className="overflow-hidden p-0">
         <div className="overflow-x-auto">
           <Table>
             <Table.Header><Table.Row>
-              <Table.Head>Tipo</Table.Head><Table.Head>Nome</Table.Head><Table.Head>Conteúdo</Table.Head>
-              <Table.Head>Proxy</Table.Head><Table.Head>TTL</Table.Head><Table.Head>Comentário</Table.Head><Table.Head>Modificado</Table.Head>{can && <Table.Head />}
+              <Table.Head>{tr("Tipo")}</Table.Head><Table.Head>{tr("Nome")}</Table.Head><Table.Head>{tr("Conteúdo")}</Table.Head>
+              <Table.Head>{tr("Proxy")}</Table.Head><Table.Head>{tr("TTL")}</Table.Head><Table.Head>{tr("Comentário")}</Table.Head><Table.Head>{tr("Modificado")}</Table.Head>{can && <Table.Head />}
             </Table.Row></Table.Header>
             <Table.Body>
               {list.map((r, i) => (
@@ -101,15 +102,15 @@ export function Dns({ zoneId }: { zoneId: string }) {
                       <Switch size="sm" label={r.proxied ? "Proxied" : "DNS only"} controlFirst checked={!!r.proxied}
                         onCheckedChange={(on) => setProxyChange({ rec: r, on })} />
                     ) : r.proxied
-                      ? <Badge variant="orange" icon={<CloudIcon weight="fill" />}>Proxied</Badge>
-                      : <Badge variant="neutral">DNS only</Badge>}
+                      ? <Badge variant="orange" icon={<CloudIcon weight="fill" />}>{tr("Proxied")}</Badge>
+                      : <Badge variant="neutral">{tr("DNS only")}</Badge>}
                   </Table.Cell>
                   <Table.Cell className="tabular-nums">{r.ttl === 1 ? "auto" : r.ttl}</Table.Cell>
                   <Table.Cell className="max-w-56 truncate">{r.comment}</Table.Cell>
                   <Table.Cell className="whitespace-nowrap">{fmtDt(r.modified_on)}</Table.Cell>
                   {can && (
                     <Table.Cell>
-                      {EDIT.includes(r.type) && <Button size="xs" variant="ghost" shape="square" aria-label="Editar registro" icon={<PencilSimpleIcon />} onClick={() => setEditing(r)} />}
+                      {EDIT.includes(r.type) && <Button size="xs" variant="ghost" shape="square" aria-label={tr("Editar registro")} icon={<PencilSimpleIcon />} onClick={() => setEditing(r)} />}
                     </Table.Cell>
                   )}
                 </Table.Row>
@@ -117,7 +118,7 @@ export function Dns({ zoneId }: { zoneId: string }) {
             </Table.Body>
           </Table>
           {list.length === 0 && (
-            <div className="flex items-center gap-2 p-4 text-kumo-subtle"><MagnifyingGlassIcon /><Text variant="secondary">Nenhum registro encontrado.</Text></div>
+            <div className="flex items-center gap-2 p-4 text-kumo-subtle"><MagnifyingGlassIcon /><Text variant="secondary">{tr("Nenhum registro encontrado.")}</Text></div>
           )}
         </div>
       </LayerCard>

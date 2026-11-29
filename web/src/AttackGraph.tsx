@@ -7,6 +7,7 @@ import { ArrowsInIcon, ArrowsOutIcon, CornersOutIcon, MagnifyingGlassIcon, XIcon
 import { actionClass, api, fmtN, qs } from "./lib";
 import { actionColor } from "./charts";
 import { ErrorBanner, Loading, Mono, useApi } from "./ui";
+import { tr } from "./i18n";
 
 type Kind = "asn" | "ip" | "event" | "path";
 interface GNode { id: string; kind: Kind; label: string; sub?: string; n: number; blocked: number; suspicious: number; country?: string }
@@ -14,7 +15,7 @@ interface GLink { source: string; target: string; n: number }
 interface GraphData { hours: number; truncated: boolean; totals: { ips: number; events: number }; nodes: GNode[]; links: GLink[] }
 
 const COLS: Kind[] = ["asn", "ip", "event", "path"];
-const COL_LABEL: Record<Kind, string> = { asn: "Origem (ASN)", ip: "Atacante (IP)", event: "Evento (ação · regra)", path: "Alvo (host e caminho)" };
+const COL_LABEL: Record<Kind, string> = { asn: tr("Origem (ASN)"), ip: tr("Atacante (IP)"), event: tr("Evento (ação · regra)"), path: tr("Alvo (host e caminho)") };
 const NODE_W = 220, NODE_H = 36, GAP_Y = 14, COL_GAP = 120;
 const COL_X = (i: number) => i * (NODE_W + COL_GAP);
 
@@ -121,31 +122,31 @@ export function AttackGraph({ zoneId, hours, dark, onInvestigate }: { zoneId: st
   return (
     <div className="flex flex-col gap-3">
       <form className="flex flex-wrap items-end gap-2" onSubmit={(e) => { e.preventDefault(); setIp(dIp.trim()); setAsn(dAsn.trim().replace(/^AS/i, "")); }}>
-        <div className="w-56"><Input size="sm" className="w-full" aria-label="Filtrar por IP" placeholder="Focar em um IP" value={dIp} onChange={(e) => setDIp(e.target.value)} /></div>
-        <div className="w-44"><Input size="sm" className="w-full" aria-label="Filtrar por ASN" placeholder="Focar em um ASN" value={dAsn} onChange={(e) => setDAsn(e.target.value)} /></div>
-        <Select aria-label="Quantidade de IPs" className="w-40" value={ips} onValueChange={(v) => v && setIps(v)} items={{ "8": "Top 8 IPs", "15": "Top 15 IPs", "25": "Top 25 IPs", "40": "Top 40 IPs" }} />
-        <Select aria-label="Mínimo de eventos" className="w-44" value={min} onValueChange={(v) => v && setMin(v)} items={{ "1": "Todos os IPs", "5": "≥ 5 eventos", "20": "≥ 20 eventos", "100": "≥ 100 eventos" }} />
-        <Button type="submit" size="sm" variant="primary" icon={<MagnifyingGlassIcon />}>Aplicar</Button>
-        {(ip || asn) && <Button type="button" size="sm" variant="ghost" icon={<XIcon />} onClick={() => { setIp(""); setAsn(""); setDIp(""); setDAsn(""); }}>Limpar</Button>}
+        <div className="w-56"><Input size="sm" className="w-full" aria-label={tr("Filtrar por IP")} placeholder={tr("Focar em um IP")} value={dIp} onChange={(e) => setDIp(e.target.value)} /></div>
+        <div className="w-44"><Input size="sm" className="w-full" aria-label={tr("Filtrar por ASN")} placeholder={tr("Focar em um ASN")} value={dAsn} onChange={(e) => setDAsn(e.target.value)} /></div>
+        <Select aria-label={tr("Quantidade de IPs")} className="w-40" value={ips} onValueChange={(v) => v && setIps(v)} items={{ "8": "Top 8 IPs", "15": "Top 15 IPs", "25": "Top 25 IPs", "40": "Top 40 IPs" }} />
+        <Select aria-label={tr("Mínimo de eventos")} className="w-44" value={min} onValueChange={(v) => v && setMin(v)} items={{ "1": tr("Todos os IPs"), "5": tr("≥ 5 eventos"), "20": tr("≥ 20 eventos"), "100": tr("≥ 100 eventos") }} />
+        <Button type="submit" size="sm" variant="primary" icon={<MagnifyingGlassIcon />}>{tr("Aplicar")}</Button>
+        {(ip || asn) && <Button type="button" size="sm" variant="ghost" icon={<XIcon />} onClick={() => { setIp(""); setAsn(""); setDIp(""); setDAsn(""); }}>{tr("Limpar")}</Button>}
         <div className="ml-auto flex items-center gap-1">
-          <Button size="sm" variant="secondary" icon={<CornersOutIcon />} onClick={fit}>Ajustar</Button>
+          <Button size="sm" variant="secondary" icon={<CornersOutIcon />} onClick={fit}>{tr("Ajustar")}</Button>
           <Button size="sm" variant="secondary" icon={full ? <ArrowsInIcon /> : <ArrowsOutIcon />}
             onClick={() => (document.fullscreenElement ? document.exitFullscreen() : document.getElementById("attack-graph")?.requestFullscreen())}>
-            {full ? "Sair da tela cheia" : "Tela cheia"}
+            {full ? tr("Sair da tela cheia") : "Tela cheia"}
           </Button>
         </div>
       </form>
 
       <div id="attack-graph" className="flex flex-col gap-2 bg-kumo-base">
         <div className="flex flex-wrap items-center gap-x-5 gap-y-1">
-          {data && <Text variant="secondary" size="sm">{fmtN(data.totals.ips)} IPs · {fmtN(data.totals.events)} eventos · {data.nodes.length} nós</Text>}
+          {data && <Text variant="secondary" size="sm">{fmtN(data.totals.ips)} {tr("IPs ·")} {fmtN(data.totals.events)} {tr("eventos ·")} {data.nodes.length} {tr("nós")}</Text>}
           {(["asn", "ip", "event", "path"] as Kind[]).map((k) => (
             <span key={k} className="flex items-center gap-1.5 text-xs text-kumo-subtle">
-              <span className="inline-block size-2.5 rounded-sm" style={{ background: KIND_COLOR(k, { id: "", kind: k, label: "block", n: 0, blocked: 0, suspicious: 0 }, dark) }} />{COL_LABEL[k]}
+              <span className="inline-block size-2.5 rounded-sm" style={{ background: KIND_COLOR(k, { id: "", kind: k, label: tr("block"), n: 0, blocked: 0, suspicious: 0 }, dark) }} />{COL_LABEL[k]}
             </span>
           ))}
-          <span className="flex items-center gap-1.5 text-xs text-kumo-subtle"><span className="inline-block size-2.5 rounded-sm" style={{ background: dark ? "#f87171" : "#dc2626" }} />IP com sinais de ataque</span>
-          {data?.truncated && <Text variant="secondary" size="xs">Resultado truncado: reduza o número de IPs.</Text>}
+          <span className="flex items-center gap-1.5 text-xs text-kumo-subtle"><span className="inline-block size-2.5 rounded-sm" style={{ background: dark ? "#f87171" : "#dc2626" }} />{tr("IP com sinais de ataque")}</span>
+          {data?.truncated && <Text variant="secondary" size="xs">{tr("Resultado truncado: reduza o número de IPs.")}</Text>}
         </div>
         <div className="flex min-h-[520px] gap-3" style={{ height: full ? "calc(100vh - 80px)" : "calc(100vh - 310px)" }}>
           <div ref={box} className="relative min-w-0 flex-1 cursor-grab overflow-hidden rounded-lg border border-kumo-line bg-kumo-tint active:cursor-grabbing"
@@ -155,9 +156,9 @@ export function AttackGraph({ zoneId, hours, dark, onInvestigate }: { zoneId: st
             onPointerUp={() => { drag.current = null; }}
             onClick={(e) => { if (!(e.target as Element).closest("[data-node]")) setSel(null); }}>
             {loading && !data ? <Loading /> : error ? <div className="p-4"><ErrorBanner message={error} /></div> : !lay || !data || data.nodes.length === 0 ? (
-              <div className="flex h-full items-center justify-center"><Text variant="secondary">Nenhum evento para montar o grafo neste período e filtro.</Text></div>
+              <div className="flex h-full items-center justify-center"><Text variant="secondary">{tr("Nenhum evento para montar o grafo neste período e filtro.")}</Text></div>
             ) : (
-              <svg className="size-full select-none" role="img" aria-label="Grafo de relacionamento entre ASN, IP, evento e alvo">
+              <svg className="size-full select-none" role="img" aria-label={tr("Grafo de relacionamento entre ASN, IP, evento e alvo")}>
                 <g transform={`translate(${view.x},${view.y}) scale(${view.k})`}>
                   {COLS.map((k, i) => <text key={k} x={COL_X(i)} y={18} className="text-kumo-subtle" fill="currentColor" fontSize={12} fontWeight={600}>{COL_LABEL[k]}</text>)}
                   {data.links.map((l) => {
@@ -182,31 +183,31 @@ export function AttackGraph({ zoneId, hours, dark, onInvestigate }: { zoneId: st
                 </g>
               </svg>
             )}
-            <div className="pointer-events-none absolute bottom-2 left-3 text-[11px] text-kumo-subtle">Roda do mouse: zoom · arraste o fundo: mover · clique em um nó: detalhes</div>
+            <div className="pointer-events-none absolute bottom-2 left-3 text-[11px] text-kumo-subtle">{tr("Roda do mouse: zoom · arraste o fundo: mover · clique em um nó: detalhes")}</div>
           </div>
 
           <aside className="hidden w-80 shrink-0 flex-col gap-3 overflow-y-auto rounded-lg border border-kumo-line bg-kumo-base p-4 lg:flex">
             {!selNode ? (
               <>
-                <Text bold>Como ler</Text>
-                <Text variant="secondary" size="sm">Cada linha liga quem ataca (ASN → IP) ao que aconteceu (ação e regra) e ao que foi alvo (host e caminho). A espessura mostra o volume.</Text>
-                <Text variant="secondary" size="sm">Caminhos com vários IPs diferentes indicam alvo comum (superfície explorada). Um IP ligado a muitos caminhos indica varredura.</Text>
+                <Text bold>{tr("Como ler")}</Text>
+                <Text variant="secondary" size="sm">{tr("Cada linha liga quem ataca (ASN → IP) ao que aconteceu (ação e regra) e ao que foi alvo (host e caminho). A espessura mostra o volume.")}</Text>
+                <Text variant="secondary" size="sm">{tr("Caminhos com vários IPs diferentes indicam alvo comum (superfície explorada). Um IP ligado a muitos caminhos indica varredura.")}</Text>
               </>
             ) : (
               <>
                 <div className="flex items-start justify-between gap-2">
                   <div className="min-w-0"><Text variant="secondary" size="xs">{COL_LABEL[selNode.kind]}</Text><div className="break-all font-semibold">{selNode.label}</div>{selNode.sub && <Text variant="secondary" size="sm">{selNode.sub}</Text>}</div>
-                  <Button size="xs" variant="ghost" icon={<XIcon />} aria-label="Fechar detalhe" onClick={() => setSel(null)} />
+                  <Button size="xs" variant="ghost" icon={<XIcon />} aria-label={tr("Fechar detalhe")} onClick={() => setSel(null)} />
                 </div>
                 <div className="grid grid-cols-3 gap-2 text-center">
-                  <div className="rounded-md bg-kumo-tint p-2"><div className="text-lg font-semibold tabular-nums">{fmtN(selNode.n)}</div><Text variant="secondary" size="xs">eventos</Text></div>
-                  <div className="rounded-md bg-kumo-tint p-2"><div className="text-lg font-semibold tabular-nums">{fmtN(selNode.blocked)}</div><Text variant="secondary" size="xs">bloqueados</Text></div>
-                  <div className="rounded-md bg-kumo-tint p-2"><div className="text-lg font-semibold tabular-nums">{fmtN(selNode.suspicious)}</div><Text variant="secondary" size="xs">suspeitos</Text></div>
+                  <div className="rounded-md bg-kumo-tint p-2"><div className="text-lg font-semibold tabular-nums">{fmtN(selNode.n)}</div><Text variant="secondary" size="xs">{tr("eventos")}</Text></div>
+                  <div className="rounded-md bg-kumo-tint p-2"><div className="text-lg font-semibold tabular-nums">{fmtN(selNode.blocked)}</div><Text variant="secondary" size="xs">{tr("bloqueados")}</Text></div>
+                  <div className="rounded-md bg-kumo-tint p-2"><div className="text-lg font-semibold tabular-nums">{fmtN(selNode.suspicious)}</div><Text variant="secondary" size="xs">{tr("suspeitos")}</Text></div>
                 </div>
-                {selNode.kind === "ip" && <div className="flex gap-2"><Button size="sm" variant="primary" onClick={() => onInvestigate(selNode.label)}>Investigar IP</Button>
-                  <Button size="sm" variant="secondary" onClick={() => { setDIp(selNode.label); setIp(selNode.label); }}>Focar</Button></div>}
-                {selNode.kind === "asn" && <Button size="sm" variant="secondary" onClick={() => { const v = selNode.label.replace(/^AS/, ""); setDAsn(v); setAsn(v); }}>Focar neste ASN</Button>}
-                <Text bold size="sm">Ligado a ({related.length})</Text>
+                {selNode.kind === "ip" && <div className="flex gap-2"><Button size="sm" variant="primary" onClick={() => onInvestigate(selNode.label)}>{tr("Investigar IP")}</Button>
+                  <Button size="sm" variant="secondary" onClick={() => { setDIp(selNode.label); setIp(selNode.label); }}>{tr("Focar")}</Button></div>}
+                {selNode.kind === "asn" && <Button size="sm" variant="secondary" onClick={() => { const v = selNode.label.replace(/^AS/, ""); setDAsn(v); setAsn(v); }}>{tr("Focar neste ASN")}</Button>}
+                <Text bold size="sm">{tr("Ligado a (")}{related.length})</Text>
                 <ul className="flex flex-col gap-1">
                   {related.slice(0, 25).map((r) => (
                     <li key={r.id}><button type="button" className="flex w-full items-center justify-between gap-2 rounded px-2 py-1 text-left text-xs hover:bg-kumo-tint" onClick={() => setSel(r.id)}>

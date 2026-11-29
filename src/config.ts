@@ -4,6 +4,7 @@
 import { notifyAudit } from "./alerts";
 import type { Env } from "./env";
 import { Forbidden, type Principal } from "./authz";
+import { tr } from "./i18n";
 
 const IP_RE = /^(?:\d{1,3}(?:\.\d{1,3}){3}|[0-9a-fA-F:]{2,39})$/;
 
@@ -22,20 +23,20 @@ export interface ConfigDef {
 
 export const CONFIG_DEFS: ConfigDef[] = [
   { key: "HUNT_ALLOWLIST", group: "hunting", kind: "list-ip", def: "",
-    label: "Allowlist do hunting",
-    help: "IPs conhecidos (saídas da empresa, monitoração, scanners autorizados) que não entram no hunting nem viram incidente. Um por linha." },
+    label: tr("Allowlist do hunting"),
+    help: tr("IPs conhecidos (saídas da empresa, monitoração, scanners autorizados) que não entram no hunting nem viram incidente. Um por linha.") },
   { key: "INCIDENT_MIN_EVENTS", group: "hunting", kind: "int", min: 5, max: 10000, def: "50",
-    label: "Eventos mínimos para incidente por volume",
-    help: "Quantos eventos um IP sem sinal de ataque precisa gerar para virar incidente." },
+    label: tr("Eventos mínimos para incidente por volume"),
+    help: tr("Quantos eventos um IP sem sinal de ataque precisa gerar para virar incidente.") },
   { key: "RETENTION_DAYS", group: "dados", kind: "int", min: 7, max: 365, def: "90",
-    label: "Retenção dos eventos (dias)",
-    help: "Eventos mais antigos são apagados na limpeza de hora em hora. Eles têm IP e user-agent de visitantes (dados pessoais)." },
+    label: tr("Retenção dos eventos (dias)"),
+    help: tr("Eventos mais antigos são apagados na limpeza de hora em hora. Eles têm IP e user-agent de visitantes (dados pessoais).") },
   { key: "ANALYSTS", group: "acesso", kind: "entries", def: "",
-    label: "Analistas",
-    help: "Quem pode alterar: e-mail, @dominio.com ou group:<grupo do IdP>. Um por linha. Vazio = todos os usuários do Access." },
+    label: tr("Analistas"),
+    help: tr("Quem pode alterar: e-mail, @dominio.com ou group:<grupo do IdP>. Um por linha. Vazio = todos os usuários do Access.") },
   { key: "ZONE_ACL", group: "acesso", kind: "json-acl", def: "",
-    label: "Zonas por usuário ou grupo",
-    help: 'JSON. Ex.: {"group:soc": ["*"], "ana@empresa.com": ["exemplo.com"]}. Vazio = todos veem todas as zonas.' },
+    label: tr("Zonas por usuário ou grupo"),
+    help: tr("JSON. Ex.: {\"group:soc\": [\"*\"], \"ana@empresa.com\": [\"exemplo.com\"]}. Vazio = todos veem todas as zonas.") },
 ];
 
 const defOf = (k: string) => CONFIG_DEFS.find((d) => d.key === k);
@@ -89,35 +90,35 @@ export function normalize(def: ConfigDef, input: unknown, who: Principal): strin
   switch (def.kind) {
     case "int": {
       const n = Number(v);
-      if (!Number.isInteger(n) || n < (def.min ?? 0) || n > (def.max ?? 1e9)) throw bad(`Use um número inteiro entre ${def.min} e ${def.max}.`);
+      if (!Number.isInteger(n) || n < (def.min ?? 0) || n > (def.max ?? 1e9)) throw bad(tr("Use um número inteiro entre {0} e {1}.", [def.min, def.max]));
       return String(n);
     }
     case "list-ip": {
       const items = [...new Set(splitList(v))];
       const wrong = items.filter((x) => !IP_RE.test(x));
-      if (wrong.length) throw bad(`IP inválido: ${wrong.slice(0, 3).join(", ")}. Use IPs exatos (sem faixa).`);
-      if (items.length > 500) throw bad("Máximo de 500 IPs.");
+      if (wrong.length) throw bad(tr("IP inválido: {0}. Use IPs exatos (sem faixa).", [wrong.slice(0, 3).join(", ")]));
+      if (items.length > 500) throw bad(tr("Máximo de 500 IPs."));
       return items.join(",");
     }
     case "entries": {
       const items = [...new Set(splitList(v).map((s) => s.toLowerCase()))];
       const wrong = items.filter((x) => !(x.startsWith("group:") ? x.length > 6 : /^@?[^\s@]*@?[^\s@]+\.[^\s@]+$/.test(x)));
-      if (wrong.length) throw bad(`Entrada inválida: ${wrong.slice(0, 3).join(", ")}.`);
+      if (wrong.length) throw bad(tr("Entrada inválida: {0}.", [wrong.slice(0, 3).join(", ")]));
       // Proteção contra se trancar fora: quem salva precisa continuar analista.
       const me = who.email.toLowerCase();
       if (items.length && !items.some((e) => e === me || (e.startsWith("@") && me.endsWith(e)) ||
         (e.startsWith("group:") && who.groups.includes(e.slice(6))))) {
-        throw bad("A lista precisa incluir você (seu e-mail, domínio ou grupo), senão ninguém mais conseguiria editar.");
+        throw bad(tr("A lista precisa incluir você (seu e-mail, domínio ou grupo), senão ninguém mais conseguiria editar."));
       }
       return items.join(",");
     }
     case "json-acl": {
       if (!v) return "";
       let o: unknown;
-      try { o = JSON.parse(v); } catch { throw bad("JSON inválido."); }
-      if (!o || typeof o !== "object" || Array.isArray(o)) throw bad('Use um objeto: {"quem": ["zona", ...]}.');
+      try { o = JSON.parse(v); } catch { throw bad(tr("JSON inválido.")); }
+      if (!o || typeof o !== "object" || Array.isArray(o)) throw bad(tr("Use um objeto: {\"quem\": [\"zona\", ...]}."));
       for (const [k, arr] of Object.entries(o as Record<string, unknown>)) {
-        if (!Array.isArray(arr) || arr.some((z) => typeof z !== "string")) throw bad(`"${k}" precisa ser uma lista de domínios.`);
+        if (!Array.isArray(arr) || arr.some((z) => typeof z !== "string")) throw bad(tr("\"{0}\" precisa ser uma lista de domínios.", [k]));
       }
       return JSON.stringify(o);
     }
@@ -126,8 +127,8 @@ export function normalize(def: ConfigDef, input: unknown, who: Principal): strin
 
 export async function saveConfig(env: Env, who: Principal, key: string, value: unknown) {
   const def = defOf(key);
-  if (!def) throw Object.assign(new Error("Configuração desconhecida."), { status: 400 });
-  if (def.group === "acesso" && who.zoneNames !== null) throw new Forbidden("Só quem vê todas as zonas pode alterar o acesso.");
+  if (!def) throw Object.assign(new Error(tr("Configuração desconhecida.")), { status: 400 });
+  if (def.group === "acesso" && who.zoneNames !== null) throw new Forbidden(tr("Só quem vê todas as zonas pode alterar o acesso."));
   const before = (await loadRows(env, true)).get(key)?.value ?? null;
   const v = normalize(def, value, who);
   const now = new Date().toISOString();
@@ -145,8 +146,8 @@ export async function saveConfig(env: Env, who: Principal, key: string, value: u
 
 export async function resetConfig(env: Env, who: Principal, key: string) {
   const def = defOf(key);
-  if (!def) throw Object.assign(new Error("Configuração desconhecida."), { status: 400 });
-  if (def.group === "acesso" && who.zoneNames !== null) throw new Forbidden("Só quem vê todas as zonas pode alterar o acesso.");
+  if (!def) throw Object.assign(new Error(tr("Configuração desconhecida.")), { status: 400 });
+  if (def.group === "acesso" && who.zoneNames !== null) throw new Forbidden(tr("Só quem vê todas as zonas pode alterar o acesso."));
   const before = (await loadRows(env, true)).get(key)?.value ?? null;
   const now = new Date().toISOString();
   await env.DB.batch([

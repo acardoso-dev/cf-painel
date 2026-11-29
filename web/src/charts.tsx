@@ -10,6 +10,7 @@ import {
 } from "echarts/components";
 import { CanvasRenderer } from "echarts/renderers";
 import { ACTION_LABELS, actionClass, fmtN, type ActionClass } from "./lib";
+import { tr } from "./i18n";
 
 echarts.use([
   LineChart, BarChart, EchartsSankey, GridComponent, TooltipComponent, AxisPointerComponent, LegendComponent,
@@ -66,7 +67,7 @@ export function ActionTimeline({ timeline, bucket, hours, dark, height = 260, ty
   return (
     <>
       <TimeseriesChart echarts={echarts as never} isDarkMode={dark} type={type} data={series} height={height}
-        yAxisMinInterval={1} yAxisName="Eventos" tooltipValueFormat={(v) => fmtN(v)} />
+        yAxisMinInterval={1} yAxisName={tr("Eventos")} tooltipValueFormat={(v) => fmtN(v)} />
       <Legend series={series} />
     </>
   );
@@ -103,7 +104,7 @@ const OUTCOME_COLOR = (name: string, dark: boolean) =>
 /** Sankey do Kumo; nós de desfecho ganham cor semântica (verde mitigado, vermelho passou com 2xx). */
 export function SankeyFlow({ data, dark, height = 360 }: { data: SankeyData; dark: boolean; height?: number }) {
   const nodes = data.nodes.map((n) => ({ ...n, color: OUTCOME_COLOR(n.name, dark) }));
-  if (!data.links.length) return <div className="py-8 text-center text-sm text-kumo-subtle">Sem fluxo no período.</div>;
+  if (!data.links.length) return <div className="py-8 text-center text-sm text-kumo-subtle">{tr("Sem fluxo no período.")}</div>;
   return (
     <div>
       <div className="mb-1 flex justify-between px-[5%] text-xs text-kumo-subtle">

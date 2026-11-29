@@ -7,6 +7,7 @@ import { MagnifyingGlassIcon, XIcon } from "@phosphor-icons/react";
 import { actionClass, api, fmtDt, fmtN, qs, type ActionClass } from "./lib";
 import { actionColor } from "./charts";
 import { ActionBadge, ErrorBanner, Kpi, Loading, Mono, Section, useApi } from "./ui";
+import { tr, locale } from "./i18n";
 
 interface Ev {
   datetime: string; ip: string; asn: string | null; asn_desc: string | null; country: string | null; host: string | null; method: string | null; path: string | null;
@@ -19,10 +20,10 @@ interface TL {
   truncated: boolean; series: { t: string; action: string; n: number }[]; events: Ev[];
 }
 
-const ACTIONS: Record<string, string> = { "": "Todas as ações", block: "block", managed_challenge: "managed_challenge", challenge: "challenge", js_challenge: "js_challenge", log: "log", skip: "skip", allow: "allow" };
+const ACTIONS: Record<string, string> = { "": tr("Todas as ações"), block: "block", managed_challenge: "managed_challenge", challenge: "challenge", js_challenge: "js_challenge", log: "log", skip: "skip", allow: "allow" };
 const CLASSES: ActionClass[] = ["block", "challenge", "log", "allow", "other"];
-const hhmm = (s: string) => new Date(s).toLocaleTimeString("pt-BR", { hour: "2-digit", minute: "2-digit", second: "2-digit" });
-const dayOf = (s: string) => new Date(s).toLocaleDateString("pt-BR", { weekday: "long", day: "2-digit", month: "long" });
+const hhmm = (s: string) => new Date(s).toLocaleTimeString(locale(), { hour: "2-digit", minute: "2-digit", second: "2-digit" });
+const dayOf = (s: string) => new Date(s).toLocaleDateString(locale(), { weekday: "long", day: "2-digit", month: "long" });
 
 function Histogram({ series, bucketSeconds, dark }: { series: TL["series"]; bucketSeconds: number; dark: boolean }) {
   const bins = useMemo(() => {
@@ -33,10 +34,10 @@ function Histogram({ series, bucketSeconds, dark }: { series: TL["series"]; buck
   const max = Math.max(1, ...bins.map((b) => b.total));
   if (!bins.length) return null;
   return (
-    <div className="flex h-24 items-end gap-px" role="img" aria-label="Eventos por intervalo">
+    <div className="flex h-24 items-end gap-px" role="img" aria-label={tr("Eventos por intervalo")}>
       {bins.map((b) => (
         <div key={b.t} className="flex min-w-[3px] flex-1 flex-col-reverse" style={{ height: `${Math.max(4, (b.total / max) * 100)}%` }}
-          title={`${fmtDt(b.t)} (${bucketSeconds >= 86400 ? "dia" : bucketSeconds >= 3600 ? "hora" : "5 min"}): ${fmtN(b.total)} eventos`}>
+          title={tr("{0} ({1}): {2} eventos", [fmtDt(b.t), bucketSeconds >= 86400 ? "dia" : bucketSeconds >= 3600 ? "hora" : "5 min", fmtN(b.total)])}>
           {CLASSES.filter((c) => b.v[c]).map((c) => <div key={c} style={{ flex: b.v[c], background: actionColor(c, dark) }} />)}
         </div>
       ))}
@@ -79,31 +80,31 @@ export function Timeline({ zoneId, hours, dark = true, onInvestigate, fixedIp, c
     <div className="flex flex-col gap-4">
       <form className="flex flex-wrap items-end gap-2" onSubmit={(e) => { e.preventDefault(); apply(); }}>
         {fixedIp === undefined && (
-          <div className="w-60"><Input size="sm" className="w-full" aria-label="Filtrar por IP" placeholder="Filtrar por IP" value={draftIp} onChange={(e) => setDraftIp(e.target.value)} /></div>
+          <div className="w-60"><Input size="sm" className="w-full" aria-label={tr("Filtrar por IP")} placeholder={tr("Filtrar por IP")} value={draftIp} onChange={(e) => setDraftIp(e.target.value)} /></div>
         )}
-        <div className="w-44"><Input size="sm" className="w-full" aria-label="Filtrar por ASN" placeholder="ASN (ex.: 15169)" value={draftAsn} onChange={(e) => setDraftAsn(e.target.value)} /></div>
-        <Select aria-label="Ação" className="w-48" value={action} onValueChange={(v) => setAction(v ?? "")} items={ACTIONS} />
-        <Button type="submit" size="sm" variant="primary" icon={<MagnifyingGlassIcon />}>Filtrar</Button>
-        {filtersOn ? <Button type="button" size="sm" variant="ghost" icon={<XIcon />} onClick={clear}>Limpar</Button> : null}
-        <Text variant="secondary" size="xs">Clique em um IP ou ASN da lista para filtrar.</Text>
+        <div className="w-44"><Input size="sm" className="w-full" aria-label={tr("Filtrar por ASN")} placeholder={tr("ASN (ex.: 15169)")} value={draftAsn} onChange={(e) => setDraftAsn(e.target.value)} /></div>
+        <Select aria-label={tr("Ação")} className="w-48" value={action} onValueChange={(v) => setAction(v ?? "")} items={ACTIONS} />
+        <Button type="submit" size="sm" variant="primary" icon={<MagnifyingGlassIcon />}>{tr("Filtrar")}</Button>
+        {filtersOn ? <Button type="button" size="sm" variant="ghost" icon={<XIcon />} onClick={clear}>{tr("Limpar")}</Button> : null}
+        <Text variant="secondary" size="xs">{tr("Clique em um IP ou ASN da lista para filtrar.")}</Text>
       </form>
 
       {loading && !data ? <Loading /> : error ? <ErrorBanner message={error} /> : data && (
         <>
           {!compact && (
             <div className="grid grid-cols-2 gap-3 md:grid-cols-4">
-              <Kpi label="Eventos" value={fmtN(data.totals.events)} sub={data.totals.first ? `${fmtDt(data.totals.first)} → ${fmtDt(data.totals.last)}` : undefined} />
-              <Kpi label="IPs distintos" value={fmtN(data.totals.ips)} />
-              <Kpi label="ASNs distintos" value={fmtN(data.totals.asns)} />
-              <Kpi label="Mitigados" value={fmtN(data.totals.mitigated)} sub={data.totals.events ? `${Math.round((Number(data.totals.mitigated || 0) / data.totals.events) * 100)}% do total` : undefined} />
+              <Kpi label={tr("Eventos")} value={fmtN(data.totals.events)} sub={data.totals.first ? `${fmtDt(data.totals.first)} → ${fmtDt(data.totals.last)}` : undefined} />
+              <Kpi label={tr("IPs distintos")} value={fmtN(data.totals.ips)} />
+              <Kpi label={tr("ASNs distintos")} value={fmtN(data.totals.asns)} />
+              <Kpi label={tr("Mitigados")} value={fmtN(data.totals.mitigated)} sub={data.totals.events ? tr("{0}% do total", [Math.round((Number(data.totals.mitigated || 0) / data.totals.events) * 100)]) : undefined} />
             </div>
           )}
-          <Section title="Volume no período" description={filtersOn ? `Filtro: ${[ip && `IP ${ip}`, asn && `AS${asn}`, action].filter(Boolean).join(" · ")}` : undefined}>
+          <Section title={tr("Volume no período")} description={filtersOn ? `Filtro: ${[ip && `IP ${ip}`, asn && tr("AS{0}", [asn]), action].filter(Boolean).join(" · ")}` : undefined}>
             <Histogram series={data.series} bucketSeconds={data.bucketSeconds} dark={dark} />
           </Section>
-          <Section title={`Eventos em ordem cronológica (mais recentes primeiro)`} flush
-            description={data.truncated ? `Mostrando os ${data.events.length} mais recentes. Refine por IP, ASN ou ação para ver o restante.` : undefined}>
-            {data.events.length === 0 ? <div className="px-4 py-4"><Text variant="secondary" size="sm">Nenhum evento para este filtro e período.</Text></div> : (
+          <Section title={tr("Eventos em ordem cronológica (mais recentes primeiro)")} flush
+            description={data.truncated ? tr("Mostrando os {0} mais recentes. Refine por IP, ASN ou ação para ver o restante.", [data.events.length]) : undefined}>
+            {data.events.length === 0 ? <div className="px-4 py-4"><Text variant="secondary" size="sm">{tr("Nenhum evento para este filtro e período.")}</Text></div> : (
               <ol className="px-4 pb-4">
                 {days.map((d) => (
                   <li key={d.day}>
@@ -118,8 +119,8 @@ export function Timeline({ zoneId, hours, dark = true, onInvestigate, fixedIp, c
                             <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
                               <span className="w-[68px] shrink-0 font-mono text-xs tabular-nums text-kumo-subtle" title={fmtDt(e.datetime)}>{hhmm(e.datetime)}</span>
                               <ActionBadge action={e.action} />
-                              <button type="button" className="font-mono text-xs text-kumo-link hover:underline" onClick={() => pickIp(e.ip)} title="Filtrar por este IP">{e.ip}</button>
-                              {e.asn ? <button type="button" className="text-xs text-kumo-link hover:underline" onClick={() => pickAsn(e.asn!)} title={e.asn_desc ?? "Filtrar por este ASN"}>AS{e.asn}</button> : null}
+                              <button type="button" className="font-mono text-xs text-kumo-link hover:underline" onClick={() => pickIp(e.ip)} title={tr("Filtrar por este IP")}>{e.ip}</button>
+                              {e.asn ? <button type="button" className="text-xs text-kumo-link hover:underline" onClick={() => pickAsn(e.asn!)} title={e.asn_desc ?? tr("Filtrar por este ASN")}>{tr("AS")}{e.asn}</button> : null}
                               {e.country ? <Badge variant="neutral">{e.country}</Badge> : null}
                               <Mono className="min-w-0 max-w-full truncate text-xs">{e.method} {e.host}{e.path}</Mono>
                               {e.edge_status ? <Text variant="secondary" size="xs">{e.edge_status}</Text> : null}
@@ -127,12 +128,12 @@ export function Timeline({ zoneId, hours, dark = true, onInvestigate, fixedIp, c
                             </div>
                             {open === k && (
                               <div className="mt-1.5 grid gap-1 rounded-md bg-kumo-tint p-3 text-xs">
-                                <div><span className="text-kumo-subtle">Regra: </span>{e.description || e.rule_id || e.source || "—"} {e.source ? <span className="text-kumo-subtle">({e.source})</span> : null}</div>
-                                <div><span className="text-kumo-subtle">ASN: </span>{e.asn ? `AS${e.asn} ${e.asn_desc ?? ""}` : "—"}</div>
-                                <div><span className="text-kumo-subtle">User-Agent: </span><Mono>{e.user_agent || "—"}</Mono></div>
-                                {e.mitre ? <div><span className="text-kumo-subtle">MITRE: </span>{e.mitre}</div> : null}
-                                {e.hunt_match ? <div><span className="text-kumo-subtle">Casou: </span><Mono>{e.hunt_match}</Mono></div> : null}
-                                {onInvestigate && !compact ? <div><Button size="xs" variant="secondary" onClick={() => onInvestigate(e.ip)}>Investigar {e.ip}</Button></div> : null}
+                                <div><span className="text-kumo-subtle">{tr("Regra:")} </span>{e.description || e.rule_id || e.source || "—"} {e.source ? <span className="text-kumo-subtle">({e.source})</span> : null}</div>
+                                <div><span className="text-kumo-subtle">{tr("ASN:")} </span>{e.asn ? tr("AS{0} {1}", [e.asn, e.asn_desc ?? ""]) : "—"}</div>
+                                <div><span className="text-kumo-subtle">{tr("User-Agent:")} </span><Mono>{e.user_agent || "—"}</Mono></div>
+                                {e.mitre ? <div><span className="text-kumo-subtle">{tr("MITRE:")} </span>{e.mitre}</div> : null}
+                                {e.hunt_match ? <div><span className="text-kumo-subtle">{tr("Casou:")} </span><Mono>{e.hunt_match}</Mono></div> : null}
+                                {onInvestigate && !compact ? <div><Button size="xs" variant="secondary" onClick={() => onInvestigate(e.ip)}>{tr("Investigar")} {e.ip}</Button></div> : null}
                               </div>
                             )}
                           </li>

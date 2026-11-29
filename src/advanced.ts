@@ -8,6 +8,7 @@
 import type { Env } from "./env";
 import { nowIso } from "./env";
 import { graphql } from "./cf";
+import { tr } from "./i18n";
 
 export interface Capability {
   id: string;
@@ -19,18 +20,18 @@ export interface Capability {
 }
 
 const DEFS: Omit<Capability, "available" | "reason">[] = [
-  { id: "attackScore", label: "WAF Attack Score (geral)", field: "wafAttackScore", requires: "WAF Attack Score — planos Business ou Enterprise" },
-  { id: "attackClass", label: "Classe do Attack Score", field: "wafAttackScoreClass", requires: "WAF Attack Score — planos Business ou Enterprise" },
-  { id: "sqli", label: "Attack Score SQLi", field: "wafSqliAttackScore", requires: "WAF Attack Score — Enterprise" },
-  { id: "xss", label: "Attack Score XSS", field: "wafXssAttackScore", requires: "WAF Attack Score — Enterprise" },
-  { id: "rce", label: "Attack Score RCE", field: "wafRceAttackScore", requires: "WAF Attack Score — Enterprise" },
-  { id: "botScore", label: "Bot Score", field: "botScore", requires: "Bot Management (Enterprise)" },
-  { id: "botSrc", label: "Origem do Bot Score", field: "botScoreSrcName", requires: "Bot Management (Enterprise)" },
-  { id: "verifiedBot", label: "Categoria de bot verificado", field: "verifiedBotCategory", requires: "Bot Management (Enterprise)" },
-  { id: "ja4", label: "Fingerprint JA4", field: "ja4", requires: "Bot Management (Enterprise)" },
-  { id: "ja3", label: "Fingerprint JA3", field: "ja3Hash", requires: "Bot Management (Enterprise)" },
-  { id: "leaked", label: "Credenciais vazadas", field: "leakedCredentialCheckResult", requires: "Detecção de credenciais vazadas ativada na zona" },
-  { id: "ipClass", label: "Classe do IP (tor, scanner, monitoramento…)", field: "clientIPClass", requires: "Disponível conforme o plano" },
+  { id: "attackScore", label: tr("WAF Attack Score (geral)"), field: "wafAttackScore", requires: "WAF Attack Score — planos Business ou Enterprise" },
+  { id: "attackClass", label: tr("Classe do Attack Score"), field: "wafAttackScoreClass", requires: "WAF Attack Score — planos Business ou Enterprise" },
+  { id: "sqli", label: tr("Attack Score SQLi"), field: "wafSqliAttackScore", requires: "WAF Attack Score — Enterprise" },
+  { id: "xss", label: tr("Attack Score XSS"), field: "wafXssAttackScore", requires: "WAF Attack Score — Enterprise" },
+  { id: "rce", label: tr("Attack Score RCE"), field: "wafRceAttackScore", requires: "WAF Attack Score — Enterprise" },
+  { id: "botScore", label: tr("Bot Score"), field: "botScore", requires: "Bot Management (Enterprise)" },
+  { id: "botSrc", label: tr("Origem do Bot Score"), field: "botScoreSrcName", requires: "Bot Management (Enterprise)" },
+  { id: "verifiedBot", label: tr("Categoria de bot verificado"), field: "verifiedBotCategory", requires: "Bot Management (Enterprise)" },
+  { id: "ja4", label: tr("Fingerprint JA4"), field: "ja4", requires: "Bot Management (Enterprise)" },
+  { id: "ja3", label: tr("Fingerprint JA3"), field: "ja3Hash", requires: "Bot Management (Enterprise)" },
+  { id: "leaked", label: tr("Credenciais vazadas"), field: "leakedCredentialCheckResult", requires: tr("Detecção de credenciais vazadas ativada na zona") },
+  { id: "ipClass", label: tr("Classe do IP (tor, scanner, monitoramento…)"), field: "clientIPClass", requires: tr("Disponível conforme o plano") },
 ];
 
 const window1h = () => {
@@ -68,7 +69,7 @@ export async function capabilities(env: Env, zoneId: string, force = false): Pro
   for (const d of DEFS) {
     const parent = parentOf[d.id];
     if (parent && result.get(parent) && !result.get(parent)!.ok && d.id !== "ja3") {
-      result.set(d.id, { ok: false, reason: "requisito ausente (mesmo recurso do item principal)" });
+      result.set(d.id, { ok: false, reason: tr("requisito ausente (mesmo recurso do item principal)") });
     } else {
       result.set(d.id, await probe(env, zoneId, d.field));
     }
@@ -89,13 +90,13 @@ export async function capabilities(env: Env, zoneId: string, force = false): Pro
 interface Section<T> { ok: boolean; data?: T; error?: string; skipped?: string }
 
 async function run<T>(cap: Capability | undefined, fn: () => Promise<T>): Promise<Section<T>> {
-  if (!cap?.available) return { ok: false, skipped: cap?.requires ?? "indisponível" };
+  if (!cap?.available) return { ok: false, skipped: cap?.requires ?? tr("indisponível") };
   try { return { ok: true, data: await fn() }; }
   catch (e) { return { ok: false, error: (e as Error).message }; }
 }
 
-const bucketScore = (s: number) => (s <= 0 ? "Sem pontuação" : s <= 20 ? "1–20 Ataque" : s <= 50 ? "21–50 Provável ataque" : s <= 80 ? "51–80 Provavelmente limpo" : s <= 99 ? "81–99 Limpo" : "100 Não pontuado");
-const bucketBot = (s: number) => (s <= 0 ? "Sem pontuação" : s === 1 ? "1 Automatizado" : s < 30 ? "2–29 Provavelmente automatizado" : s < 100 ? "30–99 Provavelmente humano" : "Verificado/sem pontuação");
+const bucketScore = (s: number) => (s <= 0 ? tr("Sem pontuação") : s <= 20 ? "1–20 Ataque" : s <= 50 ? tr("21–50 Provável ataque") : s <= 80 ? "51–80 Provavelmente limpo" : s <= 99 ? "81–99 Limpo" : tr("100 Não pontuado"));
+const bucketBot = (s: number) => (s <= 0 ? tr("Sem pontuação") : s === 1 ? "1 Automatizado" : s < 30 ? "2–29 Provavelmente automatizado" : s < 100 ? "30–99 Provavelmente humano" : tr("Verificado/sem pontuação"));
 
 /** Relatório avançado: só roda as seções que a zona tem. */
 export async function advancedReport(env: Env, zoneId: string, hours: number, force = false) {

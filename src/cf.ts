@@ -1,6 +1,7 @@
 // Cliente mínimo da API da Cloudflare (REST v4 + GraphQL Analytics).
 
 import type { Env } from "./env";
+import { tr } from "./i18n";
 
 const API = "https://api.cloudflare.com/client/v4";
 
@@ -20,7 +21,7 @@ async function call<T>(env: Env, path: string, init: RequestInit = {}): Promise<
   });
   const text = await res.text();
   let body: any;
-  try { body = JSON.parse(text); } catch { throw new CfError(`Resposta inválida (${res.status}) em ${path}`, res.status); }
+  try { body = JSON.parse(text); } catch { throw new CfError(tr("Resposta inválida ({0}) em {1}", [res.status, path]), res.status); }
   if (!res.ok || body.success === false) {
     const msg = (body.errors ?? []).map((e: any) => `${e.code}: ${e.message}`).join("; ") || res.statusText;
     throw new CfError(`${path} → ${res.status} ${msg}`, res.status);
@@ -38,14 +39,14 @@ export function writeStatus(env: Env) {
 
 /** POST/PATCH/PUT/DELETE na REST API, com o token de escrita. */
 export async function cfWrite<T = unknown>(env: Env, method: "POST" | "PATCH" | "PUT" | "DELETE", path: string, body?: unknown): Promise<T> {
-  if (env.ALLOW_WRITE !== "true") throw Object.assign(new Error("Edição desligada (ALLOW_WRITE). Peça ao administrador do painel."), { status: 403 });
+  if (env.ALLOW_WRITE !== "true") throw Object.assign(new Error(tr("Edição desligada (ALLOW_WRITE). Peça ao administrador do painel.")), { status: 403 });
   const token = env.CF_API_TOKEN_WRITE || env.CF_API_TOKEN;
   const r = await call<{ result: T }>({ ...env, CF_API_TOKEN: token }, path, {
     method, body: body === undefined ? undefined : JSON.stringify(body),
   }).catch((e: CfError) => {
     // 403/401 da Cloudflare = falta permissão de escrita no token. Vira 400 para não parecer sessão expirada.
     if (e.status === 401 || e.status === 403) {
-      throw Object.assign(new Error(`A Cloudflare recusou: o token não tem permissão de escrita para isso. (${e.message})`), { status: 400 });
+      throw Object.assign(new Error(tr("A Cloudflare recusou: o token não tem permissão de escrita para isso. ({0})", [e.message])), { status: 400 });
     }
     throw Object.assign(new Error(e.message), { status: e.status && e.status < 500 ? 400 : 502 });
   });
@@ -90,12 +91,12 @@ export async function tokenInfo(env: Env, which: "read" | "write"): Promise<Toke
       const zb = (await zr.json().catch(() => ({}))) as { result?: { account?: { id?: string } }[] };
       const accountId = zb.result?.[0]?.account?.id;
       if (!accountId || !/^[a-f0-9]{32}$/.test(accountId)) {
-        info = { kind: "unknown", error: "Não foi possível identificar a conta do token (ele consegue listar zonas?)." };
+        info = { kind: "unknown", error: tr("Não foi possível identificar a conta do token (ele consegue listar zonas?).") };
       } else {
         const a = await verifyCall(env, `/accounts/${accountId}/tokens/verify`, token);
         info = a.ok
           ? { kind: "account", status: a.body.result?.status, expires_on: a.body.result?.expires_on ?? null, not_before: a.body.result?.not_before ?? null }
-          : { kind: "unknown", error: (a.body.errors ?? []).map((e) => e.message).join("; ") || "Token não verificado." };
+          : { kind: "unknown", error: (a.body.errors ?? []).map((e) => e.message).join("; ") || tr("Token não verificado.") };
       }
     }
   } catch (e) {

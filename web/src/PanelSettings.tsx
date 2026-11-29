@@ -8,6 +8,7 @@ import { DataTable, ErrorBanner, Loading, Mono, useApi } from "./ui";
 import type { Catalog } from "./write";
 import { AlertsTab } from "./AlertsTab";
 import { CfAudit } from "./CfAudit";
+import { tr } from "./i18n";
 
 interface Item {
   key: string; label: string; help: string; kind: "list-ip" | "int" | "entries" | "json-acl";
@@ -18,9 +19,9 @@ interface ConfigData { items: Item[]; write: Catalog; me: { email: string; scope
 interface AuditRow { id: number; at: string; actor: string; zone_name: string | null; action: string; target: string; before: string; after: string; result: string }
 
 const SOURCE: Record<Item["source"], { label: string; variant: "blue" | "neutral" | "outline" }> = {
-  painel: { label: "definido no painel", variant: "blue" },
-  wrangler: { label: "do wrangler.toml", variant: "neutral" },
-  padrão: { label: "padrão", variant: "outline" },
+  painel: { label: tr("definido no painel"), variant: "blue" },
+  wrangler: { label: tr("do wrangler.toml"), variant: "neutral" },
+  padrão: { label: tr("padrão"), variant: "outline" },
 };
 
 // Listas são guardadas separadas por vírgula e editadas uma por linha.
@@ -39,7 +40,7 @@ function Field({ it, locked, onSaved }: { it: Item; locked?: string; onSaved: ()
     setBusy(true); setErr(undefined);
     try {
       await api(`/api/config/${it.key}`, { method, body: method === "PUT" ? JSON.stringify({ value: v }) : undefined, headers: { "Content-Type": "application/json" } });
-      toasts.add({ title: method === "PUT" ? "Configuração salva" : "Voltou ao valor do wrangler.toml", description: it.label });
+      toasts.add({ title: method === "PUT" ? tr("Configuração salva") : tr("Voltou ao valor do wrangler.toml"), description: it.label });
       onSaved();
     } catch (e) { setErr((e as Error).message); } finally { setBusy(false); }
   };
@@ -50,7 +51,7 @@ function Field({ it, locked, onSaved }: { it: Item; locked?: string; onSaved: ()
       <div className="flex flex-wrap items-center gap-2">
         <Text bold>{it.label}</Text>
         <Badge variant={SOURCE[it.source].variant}>{SOURCE[it.source].label}</Badge>
-        {it.updated_by && <Text variant="secondary" size="xs">por {it.updated_by} em {fmtDt(it.updated_at)}</Text>}
+        {it.updated_by && <Text variant="secondary" size="xs">{tr("por")} {it.updated_by} {tr("em")} {fmtDt(it.updated_at)}</Text>}
       </div>
       <Text variant="secondary" size="sm">{it.help}</Text>
       {multi ? (
@@ -62,9 +63,9 @@ function Field({ it, locked, onSaved }: { it: Item; locked?: string; onSaved: ()
       {err && <span className="text-sm text-kumo-danger">{err}</span>}
       {locked ? <Text variant="secondary" size="xs"><LockKeyIcon className="inline" /> {locked}</Text> : (
         <div className="flex gap-2">
-          <Button size="sm" variant="primary" disabled={!dirty} loading={busy} onClick={() => call("PUT")}>Salvar</Button>
-          {dirty && <Button size="sm" variant="ghost" onClick={() => setV(toEdit(it))}>Descartar</Button>}
-          {it.source === "painel" && <Button size="sm" variant="secondary" disabled={busy} onClick={() => call("DELETE")}>Voltar ao wrangler.toml</Button>}
+          <Button size="sm" variant="primary" disabled={!dirty} loading={busy} onClick={() => call("PUT")}>{tr("Salvar")}</Button>
+          {dirty && <Button size="sm" variant="ghost" onClick={() => setV(toEdit(it))}>{tr("Descartar")}</Button>}
+          {it.source === "painel" && <Button size="sm" variant="secondary" disabled={busy} onClick={() => call("DELETE")}>{tr("Voltar ao wrangler.toml")}</Button>}
         </div>
       )}
     </div>
@@ -85,23 +86,23 @@ function TokenCard() {
         <div className="flex flex-wrap items-center gap-2">
           <Text bold>{label}</Text>
           <Badge variant={t.kind === "account" ? "blue" : t.kind === "user" ? "neutral" : "outline"}>
-            {t.kind === "account" ? "Token de conta" : t.kind === "user" ? "Token de pessoa" : "Não identificado"}
+            {t.kind === "account" ? tr("Token de conta") : t.kind === "user" ? tr("Token de pessoa") : tr("Não identificado")}
           </Badge>
-          {t.status && <Badge variant={t.status === "active" ? "success" : "red"} appearance="dot">{t.status === "active" ? "ativo" : t.status}</Badge>}
-          <Text variant="secondary" size="sm">{t.expires_on ? `expira em ${fmtDt(t.expires_on)}${days !== null ? ` (${days} dias)` : ""}` : t.kind !== "unknown" ? "sem data de expiração" : ""}</Text>
+          {t.status && <Badge variant={t.status === "active" ? "success" : "red"} appearance="dot">{t.status === "active" ? tr("ativo") : t.status}</Badge>}
+          <Text variant="secondary" size="sm">{t.expires_on ? tr("expira em {0}{1}", [fmtDt(t.expires_on), days !== null ? ` (${days} dias)` : ""]) : t.kind !== "unknown" ? tr("sem data de expiração") : ""}</Text>
         </div>
-        {t.kind === "user" && <Text variant="secondary" size="xs">Token de pessoa deixa de funcionar se esse usuário sair da conta. Funciona igual ao de conta no painel: pode trocar quando quiser, só regravando o segredo.</Text>}
-        {days !== null && days <= 14 && <span className="text-xs text-kumo-danger">Expira em breve: gere um novo e regrave o segredo.</span>}
+        {t.kind === "user" && <Text variant="secondary" size="xs">{tr("Token de pessoa deixa de funcionar se esse usuário sair da conta. Funciona igual ao de conta no painel: pode trocar quando quiser, só regravando o segredo.")}</Text>}
+        {days !== null && days <= 14 && <span className="text-xs text-kumo-danger">{tr("Expira em breve: gere um novo e regrave o segredo.")}</span>}
         {t.error && <Text variant="secondary" size="xs">{t.error}</Text>}
       </div>
     );
   };
   return (
     <LayerCard>
-      <LayerCard.Secondary>Token em uso</LayerCard.Secondary>
+      <LayerCard.Secondary>{tr("Token em uso")}</LayerCard.Secondary>
       <LayerCard.Primary className="flex flex-col gap-3">
-        {row(data.write ? "Coleta (somente leitura)" : "Coleta e edição", data.read)}
-        {row("Edição (CF_API_TOKEN_WRITE)", data.write)}
+        {row(data.write ? "Coleta (somente leitura)" : tr("Coleta e edição"), data.read)}
+        {row(tr("Edição (CF_API_TOKEN_WRITE)"), data.write)}
       </LayerCard.Primary>
     </LayerCard>
   );
@@ -112,28 +113,27 @@ function WriteStatus({ w }: { w: Catalog }) {
     <div className="flex flex-col gap-4">
       <TokenCard />
       {w.enabled ? (
-        <Banner variant="default" icon={<CheckCircleIcon weight="fill" />} title="Edição na Cloudflare ligada"
-          description={w.separateToken ? "As alterações usam o token de escrita separado (CF_API_TOKEN_WRITE)." :
-            "As alterações usam o mesmo token da coleta (CF_API_TOKEN). Recomendado: um token de escrita separado."} />
+        <Banner variant="default" icon={<CheckCircleIcon weight="fill" />} title={tr("Edição na Cloudflare ligada")}
+          description={w.separateToken ? tr("As alterações usam o token de escrita separado (CF_API_TOKEN_WRITE).") :
+            tr("As alterações usam o mesmo token da coleta (CF_API_TOKEN). Recomendado: um token de escrita separado.")} />
       ) : (
-        <Banner variant="alert" icon={<WarningIcon weight="fill" />} title="Edição na Cloudflare desligada"
-          description="Por segurança, isso só se liga no deploy, não pela tela. Siga os passos abaixo." />
+        <Banner variant="alert" icon={<WarningIcon weight="fill" />} title={tr("Edição na Cloudflare desligada")}
+          description={tr("Por segurança, isso só se liga no deploy, não pela tela. Siga os passos abaixo.")} />
       )}
       <LayerCard>
-        <LayerCard.Secondary>Como ligar</LayerCard.Secondary>
+        <LayerCard.Secondary>{tr("Como ligar")}</LayerCard.Secondary>
         <LayerCard.Primary className="flex flex-col gap-3 text-sm">
-          <Text>1. Crie um token (de preferência <b>da conta</b>) só com as permissões de edição que quiser usar, limitado às zonas do painel:</Text>
+          <Text>{tr("1. Crie um token (de preferência")} <b>{tr("da conta")}</b>{tr(") só com as permissões de edição que quiser usar, limitado às zonas do painel:")}</Text>
           <DataTable rows={[
-            { recurso: "Bloquear/desafiar IP, ASN, país", perm: "Zone · Firewall Services · Edit" },
-            { recurso: "Ativar/desativar e mudar ação de regras do WAF", perm: "Zone · Zone WAF · Edit" },
-            { recurso: "Nível de segurança, SSL, TLS, HSTS, HTTPS", perm: "Zone · Zone Settings · Edit" },
-            { recurso: "Proxy e edição de registros DNS", perm: "Zone · DNS · Edit" },
-          ]} cols={[{ key: "recurso", label: "Recurso no painel" }, { key: "perm", label: "Permissão do token" }]} />
-          <Text>2. Grave como segredo separado: <Mono>npx wrangler secret put CF_API_TOKEN_WRITE</Mono> (ou dê as permissões ao token atual).</Text>
-          <Text>3. No <Mono>wrangler.toml</Mono>, em <Mono>[vars]</Mono>: <Mono>ALLOW_WRITE = "true"</Mono> e rode <Mono>npm run deploy</Mono>.</Text>
+            { recurso: tr("Bloquear/desafiar IP, ASN, país"), perm: "Zone · Firewall Services · Edit" },
+            { recurso: tr("Ativar/desativar e mudar ação de regras do WAF"), perm: "Zone · Zone WAF · Edit" },
+            { recurso: tr("Nível de segurança, SSL, TLS, HSTS, HTTPS"), perm: "Zone · Zone Settings · Edit" },
+            { recurso: tr("Proxy e edição de registros DNS"), perm: "Zone · DNS · Edit" },
+          ]} cols={[{ key: "recurso", label: tr("Recurso no painel") }, { key: "perm", label: tr("Permissão do token") }]} />
+          <Text>{tr("2. Grave como segredo separado:")} <Mono>npx wrangler secret put CF_API_TOKEN_WRITE</Mono> {tr("(ou dê as permissões ao token atual).")}</Text>
+          <Text>{tr("3. No")} <Mono>wrangler.toml</Mono>{tr(", em")} <Mono>[vars]</Mono>: <Mono>ALLOW_WRITE = "true"</Mono> {tr("e rode")} <Mono>npm run deploy</Mono>.</Text>
           <Text variant="secondary" size="sm">
-            Proteções: só analistas, só nas zonas liberadas ao usuário, confirmação com antes → depois, no máximo {w.maxPerHour} alterações por hora por usuário,
-            regras de IP com validade removidas automaticamente e tudo registrado na aba Auditoria. Para desligar na hora: <Mono>ALLOW_WRITE = "false"</Mono> e deploy.
+            {tr("Proteções: só analistas, só nas zonas liberadas ao usuário, confirmação com antes → depois, no máximo")} {w.maxPerHour} {tr("alterações por hora por usuário, regras de IP com validade removidas automaticamente e tudo registrado na aba Auditoria. Para desligar na hora:")} <Mono>ALLOW_WRITE = "false"</Mono> {tr("e deploy.")}
           </Text>
         </LayerCard.Primary>
       </LayerCard>
@@ -142,9 +142,9 @@ function WriteStatus({ w }: { w: Catalog }) {
 }
 
 const ACTION_PT: Record<string, string> = {
-  "config.update": "Configuração do painel", "config.reset": "Configuração restaurada",
-  "ip_rule.create": "Regra de IP criada", "ip_rule.delete": "Regra de IP removida", "ip_rule.expire": "Regra de IP expirada",
-  "waf_rule.update": "Regra do WAF", "setting.update": "Configuração da zona", "dns.update": "DNS",
+  "config.update": tr("Configuração do painel"), "config.reset": tr("Configuração restaurada"),
+  "ip_rule.create": tr("Regra de IP criada"), "ip_rule.delete": tr("Regra de IP removida"), "ip_rule.expire": tr("Regra de IP expirada"),
+  "waf_rule.update": tr("Regra do WAF"), "setting.update": tr("Configuração da zona"), "dns.update": "DNS",
 };
 const short = (s: string) => { try { const v = JSON.parse(s); return v === null ? "—" : typeof v === "string" ? v : JSON.stringify(v); } catch { return s; } };
 
@@ -154,15 +154,15 @@ function Audit() {
   if (error) return <ErrorBanner message={error} />;
   return (
     <LayerCard className="overflow-hidden p-0">
-      <DataTable<AuditRow> rows={data || []} search empty="Nenhuma alteração registrada nos últimos 90 dias." cols={[
-        { key: "at", label: "Quando", render: (r) => <span className="whitespace-nowrap">{fmtDt(r.at)}</span> },
-        { key: "actor", label: "Quem" },
-        { key: "action", label: "O quê", render: (r) => ACTION_PT[r.action] || r.action },
-        { key: "zone_name", label: "Zona", render: (r) => r.zone_name || "—" },
-        { key: "target", label: "Alvo", render: (r) => <Mono>{r.target}</Mono> },
-        { key: "before", label: "Antes", render: (r) => <span className="line-clamp-2 max-w-56 font-mono text-xs">{short(r.before)}</span> },
-        { key: "after", label: "Depois", render: (r) => <span className="line-clamp-2 max-w-56 font-mono text-xs">{short(r.after)}</span> },
-        { key: "result", label: "Resultado", render: (r) => r.result === "ok" ? <Badge variant="success" appearance="dot">ok</Badge> : <span className="text-kumo-danger text-xs">{r.result}</span> },
+      <DataTable<AuditRow> rows={data || []} search empty={tr("Nenhuma alteração registrada nos últimos 90 dias.")} cols={[
+        { key: "at", label: tr("Quando"), render: (r) => <span className="whitespace-nowrap">{fmtDt(r.at)}</span> },
+        { key: "actor", label: tr("Quem") },
+        { key: "action", label: tr("O quê"), render: (r) => ACTION_PT[r.action] || r.action },
+        { key: "zone_name", label: tr("Zona"), render: (r) => r.zone_name || "—" },
+        { key: "target", label: tr("Alvo"), render: (r) => <Mono>{r.target}</Mono> },
+        { key: "before", label: tr("Antes"), render: (r) => <span className="line-clamp-2 max-w-56 font-mono text-xs">{short(r.before)}</span> },
+        { key: "after", label: tr("Depois"), render: (r) => <span className="line-clamp-2 max-w-56 font-mono text-xs">{short(r.after)}</span> },
+        { key: "result", label: tr("Resultado"), render: (r) => r.result === "ok" ? <Badge variant="success" appearance="dot">{tr("ok")}</Badge> : <span className="text-kumo-danger text-xs">{r.result}</span> },
       ]} />
     </LayerCard>
   );
@@ -176,18 +176,18 @@ export function PanelSettings() {
   if (error) return <ErrorBanner message={error} />;
   if (!data) return null;
   const group = (g: Item["group"]) => data.items.filter((i) => i.group === g);
-  const lockAccess = data.me.scope !== "all" ? "Só quem vê todas as zonas pode alterar o acesso." : undefined;
+  const lockAccess = data.me.scope !== "all" ? tr("Só quem vê todas as zonas pode alterar o acesso.") : undefined;
 
   return (
     <div className="flex flex-col gap-5">
       <div>
-        <Text variant="heading" size="lg" as="h1">Configurações do painel</Text>
-        <Text variant="secondary" size="sm">Valores salvos aqui valem na hora (até 1 min) e têm prioridade sobre o wrangler.toml. Toda mudança vai para a auditoria.</Text>
+        <Text variant="heading" size="lg" as="h1">{tr("Configurações do painel")}</Text>
+        <Text variant="secondary" size="sm">{tr("Valores salvos aqui valem na hora (até 1 min) e têm prioridade sobre o wrangler.toml. Toda mudança vai para a auditoria.")}</Text>
       </div>
       <div className="overflow-x-auto">
         <Tabs variant="underline" value={tab} onValueChange={(v) => setTab(String(v))} tabs={[
-          { value: "hunting", label: "Hunting e incidentes" }, { value: "dados", label: "Dados" },
-          { value: "acesso", label: "Acesso" }, { value: "alerts", label: "Alertas" }, { value: "write", label: "Edição na Cloudflare" }, { value: "audit", label: "Auditoria" }, { value: "cfaudit", label: "Audit Cloudflare" },
+          { value: "hunting", label: tr("Hunting e incidentes") }, { value: "dados", label: tr("Dados") },
+          { value: "acesso", label: tr("Acesso") }, { value: "alerts", label: tr("Alertas") }, { value: "write", label: tr("Edição na Cloudflare") }, { value: "audit", label: tr("Auditoria") }, { value: "cfaudit", label: tr("Audit Cloudflare") },
         ]} />
       </div>
       {(tab === "hunting" || tab === "dados" || tab === "acesso") && (

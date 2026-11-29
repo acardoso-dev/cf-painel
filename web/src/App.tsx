@@ -27,37 +27,38 @@ import { ApiDocs } from "./ApiDocs";
 import { Posture } from "./Posture";
 import { Noc } from "./Noc";
 import { Explorer } from "./Explorer";
+import { tr, getLang, setLang } from "./i18n";
 
 type Tab = "overview" | "incidents" | "advanced" | "events" | "timeline" | "map" | "graph" | "actions" | "hunting" | "explorer" | "ip" | "traffic" | "rules" | "dns" | "settings" | "posture" | "noc" | "health";
 type Mod = { value: Tab; label: string; icon: React.ElementType };
 const MODULE_GROUPS: { label: string; items: Mod[] }[] = [
-  { label: "Monitoramento", items: [
-    { value: "overview", label: "Visão geral", icon: ChartBarIcon },
-    { value: "incidents", label: "Incidentes", icon: SirenIcon },
-    { value: "events", label: "Eventos WAF", icon: ListMagnifyingGlassIcon },
-    { value: "timeline", label: "Linha do tempo", icon: ClockCounterClockwiseIcon },
-    { value: "map", label: "Mapa-múndi", icon: GlobeIcon },
-    { value: "graph", label: "Grafo de ataque", icon: GraphIcon },
+  { label: tr("Monitoramento"), items: [
+    { value: "overview", label: tr("Visão geral"), icon: ChartBarIcon },
+    { value: "incidents", label: tr("Incidentes"), icon: SirenIcon },
+    { value: "events", label: tr("Eventos WAF"), icon: ListMagnifyingGlassIcon },
+    { value: "timeline", label: tr("Linha do tempo"), icon: ClockCounterClockwiseIcon },
+    { value: "map", label: tr("Mapa-múndi"), icon: GlobeIcon },
+    { value: "graph", label: tr("Grafo de ataque"), icon: GraphIcon },
   ] },
-  { label: "Investigação", items: [
-    { value: "actions", label: "Ações e regras", icon: CrosshairIcon },
-    { value: "hunting", label: "Hunting", icon: TreeStructureIcon },
-    { value: "explorer", label: "Explorador de eventos", icon: MagnifyingGlassIcon },
-    { value: "ip", label: "Investigação de IP", icon: UserFocusIcon },
-    { value: "advanced", label: "Recursos avançados", icon: SparkleIcon },
+  { label: tr("Investigação"), items: [
+    { value: "actions", label: tr("Ações e regras"), icon: CrosshairIcon },
+    { value: "hunting", label: tr("Hunting"), icon: TreeStructureIcon },
+    { value: "explorer", label: tr("Explorador de eventos"), icon: MagnifyingGlassIcon },
+    { value: "ip", label: tr("Investigação de IP"), icon: UserFocusIcon },
+    { value: "advanced", label: tr("Recursos avançados"), icon: SparkleIcon },
   ] },
-  { label: "Proteção e infraestrutura", items: [
-    { value: "traffic", label: "Origem e desempenho", icon: PulseIcon },
-    { value: "noc", label: "Login e NOC", icon: GaugeIcon },
-    { value: "rules", label: "Configuração de regras", icon: ShieldWarningIcon },
-    { value: "dns", label: "DNS", icon: DatabaseIcon },
-    { value: "settings", label: "Configurações", icon: SlidersHorizontalIcon },
-    { value: "posture", label: "Postura", icon: ShieldCheckeredIcon },
-    { value: "health", label: "Saúde da ingestão", icon: HeartbeatIcon },
+  { label: tr("Proteção e infraestrutura"), items: [
+    { value: "traffic", label: tr("Origem e desempenho"), icon: PulseIcon },
+    { value: "noc", label: tr("Login e NOC"), icon: GaugeIcon },
+    { value: "rules", label: tr("Configuração de regras"), icon: ShieldWarningIcon },
+    { value: "dns", label: tr("DNS"), icon: DatabaseIcon },
+    { value: "settings", label: tr("Configurações"), icon: SlidersHorizontalIcon },
+    { value: "posture", label: tr("Postura"), icon: ShieldCheckeredIcon },
+    { value: "health", label: tr("Saúde da ingestão"), icon: HeartbeatIcon },
   ] },
 ];
 const RANGES: Record<string, string> = {
-  "1": "1 hora", "24": "24 horas", "168": "7 dias", "720": "30 dias", "2160": "90 dias", "4320": "180 dias",
+  "1": "1 hora", "24": tr("24 horas"), "168": tr("7 dias"), "720": tr("30 dias"), "2160": tr("90 dias"), "4320": tr("180 dias"),
 };
 
 function useTheme() {
@@ -73,13 +74,13 @@ function useTheme() {
 function SidebarBrand() {
   const { state } = useSidebar();
   if (state === "collapsed") {
-    return <img src="/logo-mark.png" alt="gr-cyber" width={28} height={28} className="mx-auto size-7 rounded-md" />;
+    return <img src="/logo-mark.png" alt={tr("gr-cyber")} width={28} height={28} className="mx-auto size-7 rounded-md" />;
   }
   return (
     <div className="flex items-center gap-3 px-1">
-      <img src="/logo.png" alt="gr-cyber" width={278} height={100} className="h-7 w-auto shrink-0" />
+      <img src="/logo.png" alt={tr("gr-cyber")} width={278} height={100} className="h-7 w-auto shrink-0" />
       <span className="h-5 w-px shrink-0 bg-kumo-line" aria-hidden="true" />
-      <Text bold truncate>Painel WAF</Text>
+      <Text bold truncate>{tr("Painel WAF")}</Text>
     </div>
   );
 }
@@ -92,9 +93,11 @@ function SidebarActions({ me, dark, onTheme, onLogout }: { me: string; dark: boo
     <div className="flex w-full items-center justify-between gap-2">
       <Text variant="secondary" size="xs" truncate>{me}</Text>
       <div className="flex items-center gap-1">
-        <Button size="sm" variant="ghost" shape="square" aria-label={dark ? "Tema claro" : "Tema escuro"}
+        <Button size="sm" variant="ghost" shape="square" aria-label={dark ? tr("Tema claro") : tr("Tema escuro")}
           icon={dark ? <SunIcon /> : <MoonIcon />} onClick={onTheme} />
-        <Button size="sm" variant="ghost" shape="square" aria-label="Sair" title="Sair (encerrar sessão do Access)"
+        <Button size="sm" variant="ghost" aria-label={tr("Idioma")} title={getLang() === "pt" ? "Switch to English" : "Mudar para português"}
+          onClick={() => setLang(getLang() === "pt" ? "en" : "pt")}>{getLang() === "pt" ? "EN" : "PT"}</Button>
+        <Button size="sm" variant="ghost" shape="square" aria-label={tr("Sair")} title={tr("Sair (encerrar sessão do Access)")}
           icon={<SignOutIcon />} onClick={onLogout} />
         <Sidebar.Trigger />
       </div>
@@ -109,7 +112,7 @@ function MobileBar() {
   return (
     <div className="sticky top-0 z-10 flex items-center gap-3 border-b border-kumo-line bg-kumo-recessed px-4 py-2">
       <Sidebar.Trigger />
-      <img src="/logo.png" alt="gr-cyber" width={278} height={100} className="h-7 w-auto" />
+      <img src="/logo.png" alt={tr("gr-cyber")} width={278} height={100} className="h-7 w-auto" />
     </div>
   );
 }
@@ -191,9 +194,9 @@ function Panel() {
       api<BudgetInfo>("/api/usage").then(setBudget).catch(() => {});
       setRefreshKey((k) => k + 1);
       setSyncing(false);
-      toasts.add({ title: "Sincronização", description: r.message });
+      toasts.add({ title: tr("Sincronização"), description: r.message });
     } catch (e) {
-      toasts.add({ title: "Falha ao sincronizar", description: (e as Error).message });
+      toasts.add({ title: tr("Falha ao sincronizar"), description: (e as Error).message });
       setSyncing(false);
     }
   }
@@ -208,10 +211,10 @@ function Panel() {
         </Sidebar.Header>
         <Sidebar.Content>
           <Sidebar.Group>
-            <Sidebar.GroupLabel>Domínios</Sidebar.GroupLabel>
+            <Sidebar.GroupLabel>{tr("Domínios")}</Sidebar.GroupLabel>
             {(zones?.length || 0) > 6 && (
               <div className="px-2 pb-2 group-data-[state=collapsed]/sidebar:hidden">
-                <Input size="xs" className="w-full" aria-label="Filtrar domínios" placeholder="Filtrar…" value={zoneFilter} onChange={(e) => setZoneFilter(e.target.value)} />
+                <Input size="xs" className="w-full" aria-label={tr("Filtrar domínios")} placeholder={tr("Filtrar…")} value={zoneFilter} onChange={(e) => setZoneFilter(e.target.value)} />
               </div>
             )}
             <Sidebar.Menu>
@@ -225,14 +228,14 @@ function Panel() {
                   >
                     <span className="flex min-w-0 flex-1 items-center justify-between gap-2">
                       <span className="truncate">{z.name}</span>
-                      <span className="text-xs tabular-nums text-kumo-subtle" title="Eventos nas últimas 24 h">{fmtN(z.events_24h)}</span>
+                      <span className="text-xs tabular-nums text-kumo-subtle" title={tr("Eventos nas últimas 24 h")}>{fmtN(z.events_24h)}</span>
                     </span>
                   </Sidebar.MenuButton>
                 </Sidebar.MenuItem>
               ))}
             </Sidebar.Menu>
             {zones && zones.length === 0 && (
-              <div className="px-2"><Text variant="secondary" size="xs">Nenhum domínio sincronizado.</Text></div>
+              <div className="px-2"><Text variant="secondary" size="xs">{tr("Nenhum domínio sincronizado.")}</Text></div>
             )}
           </Sidebar.Group>
           {zone && page === "zone" && groups.map((g) => (
@@ -251,16 +254,16 @@ function Panel() {
           ))}
           {analyst && (
             <Sidebar.Group>
-              <Sidebar.GroupLabel>Painel</Sidebar.GroupLabel>
+              <Sidebar.GroupLabel>{tr("Painel")}</Sidebar.GroupLabel>
               <Sidebar.Menu>
                 <Sidebar.MenuItem>
-                  <Sidebar.MenuButton icon={GearSixIcon} active={page === "settings"} tooltip="Configurações do painel" onClick={() => setPage("settings")}>
-                    Configurações do painel
+                  <Sidebar.MenuButton icon={GearSixIcon} active={page === "settings"} tooltip={tr("Configurações do painel")} onClick={() => setPage("settings")}>
+                    {tr("Configurações do painel")}
                   </Sidebar.MenuButton>
                 </Sidebar.MenuItem>
                 <Sidebar.MenuItem>
-                  <Sidebar.MenuButton icon={CodeIcon} active={page === "api"} tooltip="API (uso por código)" onClick={() => setPage("api")}>
-                    API (uso por código)
+                  <Sidebar.MenuButton icon={CodeIcon} active={page === "api"} tooltip={tr("API (uso por código)")} onClick={() => setPage("api")}>
+                    {tr("API (uso por código)")}
                   </Sidebar.MenuButton>
                 </Sidebar.MenuItem>
               </Sidebar.Menu>
@@ -280,8 +283,8 @@ function Panel() {
             <Banner
               variant={budget.ingest === "paused" || !budget.canReport ? "error" : "alert"}
               icon={<WarningCircleIcon weight="fill" />}
-              title={!budget.canReport ? "Cota diária de leitura do D1 quase no limite" : `Coleta em modo ${INGEST_LABEL[budget.ingest]}`}
-              description={`Leituras ${(budget.readPct * 100).toFixed(0)}% · escritas ${(budget.writePct * 100).toFixed(0)}% da cota reservada ao painel. Tudo volta ao normal às 00:00 UTC (21:00 em Brasília). Detalhes na aba Saúde da ingestão.`}
+              title={!budget.canReport ? tr("Cota diária de leitura do D1 quase no limite") : tr("Coleta em modo {0}", [INGEST_LABEL[budget.ingest]])}
+              description={tr("Leituras {0}% · escritas {1}% da cota reservada ao painel. Tudo volta ao normal às 00:00 UTC (21:00 em Brasília). Detalhes na aba Saúde da ingestão.", [(budget.readPct * 100).toFixed(0), (budget.writePct * 100).toFixed(0)])}
             />
           )}
 
@@ -290,9 +293,9 @@ function Panel() {
               <Empty
                 size="lg"
                 icon={<GlobeHemisphereWestIcon size={48} />}
-                title="Nenhum domínio ainda"
-                description="Sincronize para buscar as zonas que o token enxerga, ou aguarde o próximo cron."
-                contents={analyst && role?.scope !== "restricted" ? <Button variant="primary" loading={syncing} icon={<ArrowsClockwiseIcon />} onClick={() => sync("all")}>Sincronizar tudo</Button> : undefined}
+                title={tr("Nenhum domínio ainda")}
+                description={tr("Sincronize para buscar as zonas que o token enxerga, ou aguarde o próximo cron.")}
+                contents={analyst && role?.scope !== "restricted" ? <Button variant="primary" loading={syncing} icon={<ArrowsClockwiseIcon />} onClick={() => sync("all")}>{tr("Sincronizar tudo")}</Button> : undefined}
               />
             )
           ) : (
@@ -305,12 +308,12 @@ function Panel() {
                     <Badge variant={zone.status === "active" && !zone.paused ? "success" : "warning"} appearance="dot">
                       {zone.paused ? "pausada" : zone.status}
                     </Badge>
-                    <Text variant="secondary" size="sm">Eventos {ago(zone.events_last_run)} · Configuração {ago(zone.config_last_run)}</Text>
+                    <Text variant="secondary" size="sm">{tr("Eventos")} {ago(zone.events_last_run)} {tr("· Configuração")} {ago(zone.config_last_run)}</Text>
                   </div>
                 </div>
                 <div className="flex items-center gap-2">
                   <Select
-                    aria-label="Período"
+                    aria-label={tr("Período")}
                     className="w-36"
                     value={String(hours)}
                     onValueChange={(v) => v && setHours(Number(v))}
@@ -318,10 +321,10 @@ function Panel() {
                   />
                   {analyst ? (
                     <Button variant="secondary" icon={<ArrowsClockwiseIcon />} loading={syncing} onClick={() => sync("zone")}>
-                      Sincronizar
+                      {tr("Sincronizar")}
                     </Button>
-                  ) : <Badge variant="neutral">Somente leitura</Badge>}
-                  <Button variant="ghost" icon={<SignOutIcon />} onClick={() => setConfirmLogout(true)}>Sair</Button>
+                  ) : <Badge variant="neutral">{tr("Somente leitura")}</Badge>}
+                  <Button variant="ghost" icon={<SignOutIcon />} onClick={() => setConfirmLogout(true)}>{tr("Sair")}</Button>
                 </div>
               </header>
 
@@ -329,8 +332,8 @@ function Panel() {
                 <Banner
                   variant={zone.events_error?.startsWith("Lacuna") && !zone.config_error ? "alert" : "error"}
                   icon={<WarningCircleIcon weight="fill" />}
-                  title={zone.events_error?.startsWith("Lacuna") && !zone.config_error ? "Lacuna na coleta" : "Falha na última coleta"}
-                  description={[zone.events_error && `Eventos: ${zone.events_error}`, zone.config_error && `Configuração: ${zone.config_error}`].filter(Boolean).join(" — ")}
+                  title={zone.events_error?.startsWith("Lacuna") && !zone.config_error ? tr("Lacuna na coleta") : tr("Falha na última coleta")}
+                  description={[zone.events_error && tr("Eventos: {0}", [zone.events_error]), zone.config_error && tr("Configuração: {0}", [zone.config_error])].filter(Boolean).join(" — ")}
                 />
               )}
 
@@ -357,7 +360,7 @@ function Panel() {
 
               <footer className="flex items-center gap-2 pt-4 text-kumo-subtle">
                 <ShieldCheckIcon />
-                <Text variant="secondary" size="xs">Protegido por Cloudflare Access · dados do D1, coletados pela API da Cloudflare</Text>
+                <Text variant="secondary" size="xs">{tr("Protegido por Cloudflare Access · dados do D1, coletados pela API da Cloudflare")}</Text>
               </footer>
             </>
           )}
@@ -366,25 +369,25 @@ function Panel() {
 
       <Dialog.Root open={confirmLogout} onOpenChange={setConfirmLogout}>
         <Dialog size="sm" className="p-6">
-          <Dialog.Title className="text-lg font-semibold">Sair do painel?</Dialog.Title>
+          <Dialog.Title className="text-lg font-semibold">{tr("Sair do painel?")}</Dialog.Title>
           <Dialog.Description className="mt-2 text-kumo-subtle">
-            A sessão do Cloudflare Access{me ? ` de ${me}` : ""} será encerrada. Para voltar, será preciso autenticar de novo.
+            {tr("A sessão do Cloudflare Access")}{me ? tr(" de {0}", [me]) : ""} {tr("será encerrada. Para voltar, será preciso autenticar de novo.")}
           </Dialog.Description>
           <div className="mt-5 flex justify-end gap-2">
-            <Dialog.Close render={(p) => <Button {...p} variant="secondary">Cancelar</Button>} />
-            <Button variant="destructive" icon={<SignOutIcon />} onClick={logout}>Sair</Button>
+            <Dialog.Close render={(p) => <Button {...p} variant="secondary">{tr("Cancelar")}</Button>} />
+            <Button variant="destructive" icon={<SignOutIcon />} onClick={logout}>{tr("Sair")}</Button>
           </div>
         </Dialog>
       </Dialog.Root>
 
       <Dialog.Root open={expired} onOpenChange={() => { /* não fecha: exige novo login */ }}>
         <Dialog size="sm" className="p-6">
-          <div className="flex items-center gap-2"><LockKeyIcon size={20} /><Dialog.Title className="text-lg font-semibold">Sessão encerrada</Dialog.Title></div>
+          <div className="flex items-center gap-2"><LockKeyIcon size={20} /><Dialog.Title className="text-lg font-semibold">{tr("Sessão encerrada")}</Dialog.Title></div>
           <Dialog.Description className="mt-2 text-kumo-subtle">
-            Sua sessão do Cloudflare Access expirou ou foi revogada. Entre novamente para continuar.
+            {tr("Sua sessão do Cloudflare Access expirou ou foi revogada. Entre novamente para continuar.")}
           </Dialog.Description>
           <div className="mt-5 flex justify-end">
-            <Button variant="primary" onClick={() => window.location.reload()}>Entrar novamente</Button>
+            <Button variant="primary" onClick={() => window.location.reload()}>{tr("Entrar novamente")}</Button>
           </div>
         </Dialog>
       </Dialog.Root>

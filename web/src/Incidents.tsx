@@ -10,6 +10,7 @@ import { ACTION_LABELS, actionClass, api, fmtDt, fmtN, qs, type ActionClass, typ
 import { ActionBadge, DataTable, ErrorBanner, Heat, IpLink, Kpi, Loading, Mono, Section, SeverityBadge, pct, useAnalyst, useApi } from "./ui";
 import { MultiSeries, SankeyFlow, actionColor, type SankeyData } from "./charts";
 import { IpRuleDialog, useCanWrite } from "./write";
+import { tr } from "./i18n";
 
 interface Incident {
   id: number; zone_id: string; zone_name: string; kind: "ip" | "campaign"; corr_key: string; title: string; severity: string;
@@ -19,9 +20,9 @@ interface Incident {
   country: string | null; tool: string | null;
 }
 
-const STATUS_PT: Record<string, string> = { new: "Novo", active: "Em andamento", resolved: "Resolvido" };
+const STATUS_PT: Record<string, string> = { new: tr("Novo"), active: tr("Em andamento"), resolved: tr("Resolvido") };
 const STATUS_VARIANT: Record<string, "info" | "warning" | "success"> = { new: "info", active: "warning", resolved: "success" };
-const CLASS_PT: Record<string, string> = { none: "Sem classificação", true_positive: "Verdadeiro positivo", false_positive: "Falso positivo", informational: "Informativo" };
+const CLASS_PT: Record<string, string> = { none: tr("Sem classificação"), true_positive: tr("Verdadeiro positivo"), false_positive: tr("Falso positivo"), informational: tr("Informativo") };
 const VERDICT_PT: Record<string, string> = { none: "—", malicious: "Malicioso", suspicious: "Suspeito", clean: "Limpo" };
 const techList = (t: string | string[]) => (Array.isArray(t) ? t : String(t || "").split(",").filter(Boolean));
 
@@ -54,9 +55,9 @@ export function Incidents({ zoneId, dark, onInvestigate, onFilter }: {
     try {
       const r = await api<{ result: Record<string, { created?: number; updated?: number } | string> }>("/api/incidents/correlate", { method: "POST" });
       const tot = Object.values(r.result).reduce((a: { c: number; u: number }, v) => typeof v === "object" ? { c: a.c + (v.created || 0), u: a.u + (v.updated || 0) } : a, { c: 0, u: 0 });
-      toasts.add({ title: "Correlação concluída", description: `${tot.c} incidente(s) novo(s), ${tot.u} atualizado(s).` });
+      toasts.add({ title: tr("Correlação concluída"), description: tr("{0} incidente(s) novo(s), {1} atualizado(s).", [tot.c, tot.u]) });
       setReload((x) => x + 1);
-    } catch (e) { toasts.add({ title: "Falha na correlação", description: (e as Error).message }); }
+    } catch (e) { toasts.add({ title: tr("Falha na correlação"), description: (e as Error).message }); }
     finally { setBusy(false); }
   };
 
@@ -67,49 +68,48 @@ export function Incidents({ zoneId, dark, onInvestigate, onFilter }: {
   return (
     <div className="flex flex-col gap-4">
       <Text variant="secondary" size="sm">
-        Incidentes agrupam eventos correlacionados em dois critérios: <b>por IP atacante</b> e por <b>campanha</b> (mesmo ASN e mesma
-        ferramenta vindo de 3+ IPs). A correlação roda a cada hora; IPs que já estão numa campanha só ganham incidente próprio quando Críticos ou Altos.
+        {tr("Incidentes agrupam eventos correlacionados em dois critérios:")} <b>{tr("por IP atacante")}</b> {tr("e por")} <b>{tr("campanha")}</b> {tr("(mesmo ASN e mesma ferramenta vindo de 3+ IPs). A correlação roda a cada hora; IPs que já estão numa campanha só ganham incidente próprio quando Críticos ou Altos.")}
       </Text>
 
       <Grid variant="4up" gap="sm">
-        <Kpi label="Abertos" value={fmtN(open.length)} sub={`${open.filter((r) => r.status === "new").length} novos, sem triagem`} />
-        <Kpi label="Críticos" value={fmtN(bySev("Crítica"))} sub="payload não mitigado ou origem 2xx" />
-        <Kpi label="Altos" value={fmtN(bySev("Alta"))} sub="sondagem sensível não mitigada" />
-        <Kpi label="Campanhas" value={fmtN(open.filter((r) => r.kind === "campaign").length)} sub="vários IPs, mesma origem" />
+        <Kpi label={tr("Abertos")} value={fmtN(open.length)} sub={tr("{0} novos, sem triagem", [open.filter((r) => r.status === "new").length])} />
+        <Kpi label={tr("Críticos")} value={fmtN(bySev("Crítica"))} sub={tr("payload não mitigado ou origem 2xx")} />
+        <Kpi label={tr("Altos")} value={fmtN(bySev("Alta"))} sub={tr("sondagem sensível não mitigada")} />
+        <Kpi label={tr("Campanhas")} value={fmtN(open.filter((r) => r.kind === "campaign").length)} sub={tr("vários IPs, mesma origem")} />
       </Grid>
 
       <div className="flex flex-wrap items-center gap-2">
-        <Select aria-label="Status" size="sm" className="w-44" value={status} onValueChange={(v) => setStatus(String(v))}
-          items={{ open: "Abertos", new: "Novos", active: "Em andamento", resolved: "Resolvidos", all: "Todos" }} />
-        <Select aria-label="Tipo" size="sm" className="w-44" value={kind} onValueChange={(v) => setKind(String(v))}
-          items={{ all: "IP e campanhas", ip: "Por IP", campaign: "Campanhas" }} />
+        <Select aria-label={tr("Status")} size="sm" className="w-44" value={status} onValueChange={(v) => setStatus(String(v))}
+          items={{ open: tr("Abertos"), new: tr("Novos"), active: tr("Em andamento"), resolved: tr("Resolvidos"), all: tr("Todos") }} />
+        <Select aria-label={tr("Tipo")} size="sm" className="w-44" value={kind} onValueChange={(v) => setKind(String(v))}
+          items={{ all: "IP e campanhas", ip: tr("Por IP"), campaign: "Campanhas" }} />
         <div className="flex-1" />
-        {analyst && <Button size="sm" variant="secondary" icon={<ArrowsClockwiseIcon />} loading={busy} onClick={correlate}>Correlacionar agora</Button>}
+        {analyst && <Button size="sm" variant="secondary" icon={<ArrowsClockwiseIcon />} loading={busy} onClick={correlate}>{tr("Correlacionar agora")}</Button>}
       </div>
 
       {error ? <ErrorBanner message={error} /> : loading && !data ? <Loading /> : rows.length === 0 ? (
         <LayerCard>
-          <Empty icon={<SirenIcon size={44} />} title="Nenhum incidente" description="Nenhum incidente com esse filtro nos últimos 30 dias." />
+          <Empty icon={<SirenIcon size={44} />} title={tr("Nenhum incidente")} description={tr("Nenhum incidente com esse filtro nos últimos 30 dias.")} />
         </LayerCard>
       ) : (
-        <Section title="Fila de incidentes (30 dias)" flush>
+        <Section title={tr("Fila de incidentes (30 dias)")} flush>
           <DataTable
             search
             rows={rows}
             onRow={(r) => setSelected(r.id)}
             cols={[
-              { key: "severity", label: "Severidade", render: (r) => <SeverityBadge s={r.severity} /> },
-              { key: "title", label: "Incidente", className: "max-w-[30rem] whitespace-normal", render: (r) => (
+              { key: "severity", label: tr("Severidade"), render: (r) => <SeverityBadge s={r.severity} /> },
+              { key: "title", label: tr("Incidente"), className: "max-w-[30rem] whitespace-normal", render: (r) => (
                 <div>
                   <div className="font-medium">{r.title}</div>
-                  <div className="text-xs text-kumo-subtle">#{r.id} · {r.kind === "ip" ? "por IP" : `campanha · ${r.ip_count} IPs`} · {r.hosts.slice(0, 2).join(", ")}{r.hosts.length > 2 ? ` +${r.hosts.length - 2}` : ""}</div>
+                  <div className="text-xs text-kumo-subtle">#{r.id} · {r.kind === "ip" ? tr("por IP") : `campanha · ${r.ip_count} IPs`} · {r.hosts.slice(0, 2).join(", ")}{r.hosts.length > 2 ? ` +${r.hosts.length - 2}` : ""}</div>
                 </div>), text: (r) => `${r.title} ${r.ips.join(" ")} ${r.hosts.join(" ")}` },
-              { key: "status", label: "Status", render: (r) => <Badge variant={STATUS_VARIANT[r.status]} appearance="dot">{STATUS_PT[r.status]}</Badge> },
-              { key: "techniques", label: "MITRE", render: (r) => <div className="flex flex-wrap gap-1">{techList(r.techniques).map((t) => <Badge key={t} variant="outline">{t}</Badge>)}</div> },
-              { key: "events", label: "Eventos", num: true, render: (r) => fmtN(r.events) },
-              { key: "not_mitigated", label: "Não mitigados", num: true, render: (r) => <Heat n={r.not_mitigated} max={r.events} /> },
-              { key: "assigned_to", label: "Responsável", render: (r) => r.assigned_to || <span className="text-kumo-subtle">—</span> },
-              { key: "last_seen", label: "Última atividade", render: (r) => <span className="whitespace-nowrap">{fmtDt(r.last_seen)}</span> },
+              { key: "status", label: tr("Status"), render: (r) => <Badge variant={STATUS_VARIANT[r.status]} appearance="dot">{STATUS_PT[r.status]}</Badge> },
+              { key: "techniques", label: tr("MITRE"), render: (r) => <div className="flex flex-wrap gap-1">{techList(r.techniques).map((t) => <Badge key={t} variant="outline">{t}</Badge>)}</div> },
+              { key: "events", label: tr("Eventos"), num: true, render: (r) => fmtN(r.events) },
+              { key: "not_mitigated", label: tr("Não mitigados"), num: true, render: (r) => <Heat n={r.not_mitigated} max={r.events} /> },
+              { key: "assigned_to", label: tr("Responsável"), render: (r) => r.assigned_to || <span className="text-kumo-subtle">—</span> },
+              { key: "last_seen", label: tr("Última atividade"), render: (r) => <span className="whitespace-nowrap">{fmtDt(r.last_seen)}</span> },
             ]}
           />
         </Section>
@@ -181,24 +181,24 @@ function IncidentPage({ id, dark, onBack, onOpen, onInvestigate, onFilter }: {
 
   const save = async (body: Record<string, unknown>, msg: string) => {
     try { await patch(id, body); toasts.add({ title: msg }); setReload((r) => r + 1); }
-    catch (e) { toasts.add({ title: "Não foi possível salvar", description: (e as Error).message }); }
+    catch (e) { toasts.add({ title: tr("Não foi possível salvar"), description: (e as Error).message }); }
   };
   const setVerdict = async (entity_type: string, value: string, verdict: string) => {
     try {
       await api(`/api/incidents/${id}/verdict`, { method: "POST", body: JSON.stringify({ entity_type, value, verdict: verdict === "none" ? "" : verdict }), headers: { "Content-Type": "application/json" } });
       setReload((r) => r + 1);
-    } catch (e) { toasts.add({ title: "Não foi possível salvar o veredito", description: (e as Error).message }); }
+    } catch (e) { toasts.add({ title: tr("Não foi possível salvar o veredito"), description: (e as Error).message }); }
   };
   const verdictSelect = (type: string, value: string) => (
-    <Select aria-label="Veredito" size="xs" className="w-32" value={verdictOf(type, value)} disabled={!analyst}
+    <Select aria-label={tr("Veredito")} size="xs" className="w-32" value={verdictOf(type, value)} disabled={!analyst}
       onValueChange={(v) => setVerdict(type, value, String(v))} items={VERDICT_PT} />
   );
 
   const TABS: { value: PageTab; label: string }[] = [
-    { value: "story", label: "História do ataque" },
+    { value: "story", label: tr("História do ataque") },
     { value: "alerts", label: `Alertas (${data.alerts.length})` },
     { value: "assets", label: `Ativos (${data.assets.length})` },
-    { value: "evidence", label: "Evidências e resposta" },
+    { value: "evidence", label: tr("Evidências e resposta") },
     { value: "activity", label: `Atividades (${data.activity.length})` },
     { value: "similar", label: `Semelhantes (${data.similar.length})` },
   ];
@@ -206,7 +206,7 @@ function IncidentPage({ id, dark, onBack, onOpen, onInvestigate, onFilter }: {
   return (
     <div className="flex flex-col gap-4">
       <div>
-        <Button size="sm" variant="ghost" icon={<ArrowLeftIcon />} onClick={onBack}>Fila de incidentes</Button>
+        <Button size="sm" variant="ghost" icon={<ArrowLeftIcon />} onClick={onBack}>{tr("Fila de incidentes")}</Button>
       </div>
 
       <LayerCard>
@@ -216,24 +216,24 @@ function IncidentPage({ id, dark, onBack, onOpen, onInvestigate, onFilter }: {
               <div className="flex flex-wrap items-center gap-2">
                 <SeverityBadge s={inc.severity} />
                 <Badge variant={STATUS_VARIANT[inc.status]} appearance="dot">{STATUS_PT[inc.status]}</Badge>
-                <Badge variant="outline">{inc.kind === "ip" ? "Correlação por IP" : `Campanha · ${inc.ip_count} IPs`}</Badge>
-                {inc.exposed > 0 && <Badge variant="red">{fmtN(inc.exposed)} respostas 2xx a requisições suspeitas</Badge>}
+                <Badge variant="outline">{inc.kind === "ip" ? tr("Correlação por IP") : `Campanha · ${inc.ip_count} IPs`}</Badge>
+                {inc.exposed > 0 && <Badge variant="red">{fmtN(inc.exposed)} {tr("respostas 2xx a requisições suspeitas")}</Badge>}
               </div>
               <div className="mt-2"><Text variant="heading" size="lg" as="h2">#{inc.id} · {inc.title}</Text></div>
               <Text variant="secondary" size="sm">
-                {inc.zone_name} · {inc.country || "—"} · {inc.asn ? `AS${inc.asn} ${inc.asn_desc || ""}` : "ASN desconhecido"}
-                {inc.tool ? ` · ferramenta: ${inc.tool}` : ""} · de {fmtDt(inc.first_seen)} a {fmtDt(inc.last_seen)}
+                {inc.zone_name} · {inc.country || "—"} · {inc.asn ? tr("AS{0} {1}", [inc.asn, inc.asn_desc || ""]) : "ASN desconhecido"}
+                {inc.tool ? ` · ferramenta: ${inc.tool}` : ""} {tr("· de")} {fmtDt(inc.first_seen)} a {fmtDt(inc.last_seen)}
               </Text>
             </div>
             <div className="flex flex-wrap items-end gap-2">
-              <Select label="Status" size="sm" className="w-40" value={inc.status} disabled={!analyst}
-                onValueChange={(v) => save({ status: v }, "Status atualizado")} items={STATUS_PT} />
-              <Select label="Classificação" size="sm" className="w-48" value={inc.classification || "none"} disabled={!analyst}
-                onValueChange={(v) => save({ classification: v === "none" ? "" : v }, "Classificação atualizada")} items={CLASS_PT} />
-              <form className="flex items-end gap-1" onSubmit={(e) => { e.preventDefault(); save({ assigned_to: assignee ?? inc.assigned_to ?? "" }, "Responsável atualizado"); }}>
-                <Input label="Responsável" size="sm" className="w-44" value={assignee ?? inc.assigned_to ?? ""} placeholder="e-mail ou nome" disabled={!analyst}
+              <Select label={tr("Status")} size="sm" className="w-40" value={inc.status} disabled={!analyst}
+                onValueChange={(v) => save({ status: v }, tr("Status atualizado"))} items={STATUS_PT} />
+              <Select label={tr("Classificação")} size="sm" className="w-48" value={inc.classification || "none"} disabled={!analyst}
+                onValueChange={(v) => save({ classification: v === "none" ? "" : v }, tr("Classificação atualizada"))} items={CLASS_PT} />
+              <form className="flex items-end gap-1" onSubmit={(e) => { e.preventDefault(); save({ assigned_to: assignee ?? inc.assigned_to ?? "" }, tr("Responsável atualizado")); }}>
+                <Input label={tr("Responsável")} size="sm" className="w-44" value={assignee ?? inc.assigned_to ?? ""} placeholder={tr("e-mail ou nome")} disabled={!analyst}
                   onChange={(e) => setAssignee(e.target.value)} />
-                <Button type="submit" size="sm" variant="secondary" disabled={!analyst}>Atribuir</Button>
+                <Button type="submit" size="sm" variant="secondary" disabled={!analyst}>{tr("Atribuir")}</Button>
               </form>
             </div>
           </div>
@@ -241,10 +241,10 @@ function IncidentPage({ id, dark, onBack, onOpen, onInvestigate, onFilter }: {
       </LayerCard>
 
       <Grid variant="4up" gap="sm">
-        <Kpi label="Eventos" value={fmtN(inc.events)} sub={`${data.alerts.length} alerta(s) distintos`} />
-        <Kpi label="Mitigados" value={pct(inc.mitigated, inc.events)} sub={`${fmtN(inc.not_mitigated)} passaram`} />
-        <Kpi label="Escopo" value={`${fmtN(inc.ip_count)} IP · ${fmtN(data.assets.length)} host`} sub={`${fmtN(data.paths.length)} paths distintos`} />
-        <Kpi label="MITRE ATT&CK" value={fmtN(data.techniquesInfo.length)} sub={data.techniquesInfo.map((t) => t.id).join(", ") || "—"} />
+        <Kpi label={tr("Eventos")} value={fmtN(inc.events)} sub={tr("{0} alerta(s) distintos", [data.alerts.length])} />
+        <Kpi label={tr("Mitigados")} value={pct(inc.mitigated, inc.events)} sub={`${fmtN(inc.not_mitigated)} passaram`} />
+        <Kpi label={tr("Escopo")} value={`${fmtN(inc.ip_count)} IP · ${fmtN(data.assets.length)} host`} sub={`${fmtN(data.paths.length)} paths distintos`} />
+        <Kpi label={tr("MITRE ATT&CK")} value={fmtN(data.techniquesInfo.length)} sub={data.techniquesInfo.map((t) => t.id).join(", ") || "—"} />
       </Grid>
 
       <div className="overflow-x-auto"><Tabs variant="underline" tabs={TABS} value={tab} onValueChange={(v) => setTab(v as PageTab)} /></div>
@@ -256,42 +256,42 @@ function IncidentPage({ id, dark, onBack, onOpen, onInvestigate, onFilter }: {
               {data.techniquesInfo.map((t) => <Badge key={t.id} variant="orange">{t.tactic} · {t.id} {t.name}</Badge>)}
             </div>
           )}
-          <Section title="Grafo do incidente: IP → host → regra → desfecho"
-            description="Como o ataque se espalhou pelos seus hosts e qual regra o tratou. Ramos vermelhos chegaram à origem com 2xx.">
+          <Section title={tr("Grafo do incidente: IP → host → regra → desfecho")}
+            description={tr("Como o ataque se espalhou pelos seus hosts e qual regra o tratou. Ramos vermelhos chegaram à origem com 2xx.")}>
             <SankeyFlow data={data.graph} dark={dark} height={Math.min(560, 220 + data.graph.nodes.length * 14)} />
           </Section>
-          <Section title={`Linha do tempo (${data.bucket === "hour" ? "por hora" : "a cada 10 min"})`}>
-            <MultiSeries points={timeline.points} keys={timeline.keys} colors={timeline.colors} dark={dark} type="bar" height={200} yName="Eventos" />
+          <Section title={tr("Linha do tempo ({0})", [data.bucket === "hour" ? "por hora" : "a cada 10 min"])}>
+            <MultiSeries points={timeline.points} keys={timeline.keys} colors={timeline.colors} dark={dark} type="bar" height={200} yName={tr("Eventos")} />
           </Section>
-          <Section title="Alertas em ordem cronológica" flush>
+          <Section title={tr("Alertas em ordem cronológica")} flush>
             <AlertsTable alerts={data.alerts} onFilter={onFilter} />
           </Section>
         </>
       )}
 
       {tab === "alerts" && (
-        <Section title="Alertas (regras e detecções que dispararam)" flush>
+        <Section title={tr("Alertas (regras e detecções que dispararam)")} flush>
           <AlertsTable alerts={data.alerts} onFilter={onFilter} />
         </Section>
       )}
 
       {tab === "assets" && (
         <Grid variant="2up" gap="sm">
-          <Section title="Hosts atingidos" flush>
+          <Section title={tr("Hosts atingidos")} flush>
             <DataTable rows={data.assets} cols={[
-              { key: "key", label: "Host" },
-              { key: "n", label: "Eventos", num: true, render: (r) => fmtN(r.n) },
-              { key: "paths", label: "Paths", num: true },
-              { key: "mitigated", label: "% mitigado", num: true, render: (r) => pct(r.mitigated, r.n) },
-              { key: "origin_2xx", label: "Origem 2xx", num: true, render: (r) => <Heat n={r.origin_2xx} max={r.n} /> },
+              { key: "key", label: tr("Host") },
+              { key: "n", label: tr("Eventos"), num: true, render: (r) => fmtN(r.n) },
+              { key: "paths", label: tr("Paths"), num: true },
+              { key: "mitigated", label: tr("% mitigado"), num: true, render: (r) => pct(r.mitigated, r.n) },
+              { key: "origin_2xx", label: tr("Origem 2xx"), num: true, render: (r) => <Heat n={r.origin_2xx} max={r.n} /> },
             ]} />
           </Section>
-          <Section title="Paths visados" flush>
+          <Section title={tr("Paths visados")} flush>
             <DataTable search rows={data.paths} cols={[
-              { key: "path", label: "Path", className: "max-w-80 truncate", render: (r) => <span title={`${r.host}${r.path}`}><Mono>{r.path}</Mono><div className="text-xs text-kumo-subtle">{r.host}</div></span>, text: (r) => `${r.host}${r.path}` },
-              { key: "n", label: "Eventos", num: true },
-              { key: "mitigated", label: "% mitigado", num: true, render: (r) => pct(r.mitigated, r.n) },
-              { key: "origin_2xx", label: "Origem 2xx", num: true, render: (r) => <Heat n={r.origin_2xx} max={1} /> },
+              { key: "path", label: tr("Path"), className: "max-w-80 truncate", render: (r) => <span title={`${r.host}${r.path}`}><Mono>{r.path}</Mono><div className="text-xs text-kumo-subtle">{r.host}</div></span>, text: (r) => `${r.host}${r.path}` },
+              { key: "n", label: tr("Eventos"), num: true },
+              { key: "mitigated", label: tr("% mitigado"), num: true, render: (r) => pct(r.mitigated, r.n) },
+              { key: "origin_2xx", label: tr("Origem 2xx"), num: true, render: (r) => <Heat n={r.origin_2xx} max={1} /> },
             ]} />
           </Section>
         </Grid>
@@ -301,57 +301,57 @@ function IncidentPage({ id, dark, onBack, onOpen, onInvestigate, onFilter }: {
         <>
           <IpRuleDialog open={!!block} onOpenChange={(o) => !o && setBlock(null)} zoneId={inc.zone_id} zoneName={inc.zone_name}
             initial={block ? { ...block, notes: `Incidente #${inc.id}` } : undefined} incidentId={inc.id} onDone={() => setReload((n) => n + 1)} />
-          <Section title="Resposta sugerida" description={can ? "Bloqueie direto daqui (fica no histórico do incidente) ou copie a expressão para uma custom rule." : data.response.note}>
+          <Section title={tr("Resposta sugerida")} description={can ? tr("Bloqueie direto daqui (fica no histórico do incidente) ou copie a expressão para uma custom rule.") : data.response.note}>
             <ClipboardText text={data.response.blockRule} />
             <div className="mt-2 flex flex-wrap gap-2">
-              {inc.ips.slice(0, 3).map((ip) => <Button key={ip} size="xs" variant="secondary" onClick={() => onInvestigate(ip)}>Investigar {ip}</Button>)}
-              <Button size="xs" variant="ghost" onClick={() => onFilter(inc.kind === "ip" ? { ip: inc.ips[0] } : { asn: inc.asn || "" }, 168)}>Ver eventos (Go hunt)</Button>
-              {can && inc.kind === "ip" && inc.ips[0] && <Button size="xs" variant="destructive" onClick={() => setBlock({ target: "ip", value: inc.ips[0] })}>Bloquear {inc.ips[0]}</Button>}
-              {can && inc.kind === "campaign" && inc.asn && <Button size="xs" variant="destructive" onClick={() => setBlock({ target: "asn", value: `AS${inc.asn}` })}>Bloquear AS{inc.asn}</Button>}
+              {inc.ips.slice(0, 3).map((ip) => <Button key={ip} size="xs" variant="secondary" onClick={() => onInvestigate(ip)}>{tr("Investigar")} {ip}</Button>)}
+              <Button size="xs" variant="ghost" onClick={() => onFilter(inc.kind === "ip" ? { ip: inc.ips[0] } : { asn: inc.asn || "" }, 168)}>{tr("Ver eventos (Go hunt)")}</Button>
+              {can && inc.kind === "ip" && inc.ips[0] && <Button size="xs" variant="destructive" onClick={() => setBlock({ target: "ip", value: inc.ips[0] })}>{tr("Bloquear")} {inc.ips[0]}</Button>}
+              {can && inc.kind === "campaign" && inc.asn && <Button size="xs" variant="destructive" onClick={() => setBlock({ target: "asn", value: tr("AS{0}", [inc.asn]) })}>{tr("Bloquear AS")}{inc.asn}</Button>}
             </div>
           </Section>
-          <Section title="IPs" flush>
+          <Section title={tr("IPs")} flush>
             <DataTable rows={data.evidence.ips} cols={[
-              { key: "value", label: "IP", render: (r) => <IpLink ip={r.value} onInvestigate={onInvestigate} /> },
-              { key: "verdict", label: "Veredito", render: (r) => verdictSelect("ip", r.value) },
-              ...(can ? [{ key: "block", label: "", render: (r: any) => <Button size="xs" variant="ghost" onClick={() => setBlock({ target: "ip", value: r.value })}>Bloquear</Button> }] : []),
-              { key: "country", label: "País" },
-              { key: "asn", label: "ASN", render: (r) => r.asn ? `AS${r.asn}` : "—" },
-              { key: "n", label: "Eventos", num: true },
-              { key: "suspicious", label: "Suspeitos", num: true, render: (r) => <Heat n={r.suspicious} max={r.n} /> },
-              { key: "mitigated", label: "% mitigado", num: true, render: (r) => pct(r.mitigated, r.n) },
+              { key: "value", label: tr("IP"), render: (r) => <IpLink ip={r.value} onInvestigate={onInvestigate} /> },
+              { key: "verdict", label: tr("Veredito"), render: (r) => verdictSelect("ip", r.value) },
+              ...(can ? [{ key: "block", label: "", render: (r: any) => <Button size="xs" variant="ghost" onClick={() => setBlock({ target: "ip", value: r.value })}>{tr("Bloquear")}</Button> }] : []),
+              { key: "country", label: tr("País") },
+              { key: "asn", label: tr("ASN"), render: (r) => r.asn ? tr("AS{0}", [r.asn]) : "—" },
+              { key: "n", label: tr("Eventos"), num: true },
+              { key: "suspicious", label: tr("Suspeitos"), num: true, render: (r) => <Heat n={r.suspicious} max={r.n} /> },
+              { key: "mitigated", label: tr("% mitigado"), num: true, render: (r) => pct(r.mitigated, r.n) },
             ]} />
           </Section>
-          <Section title="URIs suspeitas" flush>
-            <DataTable rows={data.evidence.uris} empty="Nenhuma URI com sinal de ataque." cols={[
-              { key: "value", label: "URI", className: "max-w-[28rem] truncate", render: (r) => <span title={r.value}><Mono>{r.value}</Mono></span> },
-              { key: "verdict", label: "Veredito", render: (r) => verdictSelect("uri", r.value) },
-              { key: "matched", label: "Casou", className: "max-w-56 truncate", render: (r) => <Mono className="text-kumo-subtle">{r.matched}</Mono> },
-              { key: "n", label: "Eventos", num: true },
-              { key: "origin_2xx", label: "Origem 2xx", num: true, render: (r) => <Heat n={r.origin_2xx} max={1} /> },
+          <Section title={tr("URIs suspeitas")} flush>
+            <DataTable rows={data.evidence.uris} empty={tr("Nenhuma URI com sinal de ataque.")} cols={[
+              { key: "value", label: tr("URI"), className: "max-w-[28rem] truncate", render: (r) => <span title={r.value}><Mono>{r.value}</Mono></span> },
+              { key: "verdict", label: tr("Veredito"), render: (r) => verdictSelect("uri", r.value) },
+              { key: "matched", label: tr("Casou"), className: "max-w-56 truncate", render: (r) => <Mono className="text-kumo-subtle">{r.matched}</Mono> },
+              { key: "n", label: tr("Eventos"), num: true },
+              { key: "origin_2xx", label: tr("Origem 2xx"), num: true, render: (r) => <Heat n={r.origin_2xx} max={1} /> },
             ]} />
           </Section>
-          <Section title="User-agents" flush>
+          <Section title={tr("User-agents")} flush>
             <DataTable rows={data.evidence.uas} cols={[
-              { key: "value", label: "User-agent", className: "max-w-[30rem] truncate", render: (r) => <span title={r.value}><Mono>{r.value || "(vazio)"}</Mono></span> },
-              { key: "verdict", label: "Veredito", render: (r) => verdictSelect("ua", r.value || "") },
-              { key: "n", label: "Eventos", num: true },
-              { key: "ips", label: "IPs", num: true },
+              { key: "value", label: tr("User-agent"), className: "max-w-[30rem] truncate", render: (r) => <span title={r.value}><Mono>{r.value || "(vazio)"}</Mono></span> },
+              { key: "verdict", label: tr("Veredito"), render: (r) => verdictSelect("ua", r.value || "") },
+              { key: "n", label: tr("Eventos"), num: true },
+              { key: "ips", label: tr("IPs"), num: true },
             ]} />
           </Section>
         </>
       )}
 
       {tab === "activity" && (
-        <Section title="Atividades e comentários">
+        <Section title={tr("Atividades e comentários")}>
           <form className="mb-4 flex items-end gap-2" onSubmit={async (e) => {
             e.preventDefault();
             if (!comment.trim()) return;
-            await save({ comment: comment.trim() }, "Comentário adicionado");
+            await save({ comment: comment.trim() }, tr("Comentário adicionado"));
             setComment("");
           }}>
-            <div className="flex-1"><Input size="sm" className="w-full" aria-label="Comentário" placeholder="Adicionar comentário…" value={comment} disabled={!analyst} onChange={(e) => setComment(e.target.value)} /></div>
-            <Button type="submit" size="sm" variant="primary" icon={<ChatCircleTextIcon />} disabled={!analyst}>Comentar</Button>
+            <div className="flex-1"><Input size="sm" className="w-full" aria-label={tr("Comentário")} placeholder={tr("Adicionar comentário…")} value={comment} disabled={!analyst} onChange={(e) => setComment(e.target.value)} /></div>
+            <Button type="submit" size="sm" variant="primary" icon={<ChatCircleTextIcon />} disabled={!analyst}>{tr("Comentar")}</Button>
           </form>
           <ol className="flex flex-col gap-3">
             {data.activity.map((a) => (
@@ -368,36 +368,36 @@ function IncidentPage({ id, dark, onBack, onOpen, onInvestigate, onFilter }: {
       )}
 
       {tab === "similar" && (
-        <Section title="Incidentes semelhantes (30 dias)" description="Mesmo ASN, mesma ferramenta ou mesma técnica MITRE." flush>
-          <DataTable rows={data.similar} empty="Nenhum incidente semelhante." onRow={(r) => onOpen(r.id)} cols={[
-            { key: "severity", label: "Severidade", render: (r) => <SeverityBadge s={r.severity} /> },
-            { key: "title", label: "Incidente", className: "max-w-[28rem] whitespace-normal", render: (r) => <span>#{r.id} · {r.title}</span> },
-            { key: "reason", label: "Por quê", render: (r) => <Badge variant="outline">{r.reason}</Badge> },
-            { key: "status", label: "Status", render: (r) => STATUS_PT[r.status] },
-            { key: "events", label: "Eventos", num: true },
-            { key: "last_seen", label: "Última atividade", render: (r) => <span className="whitespace-nowrap">{fmtDt(r.last_seen)}</span> },
+        <Section title={tr("Incidentes semelhantes (30 dias)")} description={tr("Mesmo ASN, mesma ferramenta ou mesma técnica MITRE.")} flush>
+          <DataTable rows={data.similar} empty={tr("Nenhum incidente semelhante.")} onRow={(r) => onOpen(r.id)} cols={[
+            { key: "severity", label: tr("Severidade"), render: (r) => <SeverityBadge s={r.severity} /> },
+            { key: "title", label: tr("Incidente"), className: "max-w-[28rem] whitespace-normal", render: (r) => <span>#{r.id} · {r.title}</span> },
+            { key: "reason", label: tr("Por quê"), render: (r) => <Badge variant="outline">{r.reason}</Badge> },
+            { key: "status", label: tr("Status"), render: (r) => STATUS_PT[r.status] },
+            { key: "events", label: tr("Eventos"), num: true },
+            { key: "last_seen", label: tr("Última atividade"), render: (r) => <span className="whitespace-nowrap">{fmtDt(r.last_seen)}</span> },
           ]} />
         </Section>
       )}
 
       <div className="flex items-center gap-2 text-kumo-subtle">
-        <InfoIcon /><Text variant="secondary" size="xs">Status, responsável, classificação, vereditos e comentários ficam no D1 e aparecem no histórico de atividades com o e-mail do Access.</Text>
+        <InfoIcon /><Text variant="secondary" size="xs">{tr("Status, responsável, classificação, vereditos e comentários ficam no D1 e aparecem no histórico de atividades com o e-mail do Access.")}</Text>
       </div>
     </div>
   );
 }
 
 function AlertsTable({ alerts, onFilter }: { alerts: Detail["alerts"]; onFilter: (f: Filters, hours?: number) => void }) {
-  if (!alerts.length) return <div className="p-4"><Banner variant="secondary" icon={<ShieldWarningIcon weight="fill" />} title="Sem alertas" description="Nenhum evento no intervalo do incidente." /></div>;
+  if (!alerts.length) return <div className="p-4"><Banner variant="secondary" icon={<ShieldWarningIcon weight="fill" />} title={tr("Sem alertas")} description={tr("Nenhum evento no intervalo do incidente.")} /></div>;
   return (
     <DataTable rows={alerts} onRow={(r) => onFilter({ rule: r.rule_id }, 168)} cols={[
-      { key: "first", label: "Início", render: (r) => <span className="whitespace-nowrap">{fmtDt(r.first)}</span> },
-      { key: "title", label: "Alerta (regra)", className: "max-w-80 whitespace-normal", render: (r) => <div><div>{r.title}</div><Mono className="text-kumo-subtle">{r.rule_id}</Mono></div> },
-      { key: "source", label: "Produto" },
-      { key: "actions", label: "Ações", render: (r) => <div className="flex flex-wrap gap-1">{String(r.actions || "").split(",").map((a) => <ActionBadge key={a} action={a} />)}</div> },
-      { key: "mitre", label: "MITRE", render: (r) => <div className="flex flex-wrap gap-1">{[...new Set(String(r.mitre || "").split(",").filter(Boolean))].map((t) => <Badge key={t} variant="outline">{t}</Badge>)}</div> },
-      { key: "events", label: "Eventos", num: true, render: (r) => fmtN(r.events) },
-      { key: "exposed", label: "Origem 2xx", num: true, render: (r) => <Heat n={r.exposed} max={1} /> },
+      { key: "first", label: tr("Início"), render: (r) => <span className="whitespace-nowrap">{fmtDt(r.first)}</span> },
+      { key: "title", label: tr("Alerta (regra)"), className: "max-w-80 whitespace-normal", render: (r) => <div><div>{r.title}</div><Mono className="text-kumo-subtle">{r.rule_id}</Mono></div> },
+      { key: "source", label: tr("Produto") },
+      { key: "actions", label: tr("Ações"), render: (r) => <div className="flex flex-wrap gap-1">{String(r.actions || "").split(",").map((a) => <ActionBadge key={a} action={a} />)}</div> },
+      { key: "mitre", label: tr("MITRE"), render: (r) => <div className="flex flex-wrap gap-1">{[...new Set(String(r.mitre || "").split(",").filter(Boolean))].map((t) => <Badge key={t} variant="outline">{t}</Badge>)}</div> },
+      { key: "events", label: tr("Eventos"), num: true, render: (r) => fmtN(r.events) },
+      { key: "exposed", label: tr("Origem 2xx"), num: true, render: (r) => <Heat n={r.exposed} max={1} /> },
     ]} />
   );
 }

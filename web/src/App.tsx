@@ -26,8 +26,9 @@ import { PanelSettings } from "./PanelSettings";
 import { ApiDocs } from "./ApiDocs";
 import { Posture } from "./Posture";
 import { Noc } from "./Noc";
+import { Explorer } from "./Explorer";
 
-type Tab = "overview" | "incidents" | "advanced" | "events" | "timeline" | "map" | "graph" | "actions" | "hunting" | "ip" | "traffic" | "rules" | "dns" | "settings" | "posture" | "noc" | "health";
+type Tab = "overview" | "incidents" | "advanced" | "events" | "timeline" | "map" | "graph" | "actions" | "hunting" | "explorer" | "ip" | "traffic" | "rules" | "dns" | "settings" | "posture" | "noc" | "health";
 type Mod = { value: Tab; label: string; icon: React.ElementType };
 const MODULE_GROUPS: { label: string; items: Mod[] }[] = [
   { label: "Monitoramento", items: [
@@ -41,6 +42,7 @@ const MODULE_GROUPS: { label: string; items: Mod[] }[] = [
   { label: "Investigação", items: [
     { value: "actions", label: "Ações e regras", icon: CrosshairIcon },
     { value: "hunting", label: "Hunting", icon: TreeStructureIcon },
+    { value: "explorer", label: "Explorador de eventos", icon: MagnifyingGlassIcon },
     { value: "ip", label: "Investigação de IP", icon: UserFocusIcon },
     { value: "advanced", label: "Recursos avançados", icon: SparkleIcon },
   ] },
@@ -337,6 +339,7 @@ function Panel() {
                 {tab === "incidents" && <Incidents zoneId={zone.id} dark={dark} onInvestigate={investigate} onFilter={goEvents} />}
                 {tab === "events" && <Events zoneId={zone.id} hours={hours} filters={filters} setFilters={setFilters} onInvestigate={investigate} />}
                 {tab === "actions" && <Actions zoneId={zone.id} hours={hours} dark={dark} onFilter={(f) => goEvents(f)} />}
+                {tab === "explorer" && <Explorer zoneId={zone.id} hours={hours} dark={dark} onInvestigate={investigate} />}
                 {tab === "hunting" && <Hunting zoneId={zone.id} hours={hours} dark={dark} onInvestigate={investigate} />}
                 {tab === "ip" && <Investigate ip={investigateIp} setIp={setInvestigateIp} hours={hours} dark={dark} zoneId={zone.id} zoneName={zone.name} />}
                 {tab === "timeline" && <Timeline zoneId={zone.id} hours={hours} onInvestigate={investigate} />}

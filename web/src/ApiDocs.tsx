@@ -191,6 +191,8 @@ console.log(me);`}
           ["GET", "/api/zones/:id/events.csv", "leitor", "Os mesmos eventos em CSV"],
           ["GET", "/api/zones/:id/actions?hours=", "leitor", "Ações por produto e regras mais acionadas"],
           ["GET", "/api/zones/:id/hunting?hours=", "leitor", "Resultados de hunting"],
+          ["GET", "/api/zones/:id/explore?q=&hours=&by=", "leitor", "Explorador de eventos (consulta KQL-like, parametrizada)"],
+          ["POST", "/api/zones/:id/explore/saved", "analista", "Salva uma consulta do explorador"],
           ["GET", "/api/zones/:id/traffic?hours=", "leitor", "Tráfego, cache e origem"],
           ["GET", "/api/zones/:id/advanced?hours=", "leitor", "Recursos avançados (bots, API, rate limit)"],
           ["GET", "/api/zones/:id/sankey?kind=origin&hours=", "leitor", "Dados do fluxo origem → alvo → desfecho"],

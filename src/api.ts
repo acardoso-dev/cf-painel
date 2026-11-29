@@ -5,6 +5,7 @@ import type { Env } from "./env";
 import { allowedZoneIds, cacheScope, canSeeZone, Forbidden, manualRateLimit, requireAnalyst, type Principal } from "./authz";
 import { syncAllConfig, syncAllEvents, syncOneZone } from "./sync";
 import { actionsReport, healthReport, huntingReport, ipReport, trafficReport } from "./api-hunting";
+import { QueryError, deleteSaved, explore, exploreCsv, exploreOpts, listSaved, saveQuery, schemaInfo } from "./explorer";
 import { getBudget, guardReport, withCache } from "./usage";
 import { advancedReport } from "./advanced";
 import { listConfig, resetConfig, saveConfig } from "./config";
@@ -70,8 +71,8 @@ function eventFilter(zoneId: string, p: URLSearchParams) {
 
 export async function handleApi(req: Request, env: Env, ctx: ExecutionContext, who: Principal): Promise<Response> {
   const path = new URL(req.url).pathname;
-  const ttl = /^\/api\/(incidents|config|audit|write|alerts|cf-audit|intel)/.test(path) || path.includes("/write/") ? 0
-    : /\/(summary|hunting|actions|sankey|advanced|events\.csv|posture|noc|auth-abuse|timeline|graph|geo)$/.test(path) || path.startsWith("/api/ip/") ? TTL.report
+  const ttl = /^\/api\/(incidents|config|audit|write|alerts|cf-audit|intel)/.test(path) || path.includes("/write/") || path.includes("/explore/saved") ? 0
+    : /\/(summary|hunting|actions|sankey|advanced|events\.csv|explore|explore\.csv|posture|noc|auth-abuse|timeline|graph|geo)$/.test(path) || path.startsWith("/api/ip/") ? TTL.report
     : path.endsWith("/traffic") ? TTL.live
     : path === "/api/me" || req.method !== "GET" ? 0 : TTL.list;
   if (!ttl) return route(req, env, ctx, who);
@@ -249,7 +250,35 @@ async function route(req: Request, env: Env, ctx: ExecutionContext, who: Princip
     return json(await exposureView(env, zoneId), 200);
   }
 
+  // Explorador de eventos: /api/zones/:id/explore[.csv] e /explore/saved
+  if (sub === "explore" && parts[3] === "saved") {
+    try {
+      if (req.method === "GET" && !parts[4]) return json({ queries: await listSaved(env, zoneId) });
+      requireAnalyst(who);
+      if (req.method === "POST" && !parts[4]) return json(await saveQuery(env, zoneId, who.email, await readJson()));
+      if (req.method === "DELETE" && parts[4]) return json({ ok: await deleteSaved(env, zoneId, decodeURIComponent(parts[4])) });
+    } catch (e) { if (e instanceof QueryError) return json({ error: e.message }, 400); throw e; }
+    return json({ error: "rota não encontrada" }, 404);
+  }
+  if (sub === "explore" && parts[3] === "schema") return json(schemaInfo());
+
   switch (sub) {
+    case "explore":
+    case "explore.csv": {
+      const o = exploreOpts(p);
+      await guardReport(env, env.DB, [zoneId], o.hours, o.by ? 3 : 4);
+      try {
+        if (sub === "explore.csv") {
+          return new Response(await exploreCsv(env, zoneId, o), {
+            headers: { "Content-Type": "text/csv; charset=utf-8", "Content-Disposition": `attachment; filename="explorador-${zoneId}.csv"`, "Cache-Control": "no-store" },
+          });
+        }
+        return json(await explore(env, zoneId, o));
+      } catch (e) {
+        if (e instanceof QueryError) return json({ error: e.message }, 400);
+        throw e;
+      }
+    }
     case "timeline": {
       const h = clampInt(p.get("hours"), 24, 1, 24 * 90);
       await guardReport(env, env.DB, [zoneId], h, 3);

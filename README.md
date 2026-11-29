@@ -235,6 +235,7 @@ O Worker **valida a assinatura do JWT do Access** em toda requisição, inclusiv
 | `ZONE_ACL` | JSON com as zonas por usuário ou grupo, ex.: `{"group:soc":["*"],"ana@empresa.com":["exemplo.com"]}`. Vazio = todos veem todas. JSON inválido fecha tudo |
 | `BACKFILL_HOURS` | Quanto buscar para trás na primeira coleta |
 | `REPORT_UTC_OFFSET` | Fuso (horas em relação a UTC) dos relatórios PDF e do agendamento; padrão `-3` |
+| `REPORT_RETENTION_DAYS` | Dias de guarda dos relatórios no R2 (padrão 365) |
 | `CF_API_TOKEN` | **secret** (`wrangler secret put`) |
 
 ## Configurações do painel
@@ -272,6 +273,28 @@ Aba **Relatórios** (menu Monitoramento). O PDF é gerado no próprio Worker (pd
 - **Agendado:** o cron já existente envia o semanal na segunda-feira e o mensal no 1º dia útil (segunda a sexta, sem calendário de feriados), a partir das 08h locais, em PDF anexo, com todas as zonas. Liga e desliga na própria aba (só quem vê todas as zonas altera); usa o binding `EMAIL` e o remetente da aba Alertas; sem destinatários próprios, usa os dos alertas. Cada envio entra no log de alertas e não se repete.
 - Os números são **eventos de segurança amostrados pelo WAF**, não o total de requisições. A exposição direta da origem vem dos registros DNS sem proxy, e BOLA/IDOR aparece só como indício a validar por teste.
 - O envio por e-mail com anexo exige o Email Sending (plano Workers Paid); a mensagem fica limitada a 5 MiB.
+
+### Relatórios no R2, logo e fonte
+
+Opcional, mas recomendado: com o binding `REPORTS`, cada relatório gerado (sob demanda ou agendado) é guardado em um bucket **R2 privado**, junto de dois anexos em CSV (evidências mascaradas e tabela de priorização). A lista fica na aba **Relatórios**.
+
+```bash
+npx wrangler r2 bucket create waf-reports-artifacts      # sem domínio público e sem r2.dev
+# wrangler.toml:
+#   [[r2_buckets]]
+#   binding = "REPORTS"
+#   bucket_name = "waf-reports-artifacts"
+npx wrangler d1 execute cf-waf-panel --remote --file=schema.sql   # cria a tabela report_files (idempotente)
+```
+
+- **Nada é público.** O bucket só é lido pelo Worker. Os arquivos saem por `GET /api/reports/:id/download`, `GET /api/artifacts/:id/download` e `GET /api/settings/logo`, em stream, com `X-Content-Type-Options: nosniff`, `Content-Disposition` e `Cache-Control: private, no-store`. Cada pedido passa pelo Access, pelo papel (viewer/analyst) e pelo escopo de zona (`ZONE_ACL`); arquivo inexistente e arquivo fora do escopo respondem o mesmo 404. Um relatório de "todas as zonas" gerado por quem tem escopo restrito não é guardado.
+- **Chaves:** `reports/weekly/{zona|all}/{AAAA-MM-DD}_{id}.pdf`, `reports/monthly/{zona|all}/{AAAA-MM}_{id}.pdf`, `artifacts/{id}/{arquivo}`, `branding/logo_{hash}.{ext}`. Os metadados (tipo, chave, MIME, tamanho, SHA-256, período, autor) ficam na tabela `report_files` do D1.
+- **Retenção:** 365 dias (`REPORT_RETENTION_DAYS`); a limpeza roda junto do agendamento.
+- **Auditoria:** geração, download e exclusão vão para a auditoria (`report.generate`, `report.download`, `report.delete`) sem gerar alerta; troca de logo e de fonte são `config.branding_logo` e `config.branding_font`.
+- **Logo** (Configurações do painel → Aparência dos relatórios): só PNG ou JPEG, até 2 MB, validado pelos primeiros bytes do arquivo e testado ao embutir num PDF. SVG e WEBP não são aceitos. Vai na capa do PDF, numa caixa branca.
+- **Fonte:** só o nome da família do Google Fonts é salvo (lista sugerida ou outro nome, validado contra o Google). O Worker baixa os TTFs (pesos 400 e 700) ao gerar o PDF e guarda em cache no R2 (ou na Cache API, sem R2); não há fonte empacotada. Se o download falhar, o PDF sai em Helvetica. A CSP libera só `fonts.googleapis.com` (estilo) e `fonts.gstatic.com` (fonte), para a pré-visualização da tela.
+- Sem o binding, tudo continua funcionando: o PDF é gerado e baixado na hora, sem lista, e sem logo personalizada.
+- Fonte embutida custa mais CPU do que a Helvetica: no plano Free pode estourar o limite de 10 ms; use o Workers Paid.
 
 ## Postura, exposição, NOC e auditoria da conta
 
@@ -411,6 +434,8 @@ src/cf.ts         cliente REST v4 + GraphQL
 src/sync.ts       coleta: zonas, DNS, rulesets, IP rules, settings, eventos
 src/api.ts        rotas /api/* (consultas no D1, CSV)
 src/reports/      relatórios PDF: aggregate (D1), analyze (achados), pdf (pdf-lib), index (agenda e e-mail)
+src/storage.ts    R2 privado: guardar, listar, entregar em stream, auditar e limpar arquivos
+src/branding.ts   logo (validação) e fonte do Google Fonts para os PDFs
 web/              código do painel (React + Kumo) → build em public/
 web/src/i18n.ts   idioma da interface (PT/EN), formatos e nomes de países
 public/           saída do build (não editar à mão)

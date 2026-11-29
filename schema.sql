@@ -322,3 +322,24 @@ CREATE TABLE IF NOT EXISTS intel_cache (
   fetched_at TEXT NOT NULL,
   PRIMARY KEY (kind, key)
 );
+
+-- Arquivos guardados no R2 (bucket privado): relatórios em PDF, anexos e logo. Só o Worker lê o bucket.
+-- zone_id: id da zona ou 'all' (todas as zonas); vazio nos arquivos de aparência.
+CREATE TABLE IF NOT EXISTS report_files (
+  id          TEXT PRIMARY KEY,
+  zone_id     TEXT NOT NULL,
+  kind        TEXT NOT NULL,        -- weekly | monthly | logo | artifact
+  r2_key      TEXT NOT NULL,
+  filename    TEXT NOT NULL,
+  mime_type   TEXT NOT NULL,
+  size_bytes  INTEGER NOT NULL,
+  sha256      TEXT NOT NULL,
+  parent_id   TEXT,                 -- anexo: id do relatório
+  period_from TEXT,
+  period_to   TEXT,
+  created_at  TEXT NOT NULL,
+  created_by  TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_rf_kind_at ON report_files(kind, created_at);
+CREATE INDEX IF NOT EXISTS idx_rf_zone_at ON report_files(zone_id, created_at);
+CREATE INDEX IF NOT EXISTS idx_rf_parent ON report_files(parent_id);

@@ -40,6 +40,10 @@ export interface Env {
   CERTSPOTTER_API_KEY?: string;
   /** Medidor da invocação atual (injetado em runtime, não é variável de ambiente). */
   METER?: import("./usage").Meter;
+  /** Binding R2 (bucket PRIVADO) dos relatórios em PDF, anexos e logo. Opcional: sem ele, os relatórios só são gerados sob demanda. */
+  REPORTS?: R2Bucket;
+  /** Dias de guarda dos relatórios no R2 (padrão 365). */
+  REPORT_RETENTION_DAYS?: string;
   /** Fuso dos relatórios em horas em relação a UTC (padrão -3, horário de Brasília). */
   REPORT_UTC_OFFSET?: string;
   /** Só tem efeito em localhost (wrangler dev). Nunca vale em produção. */

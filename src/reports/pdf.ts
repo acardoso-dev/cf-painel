@@ -1,7 +1,9 @@
 // Renderizador PDF (pdf-lib, JavaScript puro: roda no Worker sem navegador). Lê só o ReportModel.
 // Layout fixo: Resumo Executivo → quebra de página obrigatória → Assuntos Técnicos. Cabeçalho, rodapé e "Página X de Y" em todas as páginas.
 
-import { PDFDocument, StandardFonts, rgb, type PDFFont, type PDFPage, type RGB } from "pdf-lib";
+import { PDFDocument, StandardFonts, rgb, type PDFFont, type PDFImage, type PDFPage, type RGB } from "pdf-lib";
+import fontkit from "@pdf-lib/fontkit";
+import type { PdfBrand } from "../branding";
 import { tr } from "../i18n";
 import { effLabel, expLabel, sevLabel } from "./analyze";
 import { maskText } from "./mask";
@@ -46,12 +48,26 @@ class Doc {
   page!: PDFPage;
   y = TOP;
   numLocale: string;
-  constructor(private m: ReportModel) { this.numLocale = m.meta.lang === "en" ? "en-US" : "pt-BR"; }
+  logo: PDFImage | null = null;
+  constructor(private m: ReportModel, private brand: PdfBrand | null = null) { this.numLocale = m.meta.lang === "en" ? "en-US" : "pt-BR"; }
 
   async init() {
     this.pdf = await PDFDocument.create();
-    this.reg = await this.pdf.embedFont(StandardFonts.Helvetica);
-    this.bold = await this.pdf.embedFont(StandardFonts.HelveticaBold);
+    // Fonte do Google Fonts (baixada e guardada em cache pelo branding); qualquer falha cai na Helvetica.
+    try {
+      if (this.brand?.font) {
+        this.pdf.registerFontkit(fontkit);
+        this.reg = await this.pdf.embedFont(this.brand.font.regular, { subset: true });
+        this.bold = await this.pdf.embedFont(this.brand.font.bold, { subset: true });
+      }
+    } catch (e) { console.error("fonte do PDF (usando Helvetica):", (e as Error).message); }
+    if (!this.reg || !this.bold) {
+      this.reg = await this.pdf.embedFont(StandardFonts.Helvetica);
+      this.bold = await this.pdf.embedFont(StandardFonts.HelveticaBold);
+    }
+    try {
+      if (this.brand?.logo) this.logo = this.brand.logo.mime === "image/png" ? await this.pdf.embedPng(this.brand.logo.bytes) : await this.pdf.embedJpg(this.brand.logo.bytes);
+    } catch (e) { console.error("logo do PDF (ignorada):", (e as Error).message); }
     this.pdf.setTitle(san(this.m.meta.title));
     this.pdf.setAuthor("Painel WAF");
     this.pdf.setSubject(san(`${this.m.meta.scope} — ${this.m.meta.periodLabel}`));
@@ -296,9 +312,16 @@ function cover(d: Doc, m: ReportModel) {
   p.drawRectangle({ x: 0, y: H - 108, width: W, height: 4, color: C.brand });
   d.text(m.meta.kind === "weekly" ? tr("RELATÓRIO SEMANAL").toUpperCase() : tr("RELATÓRIO MENSAL").toUpperCase(), M, H - 36, 9, d.bold, C.brand);
   d.text(m.meta.title, M, H - 60, 19, d.bold, C.white);
-  d.text(d.fit(`${m.meta.scope} · ${m.meta.periodLabel}`, 9.5, d.reg, CW), M, H - 78, 9.5, d.reg, hex("#cfd8e3"));
+  d.text(d.fit(`${m.meta.scope} · ${m.meta.periodLabel}`, 9.5, d.reg, d.logo ? CW - 134 : CW), M, H - 78, 9.5, d.reg, hex("#cfd8e3"));
   const gen = tr("Gerado em {0}", [new Date(Date.parse(m.meta.generatedAt) + m.meta.utcOffsetHours * 3600_000).toISOString().slice(0, 16).replace("T", " ")]);
   d.text(`${gen} (UTC${m.meta.utcOffsetHours >= 0 ? "+" : "-"}${Math.abs(m.meta.utcOffsetHours)})  ·  ${tr("Período anterior: {0}", [m.meta.prevLabel])}`, M, H - 94, 7.5, d.reg, hex("#9fb0c3"));
+  // Logo configurada no painel: caixa branca à direita, para valer com logos escuras ou claras.
+  if (d.logo) {
+    const bw = 118, bh = 64, bx = W - M - bw, by = H - 12 - bh - 8;
+    p.drawRectangle({ x: bx, y: by, width: bw, height: bh, color: C.white, borderColor: C.line, borderWidth: 0.5 });
+    const sc = Math.min((bw - 14) / d.logo.width, (bh - 14) / d.logo.height);
+    p.drawImage(d.logo, { x: bx + (bw - d.logo.width * sc) / 2, y: by + (bh - d.logo.height * sc) / 2, width: d.logo.width * sc, height: d.logo.height * sc });
+  }
   d.y = H - 126;
 }
 
@@ -508,8 +531,8 @@ function technical(d: Doc, m: ReportModel) {
 
 // ---------------------------------------------------------------- entrada
 
-export async function renderPdf(model: ReportModel): Promise<Uint8Array> {
-  const d = new Doc(model);
+export async function renderPdf(model: ReportModel, brand: PdfBrand | null = null): Promise<Uint8Array> {
+  const d = new Doc(model, brand);
   await d.init();
   d.newPage();
   cover(d, model);

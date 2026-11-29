@@ -10,6 +10,9 @@ import { loadAlertCfg } from "../alerts";
 import { aggregate } from "./aggregate";
 import { buildModel, type Period, type PostureLite } from "./analyze";
 import { renderPdf } from "./pdf";
+import { loadBrand } from "../branding";
+import { artifactKey, newId, pruneReports, reportKey, saveFile, storageReady, type FileRow } from "../storage";
+import { maskText } from "./mask";
 import type { Kind, ReportModel } from "./types";
 
 const HOUR = 3600_000, DAY = 24 * HOUR;
@@ -91,11 +94,44 @@ export async function buildReportModel(env: Env, o: BuildOpts): Promise<ReportMo
 
 export async function buildReportPdf(env: Env, o: BuildOpts) {
   const model = await buildReportModel(env, o);
-  const bytes = await runWithLang(o.lang, () => renderPdf(model));
+  const brand = await loadBrand(env); // logo e fonte do painel; nunca lança (sem logo/fonte, PDF padrão)
+  const bytes = await runWithLang(o.lang, () => renderPdf(model, brand));
   const day = (s: string) => s.slice(0, 10);
   const scope = model.meta.zones.length === 1 ? model.meta.zones[0].replace(/[^a-z0-9.-]/gi, "_") : "todas-as-zonas";
   const filename = `relatorio-${model.meta.kind === "weekly" ? "semanal" : "mensal"}-waf-${scope}-${day(model.meta.from)}_${day(model.meta.to)}.pdf`;
   return { model, bytes, filename };
+}
+
+// ---------------------------------------------------------------- persistência no R2
+
+const csvCell = (v: unknown) => {
+  let t = String(v ?? "").replace(/\r?\n/g, " ");
+  if (/^[=+\-@\t]/.test(t)) t = `'${t}`; // evita fórmula ao abrir o CSV numa planilha
+  return /[",;]/.test(t) ? `"${t.replace(/"/g, '""')}"` : t;
+};
+const csv = (head: string[], rows: unknown[][]) => `\ufeff${[head, ...rows].map((r) => r.map(csvCell).join(",")).join("\r\n")}\r\n`;
+
+/** Guarda o PDF e os anexos (evidências e priorização, já mascarados) no R2 e registra em report_files. */
+export async function persistReport(env: Env, model: ReportModel, bytes: Uint8Array, filename: string, zoneId: string, by: string): Promise<FileRow | null> {
+  if (!storageReady(env)) return null;
+  const id = newId();
+  const kind = model.meta.kind;
+  const enc = new TextEncoder();
+  const row = await saveFile(env, {
+    id, kind, zoneId, key: reportKey(kind, zoneId, model.meta.from, id), filename, mime: "application/pdf", bytes,
+    from: model.meta.from, to: model.meta.to, by,
+  });
+  const base = filename.replace(/\.pdf$/i, "");
+  const files: [string, string][] = [
+    [`${base}-evidencias.csv`, csv(["host", "method", "route", "query_keys", "rule", "action", "origin_status", "events", "pattern", "category", "reason"],
+      model.tech.unmitigated.evidence.map((e) => [e.host, e.method, e.path, e.query, e.rule, e.action, e.originStatus, e.events, maskText(e.match, 120), e.category, e.reason]))],
+    [`${base}-priorizacao.csv`, csv(["priority", "severity", "exposure", "effort", "finding", "events", "owners", "validation"],
+      model.tech.findings.map((f) => [f.priority, f.severity, f.exposure, f.effort, f.title, f.events, f.owners.join("/"), f.validate]))],
+  ];
+  for (const [name, text] of files) {
+    await saveFile(env, { kind: "artifact", zoneId, parentId: id, key: artifactKey(id, name), filename: name, mime: "text/csv; charset=utf-8", bytes: enc.encode(text), from: model.meta.from, to: model.meta.to, by }).catch((e) => console.error("anexo:", (e as Error).message));
+  }
+  return row;
 }
 
 /** Um relatório por usuário a cada 30 s: o PDF é pesado (várias leituras no D1). */
@@ -224,6 +260,7 @@ export async function runScheduledReports(env: Env, scheduledTime: number, lang:
     if (done) { out.push(`${kind}: já enviado`); continue; }
     try {
       const r = await buildReportPdf(env, { kind, mode: "closed", zones: "all", allowed: null, lang });
+      await persistReport(env, r.model, r.bytes, r.filename, "all", "sistema (agendado)").catch((e) => console.error("persistir relatório:", (e as Error).message));
       await emailReport(env, to, cfg.from, r.model, r.bytes, r.filename, panelUrl);
       await logReport(env, key, r.model.meta.title, "email:ok", "ok");
       out.push(`${kind}: enviado`);
@@ -234,5 +271,6 @@ export async function runScheduledReports(env: Env, scheduledTime: number, lang:
       out.push(`${kind}: ${msg}`);
     }
   }
+  await pruneReports(env).catch((e) => console.error("limpeza de relatórios:", (e as Error).message));
   return out.join("; ") || "nada a enviar";
 }

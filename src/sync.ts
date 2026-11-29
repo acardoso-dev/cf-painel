@@ -224,7 +224,9 @@ const SIGNAL_FIELDS = [
   "botScore", "ja4", "clientIPClass", "leakedCredentialCheckResult",
 ];
 let extendedOk = true;
-const droppedSignals = new Set<string>();
+/** Campos de sinal recusados pela API, por zona (o plano muda de zona para zona). */
+const droppedByZone = new Map<string, Set<string>>();
+const savedSignalKey = new Map<string, string>();
 
 interface GqlLimits { maxDuration: number; maxPageSize: number; notOlderThan: number }
 const DEFAULT_LIMITS: GqlLimits = { maxDuration: 86400, maxPageSize: 10000, notOlderThan: 2678400 };
@@ -258,7 +260,9 @@ async function queryEvents(env: Env, zoneId: string, from: string, to: string, l
   if (extendedOk) {
     // Remove, uma a uma, as colunas de sinal que a API não reconhece.
     for (let attempt = 0; attempt <= SIGNAL_FIELDS.length; attempt++) {
-      const signals = SIGNAL_FIELDS.filter((f) => !droppedSignals.has(f));
+      const dropped = droppedByZone.get(zoneId) ?? new Set<string>();
+      droppedByZone.set(zoneId, dropped);
+      const signals = SIGNAL_FIELDS.filter((f) => !dropped.has(f));
       try { d = await run(`${EXTENDED_FIELDS} ${signals.join(" ")}`); break; }
       catch (e) {
         if (e instanceof BudgetExceeded) throw e;
@@ -266,7 +270,7 @@ async function queryEvents(env: Env, zoneId: string, from: string, to: string, l
         const low = msg.toLowerCase();
         if (!unknownField(low)) throw e;
         const bad = signals.find((f) => msg.includes(f));
-        if (bad) { droppedSignals.add(bad); console.warn(`Campo de sinal indisponível nesta conta/plano: ${bad}`); continue; }
+        if (bad) { dropped.add(bad); console.warn(`Campo de sinal indisponível nesta zona/plano: ${bad}`); continue; }
         // O erro não aponta um campo de sinal: o problema está no conjunto estendido.
         console.warn("Campos estendidos indisponíveis, usando conjunto básico:", low);
         extendedOk = false;
@@ -373,6 +377,15 @@ async function syncZoneEvents(
     if (m && m.left() < 2 + Math.ceil((pageSize + 4) / BATCH) + 1) break;
     const winEnd = Math.min(start + windowMs, end);
     const rows = await queryEvents(env, zoneId, new Date(start).toISOString(), new Date(winEnd).toISOString(), pageSize);
+    // Guarda quais sinais do WAF a API aceitou ou recusou nesta zona (só grava quando muda).
+    const refused = [...(droppedByZone.get(zoneId) ?? [])].sort();
+    const sigKey = `${extendedOk}:${refused.join(",")}`;
+    if (savedSignalKey.get(zoneId) !== sigKey) {
+      extra.push(stateStmt(db, zoneId, "signals", {
+        last_ts: JSON.stringify({ accepted: SIGNAL_FIELDS.filter((f) => !refused.includes(f)), refused, extended: extendedOk }),
+      }));
+      savedSignalKey.set(zoneId, sigKey);
+    }
 
     const stmts: D1PreparedStatement[] = [...extra.splice(0)];
     const perDay = new Map<string, number>();

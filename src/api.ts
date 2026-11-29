@@ -15,7 +15,7 @@ import { exposureView, scanZone } from "./exposure";
 import { authAbuseReport, nocSnapshot } from "./noc";
 import { fetchAudit } from "./cfaudit";
 import { alertsView, saveAlertCfg, testAlert } from "./alerts";
-import { auditLog, createIpRule, createWafRule, deleteIpRule, deleteWafRule, updateDns, updateSetting, updateWafRule, writeCatalog } from "./write";
+import { auditLog, createIpRule, createWafRule, previewWafRule, deleteIpRule, deleteWafRule, updateDns, updateSetting, updateWafRule, writeCatalog } from "./write";
 import { correlateAll, incidentDetail, listIncidents, sankeyReport, setVerdict, updateIncident } from "./incidents";
 
 // TTL do cache de respostas (s). A coleta roda a cada 10 min, então 5 min não esconde nada relevante.
@@ -224,6 +224,7 @@ async function route(req: Request, env: Env, ctx: ExecutionContext, who: Princip
     const kind = parts[3], target = parts[4] || "";
     if (kind === "ip-rules" && req.method === "POST") return json(await createIpRule(env, who, zoneId, await readJson()));
     if (kind === "ip-rules" && req.method === "DELETE" && target) return json(await deleteIpRule(env, who, zoneId, target));
+    if (kind === "waf-rules" && req.method === "POST" && target === "preview") { try { return json(await previewWafRule(env, who, zoneId, await readJson())); } catch (e) { return json({ error: (e as Error).message }, 400); } }
     if (kind === "waf-rules" && req.method === "POST" && !target) return json(await createWafRule(env, who, zoneId, await readJson()));
     if (kind === "waf-rules" && req.method === "DELETE" && target) return json(await deleteWafRule(env, who, zoneId, target));
     if (kind === "waf-rules" && req.method === "PATCH" && target) return json(await updateWafRule(env, who, zoneId, target, await readJson()));

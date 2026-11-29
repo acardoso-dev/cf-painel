@@ -17,16 +17,30 @@ export const IP_MODES = ["block", "managed_challenge", "js_challenge", "challeng
 export const IP_TARGETS = ["ip", "ip_range", "asn", "country"] as const;
 export const WAF_ACTIONS = ["block", "managed_challenge", "js_challenge", "challenge", "log"] as const;
 /** Ações aceitas ao CRIAR regra (log é só Enterprise). */
-export const WAF_CREATE_ACTIONS = ["block", "managed_challenge", "js_challenge", "challenge"] as const;
+export const WAF_CREATE_ACTIONS = ["block", "managed_challenge", "js_challenge", "challenge", "skip"] as const;
+/** Recursos de segurança que a ação "ignorar" pode pular (lista fechada; managed rules do WAF ficam de fora). */
+export const SKIP_PRODUCTS = ["bic", "hot", "rateLimit", "securityLevel", "uaBlock", "zoneLockdown"] as const;
+type FieldKind = "list" | "text" | "bool";
+const LIST_OPS = ["in", "not_in"], TEXT_OPS = ["eq", "ne", "contains", "not_contains", "starts_with", "ends_with"];
 /** Campos do construtor de regras. Só o que está aqui vira expressão: nada de texto livre. */
-export const WAF_FIELDS = {
-  country: { label: "País", ops: ["in", "not_in"] },
-  asn: { label: "ASN", ops: ["in", "not_in"] },
-  ip: { label: "IP ou faixa", ops: ["in", "not_in"] },
-  path: { label: "Caminho (URI)", ops: ["eq", "starts_with", "contains"] },
-  method: { label: "Método HTTP", ops: ["in"] },
-  host: { label: "Host", ops: ["in"] },
-} as const;
+export const WAF_FIELDS: Record<string, { label: string; kind: FieldKind; ops: string[]; needsName?: boolean; options?: string[] }> = {
+  country: { label: "País", kind: "list", ops: LIST_OPS },
+  continent: { label: "Continente", kind: "list", ops: LIST_OPS, options: ["AF", "AN", "AS", "EU", "NA", "OC", "SA", "T1"] },
+  asn: { label: "ASN", kind: "list", ops: LIST_OPS },
+  ip: { label: "IP ou faixa", kind: "list", ops: LIST_OPS },
+  host: { label: "Nome do host", kind: "list", ops: LIST_OPS },
+  method: { label: "Método HTTP", kind: "list", ops: LIST_OPS },
+  http_version: { label: "Versão HTTP", kind: "list", ops: LIST_OPS, options: ["HTTP/1.0", "HTTP/1.1", "HTTP/2", "HTTP/3"] },
+  path: { label: "Caminho (URI)", kind: "text", ops: TEXT_OPS },
+  full_uri: { label: "URI completo", kind: "text", ops: TEXT_OPS },
+  query: { label: "Query string", kind: "text", ops: TEXT_OPS },
+  user_agent: { label: "Agente do usuário", kind: "text", ops: TEXT_OPS },
+  referer: { label: "Referer", kind: "text", ops: TEXT_OPS },
+  header: { label: "Cabeçalho", kind: "text", ops: TEXT_OPS, needsName: true },
+  cookie: { label: "Valor de cookie", kind: "text", ops: TEXT_OPS, needsName: true },
+  ssl: { label: "SSL/HTTPS", kind: "bool", ops: ["is"] },
+  known_bots: { label: "Bots conhecidos", kind: "bool", ops: ["is"] },
+};
 const METHODS = ["GET", "POST", "PUT", "PATCH", "DELETE", "HEAD", "OPTIONS"];
 
 /** Configurações de zona editáveis e seus valores aceitos. */
@@ -48,7 +62,7 @@ export function writeCatalog(env: Env) {
     ...writeStatus(env),
     maxPerHour: MAX_WRITES_PER_HOUR,
     ipModes: IP_MODES, ipTargets: IP_TARGETS, wafActions: WAF_ACTIONS,
-    wafCreateActions: WAF_CREATE_ACTIONS, wafFields: WAF_FIELDS, methods: METHODS,
+    wafCreateActions: WAF_CREATE_ACTIONS, wafFields: WAF_FIELDS, methods: METHODS, skipProducts: SKIP_PRODUCTS,
     settings: SETTINGS, hstsAges: HSTS_AGES,
   };
 }
@@ -221,11 +235,13 @@ export async function updateWafRule(env: Env, who: Principal, zoneId: string, ru
 
 // ------------------------------------------------------------------ Criar / remover regra personalizada do WAF
 
-export interface WafCondition { field: keyof typeof WAF_FIELDS; op: string; values: string[] }
+export interface WafCondition { field: string; op: string; values: string[]; name?: string; join?: "and" | "or" }
 
 const HOST_RE = /^[a-z0-9]([a-z0-9-]*[a-z0-9])?(\.[a-z0-9]([a-z0-9-]*[a-z0-9])?)+$/i;
 const PATH_RE = /^\/[A-Za-z0-9\-._~!$&'()*+,;=:@%\/]*$/;      // sem aspas nem contrabarra
-const CONTAINS_RE = /^[A-Za-z0-9\-._~!$&()*+,;=:@%\/]{1,100}$/;
+/** Texto livre de valor: sem aspas, contrabarra nem caracteres de controle (impede escapar da string da expressão). */
+const SAFE_TEXT = /^[^"\\\u0000-\u001f\u007f]{1,200}$/;
+const NAME_RE = /^[A-Za-z0-9_-]{1,60}$/;
 
 function ipValue(v: string): string {
   const [ip, bits] = v.split("/");
@@ -239,80 +255,143 @@ function ipValue(v: string): string {
   return v;
 }
 
-/** Monta a expressão da Cloudflare a partir das condições validadas (AND entre condições, OR entre valores). */
+const q = (s: string) => `"${s}"`;
+const NEGATIVE = new Set(["not_in", "ne", "not_contains"]);
+
+/** Uma condição vira uma cláusula da linguagem de regras da Cloudflare. */
+function clauseOf(c: WafCondition, def: (typeof WAF_FIELDS)[string], raw: string[], action: string, protectedIps: string[]): string {
+  const neg = NEGATIVE.has(c.op);
+  if (def.kind === "bool") {
+    const v = raw[0].toLowerCase();
+    if (raw.length !== 1 || !["true", "false", "sim", "nao", "não"].includes(v)) throw bad(`${def.label}: escolha sim ou não.`);
+    const yes = v === "true" || v === "sim";
+    const f = c.field === "ssl" ? "ssl" : "cf.client.bot";
+    return yes ? f : `not ${f}`;
+  }
+  if (def.kind === "list") {
+    let v: string[];
+    let f: string;
+    let quote = true;
+    switch (c.field) {
+      case "country": v = raw.map((x) => x.toUpperCase()); if (v.some((x) => !/^[A-Z]{2}$/.test(x) && x !== "T1")) throw bad("País com 2 letras (ex.: CN) ou T1 (Tor)."); f = "ip.src.country"; break;
+      case "continent": v = raw.map((x) => x.toUpperCase()); if (v.some((x) => !def.options!.includes(x))) throw bad(`Continente: ${def.options!.join(", ")}.`); f = "ip.src.continent"; break;
+      case "asn": v = raw.map((x) => x.toUpperCase().replace(/^AS/, "")); if (v.some((x) => !/^\d{1,10}$/.test(x))) throw bad("ASN no formato AS12345."); f = "ip.src.asnum"; quote = false; break;
+      case "ip": {
+        v = raw.map(ipValue);
+        if (action !== "skip" && c.op === "in") {
+          const hit = v.find((x) => protectedIps.includes(x));
+          if (hit) throw bad(`O IP ${hit} está na allowlist do hunting. Tire-o de lá antes de bloquear.`);
+        }
+        f = "ip.src"; quote = false; break;
+      }
+      case "host": v = raw.map((x) => x.toLowerCase()); if (v.some((x) => !HOST_RE.test(x))) throw bad("Host inválido (ex.: app.exemplo.com)."); f = "http.host"; break;
+      case "method": v = raw.map((x) => x.toUpperCase()); if (v.some((x) => !METHODS.includes(x))) throw bad(`Métodos aceitos: ${METHODS.join(", ")}.`); f = "http.request.method"; break;
+      case "http_version": v = raw.map((x) => x.toUpperCase()); if (v.some((x) => !def.options!.includes(x))) throw bad(`Versões aceitas: ${def.options!.join(", ")}.`); f = "http.request.version"; break;
+      default: throw bad("Campo não permitido.");
+    }
+    const set = `${f} in {${v.map((x) => (quote ? q(x) : x)).join(" ")}}`;
+    return neg ? `not ${set}` : set;
+  }
+  // texto: valores em OU (operador positivo) ou E (operador negativo)
+  let sel: (op: string, val: string) => string;
+  const fn = (op: string, left: string, val: string) =>
+    op === "eq" ? `${left} eq ${q(val)}` : op === "ne" ? `${left} ne ${q(val)}` :
+    op === "contains" ? `${left} contains ${q(val)}` : op === "not_contains" ? `not ${left} contains ${q(val)}` :
+    op === "starts_with" ? `starts_with(${left}, ${q(val)})` : `ends_with(${left}, ${q(val)})`;
+  const left: Record<string, string> = {
+    path: "http.request.uri.path", full_uri: "http.request.full_uri", query: "http.request.uri.query",
+    user_agent: "http.user_agent", referer: "http.referer",
+  };
+  if (c.field === "header" || c.field === "cookie") {
+    const name = String(c.name ?? "").trim();
+    if (!NAME_RE.test(name)) throw bad(`${def.label}: informe o nome (letras, números, - e _).`);
+    const coll = c.field === "header" ? `http.request.headers[${q(name.toLowerCase())}]` : `http.request.cookies[${q(name)}]`;
+    // any(): vale se algum valor da lista casar. Operadores negativos: nenhum valor pode casar.
+    sel = (op, val) => NEGATIVE.has(op)
+      ? `not any(${fn(op === "ne" ? "eq" : "contains", `${coll}[*]`, val)})`
+      : `any(${fn(op, `${coll}[*]`, val)})`;
+  } else {
+    const l = left[c.field];
+    if (!l) throw bad("Campo não permitido.");
+    sel = (op, val) => fn(op, l, val);
+  }
+  for (const x of raw) {
+    if (!SAFE_TEXT.test(x)) throw bad(`${def.label}: valor com aspas, contrabarra ou caractere de controle não é aceito.`);
+    if (c.field === "path" && (c.op === "eq" || c.op === "starts_with") && !PATH_RE.test(x)) throw bad("Caminho deve começar com / e não pode ter aspas ou contrabarra.");
+    if (c.field === "path" && c.op === "starts_with" && x === "/") throw bad("starts_with \"/\" pegaria o site inteiro.");
+    if (c.op === "contains" && x.length < 2) throw bad(`${def.label}: use ao menos 2 caracteres em "contém".`);
+  }
+  const parts = raw.map((x) => sel(c.op, x));
+  if (parts.length === 1) return parts[0];
+  return `(${parts.join(neg ? " and " : " or ")})`;
+}
+
+/**
+ * Monta a expressão a partir das condições validadas.
+ * Cada condição tem "join" ("and" por padrão) em relação à anterior; "or" começa um novo grupo (E vale mais que OU, como no painel da Cloudflare).
+ */
 export function buildExpression(conds: WafCondition[], action: string, protectedIps: string[]): string {
   if (!Array.isArray(conds) || conds.length < 1) throw bad("Inclua ao menos uma condição.");
-  if (conds.length > 6) throw bad("No máximo 6 condições por regra.");
-  const clauses: string[] = [];
-  let broad = true;   // true enquanto nenhuma condição restringe o alvo
-  for (const c of conds) {
-    const def = (WAF_FIELDS as any)[c?.field];
+  if (conds.length > 10) throw bad("No máximo 10 condições por regra.");
+  const groups: { clauses: string[]; narrow: boolean; allNegative: boolean }[] = [];
+  conds.forEach((c, i) => {
+    const def = WAF_FIELDS[c?.field];
     if (!def) throw bad("Campo não permitido.");
     if (!def.ops.includes(c.op)) throw bad(`Operador não permitido para ${def.label}.`);
     const raw = (Array.isArray(c.values) ? c.values : []).map((v) => String(v).trim()).filter(Boolean);
     if (!raw.length) throw bad(`${def.label}: informe um valor.`);
     if (raw.length > 20) throw bad(`${def.label}: no máximo 20 valores.`);
-    const q = (s: string) => `"${s}"`;
-    let clause: string;
-    switch (c.field) {
-      case "country": {
-        const v = raw.map((x) => x.toUpperCase());
-        if (v.some((x) => !/^[A-Z]{2}$/.test(x) && x !== "T1")) throw bad("País com 2 letras (ex.: CN) ou T1 (Tor).");
-        clause = `ip.geoip.country in {${v.map(q).join(" ")}}`; break;
-      }
-      case "asn": {
-        const v = raw.map((x) => x.toUpperCase().replace(/^AS/, ""));
-        if (v.some((x) => !/^\d{1,10}$/.test(x))) throw bad("ASN no formato AS12345.");
-        clause = `ip.geoip.asnum in {${v.join(" ")}}`; break;
-      }
-      case "ip": {
-        const v = raw.map(ipValue);
-        if (action !== "allow" && c.op === "in") {
-          const hit = v.find((x) => protectedIps.includes(x));
-          if (hit) throw bad(`O IP ${hit} está na allowlist do hunting. Tire-o de lá antes de bloquear.`);
-        }
-        clause = `ip.src in {${v.join(" ")}}`; break;
-      }
-      case "path": {
-        if (raw.some((x) => x.length > 200)) throw bad("Caminho muito longo.");
-        if (c.op === "eq" || c.op === "starts_with") {
-          if (raw.some((x) => !PATH_RE.test(x))) throw bad("Caminho deve começar com / e não pode ter aspas ou contrabarra.");
-          if (c.op === "starts_with" && raw.includes("/")) throw bad("starts_with \"/\" pegaria o site inteiro.");
-        } else if (raw.some((x) => !CONTAINS_RE.test(x))) throw bad("Trecho do caminho com caracteres não permitidos.");
-        const one = (x: string) => c.op === "eq" ? `http.request.uri.path eq ${q(x)}`
-          : c.op === "starts_with" ? `starts_with(http.request.uri.path, ${q(x)})` : `http.request.uri.path contains ${q(x)}`;
-        clause = raw.length === 1 ? one(raw[0]) : `(${raw.map(one).join(" or ")})`; break;
-      }
-      case "method": {
-        const v = raw.map((x) => x.toUpperCase());
-        if (v.some((x) => !METHODS.includes(x))) throw bad(`Métodos aceitos: ${METHODS.join(", ")}.`);
-        clause = `http.request.method in {${v.map(q).join(" ")}}`; break;
-      }
-      case "host": {
-        const v = raw.map((x) => x.toLowerCase());
-        if (v.some((x) => !HOST_RE.test(x))) throw bad("Host inválido (ex.: app.exemplo.com).");
-        clause = `http.host in {${v.map(q).join(" ")}}`; break;
-      }
-      default: throw bad("Campo não permitido.");
-    }
-    if (c.op === "not_in") clause = `not ${clause}`;
-    else if (c.field !== "method") broad = false;       // só método não restringe quem é o alvo
-    // "não está em X" bloqueia todo o resto: conta como amplo
-    clauses.push(clause);
+    const clause = clauseOf(c, def, raw, action, protectedIps);
+    if (i === 0 || c.join === "or") groups.push({ clauses: [], narrow: false, allNegative: true });
+    const g = groups[groups.length - 1];
+    g.clauses.push(clause);
+    // só condição positiva que identifica o alvo estreita a regra (método, SSL e versão HTTP não identificam; "não é X" pega todo o resto)
+    if (!NEGATIVE.has(c.op) && !["method", "ssl", "http_version"].includes(c.field)) g.narrow = true;
+    if (!NEGATIVE.has(c.op)) g.allNegative = false;
+  });
+  if (groups.some((g) => !g.narrow)) {
+    throw bad("A regra ficaria ampla demais: cada grupo (separado por OU) precisa de uma condição que delimite o alvo (país, ASN, IP, caminho, host…).");
   }
-  if (action !== "allow" && broad) throw bad("A regra ficaria ampla demais: acrescente uma condição que delimite o alvo (país, ASN, IP, caminho ou host).");
   // Bloquear/desafiar "tudo que não é X" sem outra restrição derruba o site para quase todos.
-  if (conds.every((c) => c.op === "not_in") && action === "block") {
+  if (action === "block" && groups.some((g) => g.allNegative)) {
     throw bad("Bloquear tudo que NÃO está numa lista pode derrubar o site. Combine com outra condição ou use desafio.");
   }
-  const expr = clauses.length === 1 ? clauses[0] : clauses.map((x) => `(${x})`).join(" and ");
+  const wrap = (x: string) => (x.startsWith("(") && closesAtEnd(x) ? x : `(${x})`);
+  const g1 = (g: { clauses: string[] }) => (g.clauses.length === 1 ? g.clauses[0] : g.clauses.map(wrap).join(" and "));
+  const expr = groups.length === 1 ? g1(groups[0]) : groups.map((g) => (g.clauses.length === 1 ? g.clauses[0] : `(${g1(g)})`)).join(" or ");
   if (expr.length > 3500) throw bad("Expressão grande demais.");
   return expr;
 }
 
+/** true quando o parêntese que abre na posição 0 só fecha no último caractere. */
+function closesAtEnd(x: string): boolean {
+  let d = 0, inStr = false;
+  for (let i = 0; i < x.length; i++) {
+    const ch = x[i];
+    if (ch === '"') inStr = !inStr;
+    if (inStr) continue;
+    if (ch === "(") d++;
+    else if (ch === ")") { d--; if (d === 0) return i === x.length - 1; }
+  }
+  return false;
+}
+
+/** Parâmetros da ação "ignorar" (lista fechada). */
+function skipParams(body: any): Record<string, unknown> {
+  const sk = body?.skip ?? {};
+  const products = (Array.isArray(sk.products) ? sk.products : []).map(String);
+  if (products.some((x: string) => !(SKIP_PRODUCTS as readonly string[]).includes(x))) throw bad("Recurso de segurança não permitido em \"ignorar\".");
+  const out: Record<string, unknown> = {};
+  if (sk.current) out.ruleset = "current";
+  if (products.length) out.products = [...new Set(products)];
+  if (!Object.keys(out).length) throw bad("Em \"ignorar\", escolha o que pular: as demais regras personalizadas e/ou recursos de segurança.");
+  return out;
+}
+
 const CUSTOM_PHASE = "http_request_firewall_custom";
 
-export async function createWafRule(env: Env, who: Principal, zoneId: string, body: any) {
+/** Valida o pedido e monta a regra (sem gravar nada). Usado na criação e na pré-visualização. */
+function wafRuleFromBody(env: Env, body: any) {
   const action = String(body.action || "");
   if (!WAF_CREATE_ACTIONS.includes(action as any)) throw bad("Ação não permitida ao criar regra.");
   const description = `[painel] ${String(body.description || "").replace(/[\r\n"]/g, " ").trim().slice(0, 120)}`.trim();
@@ -321,10 +400,29 @@ export async function createWafRule(env: Env, who: Principal, zoneId: string, bo
   const first = body.position === "first";
   const enabled = body.enabled !== false;
   const rule: Record<string, unknown> = { action, expression, description, enabled };
+  if (action === "skip") rule.action_parameters = skipParams(body);
+  return { rule, first, enabled, action, expression, description };
+}
 
+/** Pré-visualização: mostra a expressão e a chamada à API que seriam usadas, sem alterar nada. */
+export async function previewWafRule(env: Env, _who: Principal, zoneId: string, body: any) {
+  const { rule, first } = wafRuleFromBody(env, body);
   const rs = await env.DB.prepare("SELECT id FROM rulesets WHERE zone_id = ? AND phase = ? AND kind = 'zone'")
     .bind(zoneId, CUSTOM_PHASE).first<{ id: string }>();
-  const after = { action, expression, description, enabled, position: first ? "primeira" : "última" };
+  const payload = first ? { ...rule, position: { index: 1 } } : rule;
+  return {
+    expression: rule.expression,
+    api: rs
+      ? { method: "POST", path: `/zones/${zoneId}/rulesets/${rs.id}/rules`, body: payload }
+      : { method: "PUT", path: `/zones/${zoneId}/rulesets/phases/${CUSTOM_PHASE}/entrypoint`, body: { rules: [rule] } },
+  };
+}
+
+export async function createWafRule(env: Env, who: Principal, zoneId: string, body: any) {
+  const { rule, first, enabled, action, expression, description } = wafRuleFromBody(env, body);
+  const rs = await env.DB.prepare("SELECT id FROM rulesets WHERE zone_id = ? AND phase = ? AND kind = 'zone'")
+    .bind(zoneId, CUSTOM_PHASE).first<{ id: string }>();
+  const after = { action, expression, description, enabled, position: first ? "primeira" : "última", ...(rule.action_parameters ? { parametros: rule.action_parameters } : {}) };
   await run(env, who, zoneId, "waf_rule.create", description, null, after, () =>
     rs
       ? cfWrite(env, "POST", `/zones/${zoneId}/rulesets/${rs.id}/rules`, first ? { ...rule, position: { index: 1 } } : rule)

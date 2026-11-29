@@ -4,6 +4,7 @@ import { useEffect, useState, useSyncExternalStore, type ReactNode } from "react
 import { Badge, Banner, Input, LayerCard, Loader, Table, Text } from "@cloudflare/kumo";
 import { WarningCircleIcon } from "@phosphor-icons/react";
 import { actionClass, fmtN, getMe, subscribeMe, type KeyCount } from "./lib";
+import { tr } from "./i18n";
 
 /** true quando o usuário pode alterar (sincronizar, triagem, vereditos). */
 export const useAnalyst = () => useSyncExternalStore(subscribeMe, () => getMe()?.role !== "viewer");
@@ -36,13 +37,13 @@ export function useApi<T>(load: () => Promise<T>, deps: unknown[]) {
 export function Loading() {
   return (
     <div className="flex items-center justify-center gap-3 py-16 text-kumo-subtle">
-      <Loader /> <Text variant="secondary">Carregando…</Text>
+      <Loader /> <Text variant="secondary">{tr("Carregando…")}</Text>
     </div>
   );
 }
 
 export function ErrorBanner({ message }: { message: string }) {
-  return <Banner variant="error" icon={<WarningCircleIcon weight="fill" />} title="Erro" description={message} />;
+  return <Banner variant="error" icon={<WarningCircleIcon weight="fill" />} title={tr("Erro")} description={message} />;
 }
 
 export function Kpi({ label, value, sub }: { label: string; value: ReactNode; sub?: ReactNode }) {
@@ -73,7 +74,7 @@ export function BarList({
       <LayerCard.Secondary>{title}</LayerCard.Secondary>
       <LayerCard.Primary>
         {rows.length === 0 ? (
-          <Text variant="secondary" size="sm">Sem dados no período.</Text>
+          <Text variant="secondary" size="sm">{tr("Sem dados no período.")}</Text>
         ) : (
           <ul className="flex flex-col gap-1.5">
             {rows.map((r) => (
@@ -142,7 +143,7 @@ export function Section({ title, description, right, children, flush }: {
 
 /** Tabela Kumo com busca opcional e linhas clicáveis. */
 export function DataTable<T extends Record<string, any>>({
-  rows, cols, empty = "Sem dados no período.", search, onRow, max = 200,
+  rows, cols, empty = tr("Sem dados no período."), search, onRow, max = 200,
 }: {
   rows: T[]; cols: Col<T>[]; empty?: string; search?: boolean; onRow?: (r: T) => void; max?: number;
 }) {
@@ -153,7 +154,7 @@ export function DataTable<T extends Record<string, any>>({
     <div>
       {search && rows.length > 5 && (
         <div className="max-w-sm px-4 pt-3">
-          <Input size="xs" className="w-full" aria-label="Buscar na tabela" placeholder="Buscar…" value={q} onChange={(e) => setQ(e.target.value)} />
+          <Input size="xs" className="w-full" aria-label={tr("Buscar na tabela")} placeholder={tr("Buscar…")} value={q} onChange={(e) => setQ(e.target.value)} />
         </div>
       )}
       {filtered.length === 0 ? (
@@ -186,7 +187,7 @@ export function DataTable<T extends Record<string, any>>({
 
 const SEV_VARIANT: Record<string, BadgeVariant> = { "Crítica": "red", "Alta": "orange", "Média": "warning", "Baixa": "neutral" };
 export function SeverityBadge({ s }: { s: string }) {
-  return <Badge variant={SEV_VARIANT[s] || "neutral"}>{s}</Badge>;
+  return <Badge variant={SEV_VARIANT[s] || "neutral"}>{tr(s)}</Badge>;
 }
 
 /** Número com fundo proporcional (heatmap simples, como no workbook). */
@@ -208,7 +209,7 @@ export function IpLink({ ip, onInvestigate }: { ip: string | null | undefined; o
   if (!onInvestigate) return <Mono>{ip}</Mono>;
   return (
     <button type="button" className="cursor-pointer font-mono text-[13px] text-kumo-link hover:underline"
-      onClick={(e) => { e.stopPropagation(); onInvestigate(ip); }} title="Investigar este IP">
+      onClick={(e) => { e.stopPropagation(); onInvestigate(ip); }} title={tr("Investigar este IP")}>
       {ip}
     </button>
   );

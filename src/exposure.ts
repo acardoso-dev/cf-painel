@@ -6,6 +6,7 @@
 import type { Env } from "./env";
 import { notify } from "./alerts";
 import { EXPECTED_UNPROXIED } from "./posture";
+import { tr } from "./i18n";
 
 export type Sev = "alta" | "média" | "baixa" | "info";
 export interface Finding { key: string; sev: Sev; title: string; detail: string; host?: string; fix?: string }
@@ -62,29 +63,29 @@ export async function staticFindings(env: Env, zoneId: string): Promise<Finding[
     const expected = EXPECTED_UNPROXIED.test(short(r.name));
     const shared = proxiedIps.has(r.content);
     if (isPrivateV4(r.content)) {
-      out.push({ key: `priv:${r.name}`, sev: "baixa", host: r.name, title: "IP privado em DNS público",
-        detail: `${r.name} aponta para ${r.content}, que é um endereço interno.`, fix: "Remova o registro ou mova para DNS interno: ele revela a topologia da rede." });
+      out.push({ key: `priv:${r.name}`, sev: "baixa", host: r.name, title: tr("IP privado em DNS público"),
+        detail: tr("{0} aponta para {1}, que é um endereço interno.", [r.name, r.content]), fix: tr("Remova o registro ou mova para DNS interno: ele revela a topologia da rede.") });
     } else if (shared) {
-      out.push({ key: `origin:${r.name}`, sev: "alta", host: r.name, title: "IP de origem exposto",
-        detail: `${r.name} (sem proxy) usa ${r.content}, o mesmo IP de registros que estão atrás da Cloudflare. Qualquer um acessa a origem direto e ignora o WAF.`,
-        fix: "Ligue o proxy no registro ou troque o IP. Depois restrinja o firewall da origem aos IPs da Cloudflare." });
+      out.push({ key: `origin:${r.name}`, sev: "alta", host: r.name, title: tr("IP de origem exposto"),
+        detail: tr("{0} (sem proxy) usa {1}, o mesmo IP de registros que estão atrás da Cloudflare. Qualquer um acessa a origem direto e ignora o WAF.", [r.name, r.content]),
+        fix: tr("Ligue o proxy no registro ou troque o IP. Depois restrinja o firewall da origem aos IPs da Cloudflare.") });
     } else if (!expected) {
-      out.push({ key: `unproxied:${r.name}`, sev: "média", host: r.name, title: "Registro sem proxy",
-        detail: `${r.name} aponta direto para ${r.content}, sem passar pela Cloudflare.`, fix: "Ligue o proxy se for um site ou API; deixe assim só para serviços que não são HTTP (e-mail, VPN)." });
+      out.push({ key: `unproxied:${r.name}`, sev: "média", host: r.name, title: tr("Registro sem proxy"),
+        detail: tr("{0} aponta direto para {1}, sem passar pela Cloudflare.", [r.name, r.content]), fix: tr("Ligue o proxy se for um site ou API; deixe assim só para serviços que não são HTTP (e-mail, VPN).") });
     }
   }
   for (const r of recs.filter((x) => x.type === "AAAA" && !x.proxied && !EXPECTED_UNPROXIED.test(short(x.name)))) {
-    out.push({ key: `unproxied:${r.name}`, sev: "média", host: r.name, title: "Registro IPv6 sem proxy",
-      detail: `${r.name} aponta direto para ${r.content}.`, fix: "Ligue o proxy se for um site ou API." });
+    out.push({ key: `unproxied:${r.name}`, sev: "média", host: r.name, title: tr("Registro IPv6 sem proxy"),
+      detail: tr("{0} aponta direto para {1}.", [r.name, r.content]), fix: tr("Ligue o proxy se for um site ou API.") });
   }
 
   // SPF com ip4: que coincide com IP de origem de algum registro proxied
   for (const t of recs.filter((x) => x.type === "TXT" && /v=spf1/i.test(x.content))) {
     for (const m of String(t.content).matchAll(/ip4:([0-9./]+)/gi)) {
       const hit = [...proxiedIps].find((ip) => v4InCidr(ip, m[1]));
-      if (hit) out.push({ key: `spf:${t.name}:${m[1]}`, sev: "alta", host: t.name, title: "SPF revela o IP da origem",
-        detail: `O SPF de ${t.name} lista ip4:${m[1]}, que inclui ${hit}, IP de origem de um registro atrás da Cloudflare.`,
-        fix: "Envie o e-mail por um serviço dedicado (outro IP) ou use include: do provedor. IP público no SPF é fácil de achar." });
+      if (hit) out.push({ key: `spf:${t.name}:${m[1]}`, sev: "alta", host: t.name, title: tr("SPF revela o IP da origem"),
+        detail: tr("O SPF de {0} lista ip4:{1}, que inclui {2}, IP de origem de um registro atrás da Cloudflare.", [t.name, m[1], hit]),
+        fix: tr("Envie o e-mail por um serviço dedicado (outro IP) ou use include: do provedor. IP público no SPF é fácil de achar.") });
     }
   }
   // MX apontando para nome da zona cujo A é IP de origem
@@ -92,7 +93,7 @@ export async function staticFindings(env: Env, zoneId: string): Promise<Finding[
     const host = String(mx.content).replace(/\.$/, "").toLowerCase();
     for (const a of aRecs.filter((x) => x.name === host)) {
       if (proxiedIps.has(a.content)) out.push({ key: `mx:${host}`, sev: "alta", host,
-        title: "MX revela o IP da origem", detail: `O MX usa ${host}, que resolve para ${a.content}, o mesmo IP de um registro atrás da Cloudflare.`,
+        title: tr("MX revela o IP da origem"), detail: tr("O MX usa {0}, que resolve para {1}, o mesmo IP de um registro atrás da Cloudflare.", [host, a.content]),
         fix: "Hospede o e-mail em IP diferente do servidor web." });
     }
   }
@@ -101,9 +102,9 @@ export async function staticFindings(env: Env, zoneId: string): Promise<Finding[
   for (const r of recs.filter((x) => x.type === "CNAME")) {
     const t = String(r.content).replace(/\.$/, "").toLowerCase();
     const svc = serviceOf(t);
-    if (svc) out.push({ key: `third:${r.name}`, sev: "info", host: r.name, title: `Aponta para ${svc}`,
-      detail: `${r.name} → ${t}. Se o recurso nesse serviço for apagado, outra pessoa pode registrá-lo e assumir o subdomínio.`,
-      fix: "Confirme que o recurso existe. Remova o CNAME quando o serviço for desativado." });
+    if (svc) out.push({ key: `third:${r.name}`, sev: "info", host: r.name, title: tr("Aponta para {0}", [svc]),
+      detail: tr("{0} → {1}. Se o recurso nesse serviço for apagado, outra pessoa pode registrá-lo e assumir o subdomínio.", [r.name, t]),
+      fix: tr("Confirme que o recurso existe. Remova o CNAME quando o serviço for desativado.") });
   }
   return out.sort((a, b) => SEV_RANK[a.sev] - SEV_RANK[b.sev]);
 }
@@ -143,12 +144,12 @@ export async function liveFindings(env: Env, zoneId: string, cap = 20): Promise<
       if (r.status === 3) {
         const svc = serviceOf(t);
         for (const n of names) findings.push({
-          key: `dangling:${n}`, sev: "alta", host: n, title: svc ? `CNAME órfão para ${svc}` : "CNAME órfão",
-          detail: `${n} aponta para ${t}, que não existe (NXDOMAIN).${svc ? ` Em ${svc}, outra conta pode registrar esse nome e controlar o subdomínio.` : ""}`,
-          fix: "Remova o registro ou recrie o recurso de destino.",
+          key: `dangling:${n}`, sev: "alta", host: n, title: svc ? tr("CNAME órfão para {0}", [svc]) : tr("CNAME órfão"),
+          detail: tr("{0} aponta para {1}, que não existe (NXDOMAIN).{2}", [n, t, svc ? ` Em ${svc}, outra conta pode registrar esse nome e controlar o subdomínio.` : ""]),
+          fix: tr("Remova o registro ou recrie o recurso de destino."),
         });
       }
-    } catch (e) { findings.push({ key: `dohfail:${t}`, sev: "info", host: names[0], title: "Consulta DNS falhou", detail: `${t}: ${(e as Error).message}` }); }
+    } catch (e) { findings.push({ key: `dohfail:${t}`, sev: "info", host: names[0], title: tr("Consulta DNS falhou"), detail: `${t}: ${(e as Error).message}` }); }
   }
   return { findings, checked, skipped: Math.max(0, list.length - cap) };
 }
@@ -160,7 +161,7 @@ interface CtCert { id: string; dns_names?: string[]; not_before?: string; issuer
 export async function ctScan(env: Env, zoneId: string, maxPages = 3): Promise<{ newNames: string[]; total: number; complete: boolean; error?: string }> {
   const z = await env.DB.prepare("SELECT name FROM zones WHERE id = ?").bind(zoneId).first<{ name: string }>();
   const zone = (z?.name ?? "").toLowerCase();
-  if (!zone) return { newNames: [], total: 0, complete: false, error: "zona desconhecida" };
+  if (!zone) return { newNames: [], total: 0, complete: false, error: tr("zona desconhecida") };
   const st = await env.DB.prepare("SELECT last_id, complete FROM ct_state WHERE zone_id = ?").bind(zoneId).first<{ last_id: string | null; complete: number }>();
   const wasComplete = !!st?.complete;
   let after = st?.last_id ?? "";
@@ -231,12 +232,12 @@ export async function scanZone(env: Env, zoneId: string, opts: { dohCap?: number
   // achado ao vivo novo e grave
   for (const f of live.findings.filter((x) => x.sev === "alta" && !prevKeys.has(x.key))) {
     await notify(env, { type: "exposure", dedupe: `exposure:${zoneId}:${f.key}`, dedupeHours: 24 * 7,
-      title: `${f.title}: ${f.host ?? name}`, lines: [["Zona", name], ["Detalhe", f.detail], ["Correção", f.fix ?? "—"]] });
+      title: `${f.title}: ${f.host ?? name}`, lines: [[tr("Zona"), name], [tr("Detalhe"), f.detail], [tr("Correção"), f.fix ?? "—"]] });
   }
   for (const n of ct.newNames.slice(0, 5)) {
     await notify(env, { type: "ct", dedupe: `ct:${zoneId}:${n}`, dedupeHours: 24 * 30,
-      title: `Certificado novo para nome sem registro DNS: ${n}`,
-      lines: [["Zona", name], ["Nome", n], ["Por que importa", "Alguém emitiu certificado para esse nome e ele não existe no seu DNS. Pode ser um subdomínio esquecido, um serviço de terceiros ou uso indevido."]] });
+      title: tr("Certificado novo para nome sem registro DNS: {0}", [n]),
+      lines: [[tr("Zona"), name], [tr("Nome"), n], [tr("Por que importa"), tr("Alguém emitiu certificado para esse nome e ele não existe no seu DNS. Pode ser um subdomínio esquecido, um serviço de terceiros ou uso indevido.")]] });
   }
   return { live, ct };
 }

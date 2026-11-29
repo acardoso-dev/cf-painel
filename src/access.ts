@@ -3,6 +3,7 @@
 // Access (ex.: rota esquecida), a requisição é recusada.
 
 import type { Env } from "./env";
+import { tr } from "./i18n";
 
 interface Jwk extends JsonWebKey { kid: string }
 interface JwtPayload {
@@ -30,7 +31,7 @@ function b64urlDecode(s: string): Uint8Array {
 async function getKeys(teamDomain: string, force = false): Promise<Map<string, CryptoKey>> {
   if (!force && keyCache && Date.now() - keyCache.fetchedAt < KEY_TTL_MS) return keyCache.keys;
   const res = await fetch(`https://${teamDomain}/cdn-cgi/access/certs`);
-  if (!res.ok) throw new Error(`Falha ao obter certificados do Access: ${res.status}`);
+  if (!res.ok) throw new Error(tr("Falha ao obter certificados do Access: {0}", [res.status]));
   const body = (await res.json()) as { keys: Jwk[] };
   const keys = new Map<string, CryptoKey>();
   for (const jwk of body.keys) {

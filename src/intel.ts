@@ -5,6 +5,7 @@
 
 import type { Env } from "./env";
 import { getOne, cfFetchJson } from "./cf";
+import { tr } from "./i18n";
 
 const TTL_MS = 24 * 3600_000;
 const ERR_TTL_MS = 10 * 60_000; // quando as duas fontes falham, tenta de novo em 10 min
@@ -36,12 +37,12 @@ export function cleanIpParam(raw: string): { ip: string; v6: boolean } {
   const ip = raw.trim();
   if (V4.test(ip) && ip.split(".").every((n) => +n <= 255)) return { ip, v6: false };
   if (ip.includes(":") && V6.test(ip)) return { ip: ip.toLowerCase(), v6: true };
-  return badRequest("IP inválido.");
+  return badRequest(tr("IP inválido."));
 }
 
 export function cleanAsnParam(raw: string): number {
   const n = Number(raw.replace(/^AS/i, ""));
-  if (!Number.isInteger(n) || n < 1 || n > 4_294_967_295) badRequest("ASN inválido.");
+  if (!Number.isInteger(n) || n < 1 || n > 4_294_967_295) badRequest(tr("ASN inválido."));
   return n;
 }
 
@@ -50,15 +51,15 @@ async function accountId(env: Env): Promise<string> {
   if (accountCache && Date.now() - accountCache.at < 3600_000) return accountCache.id;
   const z = await getOne<any[]>(env, "/zones?per_page=1");
   const id = z?.[0]?.account?.id;
-  if (!id) throw new Error("Não foi possível descobrir o ID da conta a partir das zonas.");
+  if (!id) throw new Error(tr("Não foi possível descobrir o ID da conta a partir das zonas."));
   accountCache = { id, at: Date.now() };
   return id;
 }
 
 const msg = (e: unknown) => {
   const m = e instanceof Error ? e.message : String(e);
-  if (/\b(401|403)\b|Authentication|permission/i.test(m)) return "Sem permissão no token para esta consulta.";
-  if (/\b429\b/.test(m)) return "Limite da API atingido; tente de novo em instantes.";
+  if (/\b(401|403)\b|Authentication|permission/i.test(m)) return tr("Sem permissão no token para esta consulta.");
+  if (/\b429\b/.test(m)) return tr("Limite da API atingido; tente de novo em instantes.");
   return m.slice(0, 200);
 };
 

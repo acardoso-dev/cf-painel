@@ -16,6 +16,7 @@ import {
 } from "./cf";
 import { BudgetExceeded, getBudget, type Budget, type Meter, today } from "./usage";
 import { dnsKey, dnsSummary, iarSummary, oldItems, recordDrift, ruleKey, ruleSummary, settingSummary, type Items, type Section } from "./drift";
+import { tr } from "./i18n";
 
 // Lotes maiores = menos subrequests (cada batch conta 1 dos 50 permitidos por invocação no plano gratuito).
 const BATCH = 250;
@@ -93,7 +94,7 @@ async function writeSection(
 ): Promise<boolean> {
   const h = await sha(JSON.stringify(data));
   if (hashes.get(`${zoneId}:${section}`) === h) return false;
-  if (!budget.canWriteConfig) throw new Error("cota diária de escrita perto do limite — configuração não atualizada");
+  if (!budget.canWriteConfig) throw new Error(tr("cota diária de escrita perto do limite — configuração não atualizada"));
   // Primeira coleta da seção = linha de base: não há o que comparar. Depois, registra o que mudou antes de regravar.
   if (drift && hashes.has(`${zoneId}:${section}`)) await drift().catch((e) => console.error("drift:", (e as Error).message));
   const stmts = build();
@@ -363,7 +364,7 @@ async function syncZoneEvents(
   let gapNote: string | null = null;
   if (end - start > L.maxLagHours * 3600_000) {
     const newStart = end - 6 * 3600_000;
-    gapNote = `Lacuna: eventos de ${new Date(start).toISOString()} a ${new Date(newStart).toISOString()} não foram guardados (atraso acima de ${L.maxLagHours} h).`;
+    gapNote = tr("Lacuna: eventos de {0} a {1} não foram guardados (atraso acima de {2} h).", [new Date(start).toISOString(), new Date(newStart).toISOString(), L.maxLagHours]);
     start = newStart;
     m?.notes.push(gapNote);
   }
@@ -432,7 +433,7 @@ export async function syncAllEvents(env: Env, budget?: Budget) {
   const b = budget ?? await getBudget(env, env.DB);
   const results: Record<string, number | string> = {};
   if (b.ingest === "paused") {
-    m?.notes.push(`Gravação de eventos pausada: ${(b.writePct * 100).toFixed(0)}% da cota diária de escrita usada.`);
+    m?.notes.push(tr("Gravação de eventos pausada: {0}% da cota diária de escrita usada.", [(b.writePct * 100).toFixed(0)]));
     return { paused: true, results };
   }
   const zones = await listZones(env);
@@ -442,12 +443,12 @@ export async function syncAllEvents(env: Env, budget?: Budget) {
 
   const eventsLeft = { n: b.limits.maxEventsPerRun };
   for (const z of zones) {
-    if ((m && m.left() < 4) || eventsLeft.n <= 0) { results[z.name] = "adiado (orçamento desta execução)"; continue; }
+    if ((m && m.left() < 4) || eventsLeft.n <= 0) { results[z.name] = tr("adiado (orçamento desta execução)"); continue; }
     try {
       results[z.name] = await syncZoneEvents(env, z.id, states.get(`${z.id}:events`), states.get(`${z.id}:gql_limits`), m, b, eventsLeft);
     } catch (e) {
-      if (e instanceof BudgetExceeded) { results[z.name] = "adiado (orçamento desta execução)"; break; }
-      results[z.name] = `erro: ${(e as Error).message}`;
+      if (e instanceof BudgetExceeded) { results[z.name] = tr("adiado (orçamento desta execução)"); break; }
+      results[z.name] = tr("erro: {0}", [(e as Error).message]);
       try { await stateStmt(env.DB, z.id, "events", { error: (e as Error).message }).run(); } catch { /* orçamento */ }
     }
   }
@@ -468,11 +469,11 @@ export async function syncAllConfig(env: Env, budget?: Budget) {
   const results: Record<string, string[] | string> = {};
   for (const z of zones) {
     // Uma zona de configuração custa ~6–15 subrequests; o resto fica para a próxima hora.
-    if (m && m.left() < 14) { results[z.name] = "adiado (orçamento desta execução)"; continue; }
+    if (m && m.left() < 14) { results[z.name] = tr("adiado (orçamento desta execução)"); continue; }
     try { results[z.name] = await syncZoneConfig(env, z.id, hashes, b); }
     catch (e) {
-      if (e instanceof BudgetExceeded) { results[z.name] = "adiado (orçamento desta execução)"; break; }
-      results[z.name] = `erro: ${(e as Error).message}`;
+      if (e instanceof BudgetExceeded) { results[z.name] = tr("adiado (orçamento desta execução)"); break; }
+      results[z.name] = tr("erro: {0}", [(e as Error).message]);
     }
   }
   return results;

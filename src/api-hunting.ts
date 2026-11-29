@@ -8,6 +8,7 @@ import {
   BLOCK_ACTIONS, CHALLENGE_FAILED, CHALLENGE_ISSUED, CHALLENGE_SOLVED, FLAG, MITIGATION_ACTIONS, PASS_ACTIONS,
   TECHNIQUES, THREAT_MASK, TACTICS, sqlList, uaTool,
 } from "./hunting";
+import { tr } from "./i18n";
 
 const MIT = `e.action IN (${sqlList(MITIGATION_ACTIONS)})`;
 const BLK = `e.action IN (${sqlList(BLOCK_ACTIONS)})`;
@@ -91,12 +92,12 @@ const AGGREGATED = new Set(["T1110", "T1110.001", "T1110.003", "T1499", "T1595.0
 
 /** Produtos do WAF que geram eventos, em português. */
 const SOURCE_PT: Record<string, string> = {
-  waf: "Regras gerenciadas (WAF)", firewallmanaged: "Regras gerenciadas (WAF)", firewallcustom: "Regras personalizadas",
-  ratelimit: "Rate limiting", l7ddos: "Proteção DDoS HTTP", bic: "Verificação de integridade do navegador",
-  hot: "Proteção contra hotlink", securitylevel: "Nível de segurança", uablock: "Bloqueio de user-agent",
-  zonelockdown: "Bloqueio de zona", ipaccessrule: "Regras de acesso por IP", iprange: "Intervalo de IPs",
-  asn: "Regra por ASN", country: "Regra por país", botfight: "Bot Fight Mode", botmanagement: "Bot Management",
-  apishield: "API Shield", dlp: "Prevenção de perda de dados", linkmaze: "AI Labyrinth (link maze)",
+  waf: tr("Regras gerenciadas (WAF)"), firewallmanaged: tr("Regras gerenciadas (WAF)"), firewallcustom: tr("Regras personalizadas"),
+  ratelimit: "Rate limiting", l7ddos: tr("Proteção DDoS HTTP"), bic: tr("Verificação de integridade do navegador"),
+  hot: tr("Proteção contra hotlink"), securitylevel: tr("Nível de segurança"), uablock: tr("Bloqueio de user-agent"),
+  zonelockdown: tr("Bloqueio de zona"), ipaccessrule: tr("Regras de acesso por IP"), iprange: "Intervalo de IPs",
+  asn: tr("Regra por ASN"), country: tr("Regra por país"), botfight: "Bot Fight Mode", botmanagement: "Bot Management",
+  apishield: "API Shield", dlp: tr("Prevenção de perda de dados"), linkmaze: "AI Labyrinth (link maze)",
 };
 
 export async function huntingReport(env: Env, zoneId: string, p: URLSearchParams) {
@@ -195,19 +196,19 @@ export async function huntingReport(env: Env, zoneId: string, p: URLSearchParams
   const sevOrder: Record<Sev, number> = { "Crítica": 1, "Alta": 2, "Média": 3, "Baixa": 4 };
   const triageRows = (triage.results as any[]).map((r) => {
     let severity: Sev = "Baixa";
-    let reason = "Somente eventos mitigados";
+    let reason = tr("Somente eventos mitigados");
     if (r.crit_pass > 0) {
       severity = "Crítica";
-      reason = r.attack > 0 ? "Ataque apontado pelo WAF Attack Score não mitigado"
-        : r.exec > 0 ? "Injeção de comando ou web shell não mitigada" : "Payload de exploração não mitigado";
+      reason = r.attack > 0 ? tr("Ataque apontado pelo WAF Attack Score não mitigado")
+        : r.exec > 0 ? tr("Injeção de comando ou web shell não mitigada") : tr("Payload de exploração não mitigado");
     }
-    else if (r.exposed > 0) { severity = "Crítica"; reason = "Arquivo sensível ou payload respondido com 2xx pela origem"; }
-    else if (r.leaked > 0 && r.not_mitigated > 0) { severity = "Alta"; reason = "Login com credencial vazada não mitigado"; }
-    else if (r.not_mitigated > 0 && r.sensitive > 0) { severity = "Alta"; reason = "Sondagem de arquivos sensíveis não mitigada"; }
-    else if (r.tor > 0 && r.not_mitigated > 0 && r.threat > 0) { severity = "Alta"; reason = "Origem Tor com sinal de ataque não mitigado"; }
+    else if (r.exposed > 0) { severity = "Crítica"; reason = tr("Arquivo sensível ou payload respondido com 2xx pela origem"); }
+    else if (r.leaked > 0 && r.not_mitigated > 0) { severity = "Alta"; reason = tr("Login com credencial vazada não mitigado"); }
+    else if (r.not_mitigated > 0 && r.sensitive > 0) { severity = "Alta"; reason = tr("Sondagem de arquivos sensíveis não mitigada"); }
+    else if (r.tor > 0 && r.not_mitigated > 0 && r.threat > 0) { severity = "Alta"; reason = tr("Origem Tor com sinal de ataque não mitigado"); }
     else if (r.scanner > 0) { severity = "Média"; reason = "Ferramenta de varredura identificada"; }
-    else if (r.bot > 0) { severity = "Média"; reason = "Bot Score indica tráfego automatizado"; }
-    else if (r.threat > 0) { severity = "Média"; reason = "Sinal de ataque, porém mitigado"; }
+    else if (r.bot > 0) { severity = "Média"; reason = tr("Bot Score indica tráfego automatizado"); }
+    else if (r.threat > 0) { severity = "Média"; reason = tr("Sinal de ataque, porém mitigado"); }
     const mitre = new Set(String(r.mitre || "").split(",").filter(Boolean));
     if (r.hosts >= 3 && r.threat > 0) mitre.add("T1595.001");
     return {
@@ -233,11 +234,11 @@ export async function huntingReport(env: Env, zoneId: string, p: URLSearchParams
   }));
 
   // Técnicas guardadas por evento.
-  const tr = (techRow.results[0] ?? {}) as Record<string, number>;
+  const trow = (techRow.results[0] ?? {}) as Record<string, number>;
   const stat = (events: number, ips: number, mitigated: number, origin: number | null) =>
     ({ events: events || 0, ips: ips || 0, mitigated: mitigated || 0, not_mitigated: (events || 0) - (mitigated || 0), origin_2xx: origin });
   const results = new Map<string, ReturnType<typeof stat>>();
-  eventTechs.forEach((id, i) => results.set(id, stat(tr[`e${i}`], tr[`i${i}`], tr[`m${i}`], tr[`o${i}`] || 0)));
+  eventTechs.forEach((id, i) => results.set(id, stat(trow[`e${i}`], trow[`i${i}`], trow[`m${i}`], trow[`o${i}`] || 0)));
 
   // Técnicas decididas por agregação.
   const sumOf = (rows: any[], ev: (r: any) => number, mit: (r: any) => number) => {
@@ -296,7 +297,7 @@ export async function huntingReport(env: Env, zoneId: string, p: URLSearchParams
 const IP_RE = /^[0-9a-fA-F:.]{3,45}$/;
 
 export async function ipReport(env: Env, ip: string, hours: number, allowed: string[] | null = null) {
-  if (!IP_RE.test(ip)) throw new Error("IP inválido");
+  if (!IP_RE.test(ip)) throw new Error(tr("IP inválido"));
   const db = env.DB;
   // Só as zonas liberadas ao usuário (IDs vêm do banco: 32 hex, sem entrada do usuário).
   const zoneSet = allowed === null ? "(SELECT id FROM zones)" : `(${sqlList(allowed.filter((z) => /^[a-f0-9]{32}$/.test(z))) || "''"})`;

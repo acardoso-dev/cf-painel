@@ -5,6 +5,7 @@ import { Banner, Button, Dialog, Input, Select, Switch, Text, useKumoToastManage
 import { PlusIcon, TrashIcon, WarningIcon } from "@phosphor-icons/react";
 import { api, markFresh } from "./lib";
 import { useAnalyst } from "./ui";
+import { tr } from "./i18n";
 
 export interface Catalog {
   enabled: boolean;
@@ -39,10 +40,10 @@ export function useCanWrite() {
 }
 
 export const MODE_PT: Record<string, string> = {
-  block: "Bloquear", managed_challenge: "Desafio gerenciado", js_challenge: "Desafio JS", challenge: "Desafio interativo",
-  whitelist: "Permitir (allowlist)", log: "Só registrar (log)",
+  block: tr("Bloquear"), managed_challenge: tr("Desafio gerenciado"), js_challenge: tr("Desafio JS"), challenge: tr("Desafio interativo"),
+  whitelist: "Permitir (allowlist)", log: tr("Só registrar (log)"),
 };
-export const TARGET_PT: Record<string, string> = { ip: "IP", ip_range: "Faixa de IP", asn: "ASN", country: "País" };
+export const TARGET_PT: Record<string, string> = { ip: "IP", ip_range: tr("Faixa de IP"), asn: "ASN", country: tr("País") };
 
 /** Chama a API de escrita, força dados frescos e avisa por toast. */
 export function useWrite() {
@@ -52,13 +53,13 @@ export function useWrite() {
       method, body: body === undefined ? undefined : JSON.stringify(body), headers: { "Content-Type": "application/json" },
     });
     markFresh();
-    toasts.add({ title: "Alteração aplicada", description: r.message || "Feito." });
+    toasts.add({ title: tr("Alteração aplicada"), description: r.message || "Feito." });
     return r;
   };
 }
 
 /** Diálogo de confirmação com antes → depois. */
-export function Confirm({ open, onOpenChange, title, children, confirmLabel = "Aplicar", danger, wide, onConfirm }: {
+export function Confirm({ open, onOpenChange, title, children, confirmLabel = tr("Aplicar"), danger, wide, onConfirm }: {
   open: boolean; onOpenChange: (o: boolean) => void; title: string; children: ReactNode;
   confirmLabel?: string; danger?: boolean; wide?: boolean; onConfirm: () => Promise<unknown>;
 }) {
@@ -70,10 +71,10 @@ export function Confirm({ open, onOpenChange, title, children, confirmLabel = "A
       <Dialog size={wide ? "xl" : "sm"} className="p-6">
         <Dialog.Title className="text-lg font-semibold">{title}</Dialog.Title>
         <div className="mt-3 flex flex-col gap-3 text-sm">{children}</div>
-        <Text variant="secondary" size="xs">A alteração vai direto para a Cloudflare e fica registrada na auditoria.</Text>
-        {err && <div className="mt-3"><Banner variant="error" icon={<WarningIcon weight="fill" />} title="Não aplicado" description={err} /></div>}
+        <Text variant="secondary" size="xs">{tr("A alteração vai direto para a Cloudflare e fica registrada na auditoria.")}</Text>
+        {err && <div className="mt-3"><Banner variant="error" icon={<WarningIcon weight="fill" />} title={tr("Não aplicado")} description={err} /></div>}
         <div className="mt-5 flex justify-end gap-2">
-          <Dialog.Close render={(p) => <Button {...p} variant="secondary" disabled={busy}>Cancelar</Button>} />
+          <Dialog.Close render={(p) => <Button {...p} variant="secondary" disabled={busy}>{tr("Cancelar")}</Button>} />
           <Button variant={danger ? "destructive" : "primary"} loading={busy} onClick={async () => {
             setBusy(true); setErr(undefined);
             try { await onConfirm(); onOpenChange(false); } catch (e) { setErr((e as Error).message); } finally { setBusy(false); }
@@ -117,8 +118,8 @@ export function IpRuleDialog({ open, onOpenChange, zoneId, zoneName, initial, in
   const targets = Object.fromEntries((c?.ipTargets || ["ip"]).map((t) => [t, TARGET_PT[t] || t]));
   const ph: Record<string, string> = { ip: "203.0.113.10", ip_range: "203.0.113.0/24", asn: "AS64500", country: "CN" };
   return (
-    <Confirm open={open} onOpenChange={onOpenChange} title={`Nova regra de IP${zoneName ? ` em ${zoneName}` : ""}`}
-      confirmLabel={MODE_PT[mode] || "Criar"} danger={mode === "block"}
+    <Confirm open={open} onOpenChange={onOpenChange} title={tr("Nova regra de IP{0}", [zoneName ? ` em ${zoneName}` : ""])}
+      confirmLabel={MODE_PT[mode] || tr("Criar")} danger={mode === "block"}
       onConfirm={async () => {
         await write(`/api/zones/${zoneId}/write/ip-rules`, "POST", {
           mode, target, value, notes, expires_hours: hours === "0" ? null : Number(hours), incident_id: incidentId,
@@ -126,48 +127,48 @@ export function IpRuleDialog({ open, onOpenChange, zoneId, zoneName, initial, in
         onDone?.();
       }}>
       <div className="grid grid-cols-2 gap-3">
-        <Select label="Ação" value={mode} onValueChange={(v) => setMode(String(v))} items={modes} />
-        <Select label="Alvo" value={target} onValueChange={(v) => setTarget(String(v))} items={targets} />
+        <Select label={tr("Ação")} value={mode} onValueChange={(v) => setMode(String(v))} items={modes} />
+        <Select label={tr("Alvo")} value={target} onValueChange={(v) => setTarget(String(v))} items={targets} />
       </div>
-      <Input label="Valor" value={value} placeholder={ph[target]} onChange={(e) => setValue(e.target.value)} />
-      <Select label="Validade" value={hours} onValueChange={(v) => setHours(String(v))}
-        items={{ "1": "1 hora", "24": "24 horas", "168": "7 dias", "720": "30 dias", "2160": "90 dias", "0": "Sem validade" }} />
-      <Input label="Nota" value={notes} placeholder="Motivo, ticket, incidente…" onChange={(e) => setNotes(e.target.value)} />
+      <Input label={tr("Valor")} value={value} placeholder={ph[target]} onChange={(e) => setValue(e.target.value)} />
+      <Select label={tr("Validade")} value={hours} onValueChange={(v) => setHours(String(v))}
+        items={{ "1": "1 hora", "24": tr("24 horas"), "168": tr("7 dias"), "720": tr("30 dias"), "2160": tr("90 dias"), "0": tr("Sem validade") }} />
+      <Input label={tr("Nota")} value={notes} placeholder={tr("Motivo, ticket, incidente…")} onChange={(e) => setNotes(e.target.value)} />
       {target === "country" && mode === "block" && (
-        <Banner variant="alert" icon={<WarningIcon weight="fill" />} title="Bloqueio de país inteiro"
-          description="Confirme que nenhum usuário legítimo acessa o site a partir desse país." />
+        <Banner variant="alert" icon={<WarningIcon weight="fill" />} title={tr("Bloqueio de país inteiro")}
+          description={tr("Confirme que nenhum usuário legítimo acessa o site a partir desse país.")} />
       )}
     </Confirm>
   );
 }
 
 const OP_PT: Record<string, string> = {
-  in: "está em", not_in: "não está em", eq: "é igual a", ne: "é diferente de", contains: "contém", not_contains: "não contém",
-  starts_with: "começa com", ends_with: "termina com", is: "é",
+  in: tr("está em"), not_in: tr("não está em"), eq: tr("é igual a"), ne: tr("é diferente de"), contains: tr("contém"), not_contains: tr("não contém"),
+  starts_with: tr("começa com"), ends_with: tr("termina com"), is: "é",
 };
 const FIELD_HINT: Record<string, string> = {
-  country: "CN, RU (separe por vírgula)", continent: "AF, AN, AS, EU, NA, OC, SA, T1", asn: "AS64500, AS64501", ip: "203.0.113.10, 198.51.100.0/24",
+  country: tr("CN, RU (separe por vírgula)"), continent: tr("AF, AN, AS, EU, NA, OC, SA, T1"), asn: "AS64500, AS64501", ip: "203.0.113.10, 198.51.100.0/24",
   path: "/admin, /wp-login.php", full_uri: "https://app.exemplo.com/admin", query: "debug=1", user_agent: "curl, python-requests",
-  referer: "exemplo.net", header: "valor do cabeçalho", cookie: "valor do cookie", method: "POST, PUT", host: "app.exemplo.com", http_version: "HTTP/1.1, HTTP/2",
+  referer: "exemplo.net", header: tr("valor do cabeçalho"), cookie: tr("valor do cookie"), method: "POST, PUT", host: "app.exemplo.com", http_version: "HTTP/1.1, HTTP/2",
 };
 const SKIP_PT: Record<string, string> = {
-  bic: "Verificação de integridade do navegador", hot: "Proteção contra hotlink", rateLimit: "Rate limiting",
-  securityLevel: "Nível de segurança", uaBlock: "Bloqueio por User-Agent", zoneLockdown: "Zone Lockdown",
+  bic: tr("Verificação de integridade do navegador"), hot: tr("Proteção contra hotlink"), rateLimit: "Rate limiting",
+  securityLevel: tr("Nível de segurança"), uaBlock: tr("Bloqueio por User-Agent"), zoneLockdown: "Zone Lockdown",
 };
 interface Cond { field: string; op: string; text: string; name: string; join: "and" | "or" }
 const cond = (field: string, op: string, text = "", join: "and" | "or" = "and"): Cond => ({ field, op, text, name: "", join });
 
 /** Modelos de regra (como os da Cloudflare): preenchem condições, ação e descrição para o usuário ajustar. */
 const TEMPLATES: Record<string, { label: string; action: string; description: string; conds: Cond[] }> = {
-  none: { label: "Em branco", action: "managed_challenge", description: "", conds: [cond("country", "in")] },
-  geography: { label: "Baseada em geografia (ASN, país ou continente)", action: "block", description: "Bloqueio geográfico",
+  none: { label: tr("Em branco"), action: "managed_challenge", description: "", conds: [cond("country", "in")] },
+  geography: { label: tr("Baseada em geografia (ASN, país ou continente)"), action: "block", description: tr("Bloqueio geográfico"),
     conds: [cond("asn", "in"), cond("country", "in", "", "or"), cond("continent", "in", "", "or")] },
-  login: { label: "Proteger login e administração fora do país", action: "managed_challenge", description: "Desafio em login/admin fora do Brasil",
+  login: { label: tr("Proteger login e administração fora do país"), action: "managed_challenge", description: tr("Desafio em login/admin fora do Brasil"),
     conds: [cond("path", "starts_with", "/admin, /wp-login.php"), cond("country", "not_in", "BR")] },
-  scrapers: { label: "Ferramentas de scraping (User-Agent)", action: "managed_challenge", description: "Desafio para ferramentas automatizadas",
+  scrapers: { label: tr("Ferramentas de scraping (User-Agent)"), action: "managed_challenge", description: tr("Desafio para ferramentas automatizadas"),
     conds: [cond("user_agent", "contains", "curl, python-requests, scrapy"), cond("path", "starts_with", "/")] },
-  nohttps: { label: "Tráfego sem HTTPS", action: "block", description: "Bloqueio de tráfego sem HTTPS",
-    conds: [cond("ssl", "is", "não"), cond("host", "in")] },
+  nohttps: { label: tr("Tráfego sem HTTPS"), action: "block", description: tr("Bloqueio de tráfego sem HTTPS"),
+    conds: [cond("ssl", "is", tr("não")), cond("host", "in")] },
 };
 
 interface Preview { expression: string; api: { method: string; path: string; body: unknown } }
@@ -223,44 +224,44 @@ export function WafRuleDialog({ open, onOpenChange, zoneId, zoneName, initial, o
   };
 
   return (
-    <Confirm open={open} onOpenChange={onOpenChange} title={`Nova regra do WAF${zoneName ? ` em ${zoneName}` : ""}`}
-      confirmLabel={enabled ? "Criar e ativar" : "Criar desabilitada"} danger={action === "block" && enabled} wide
+    <Confirm open={open} onOpenChange={onOpenChange} title={tr("Nova regra do WAF{0}", [zoneName ? ` em ${zoneName}` : ""])}
+      confirmLabel={enabled ? tr("Criar e ativar") : tr("Criar desabilitada")} danger={action === "block" && enabled} wide
       onConfirm={() => write(`/api/zones/${zoneId}/write/waf-rules`, "POST", body()).then(() => onDone?.())}>
       <div className="grid grid-cols-2 gap-3">
-        <Select label="Modelo" value={tpl} onValueChange={(v) => applyTpl(String(v))}
+        <Select label={tr("Modelo")} value={tpl} onValueChange={(v) => applyTpl(String(v))}
           items={Object.fromEntries(Object.entries(TEMPLATES).map(([k, v]) => [k, v.label]))} />
-        <Input label="Nome da regra" value={desc} placeholder="Ex.: desafio no /admin fora do Brasil" onChange={(e) => setDesc(e.target.value)} />
+        <Input label={tr("Nome da regra")} value={desc} placeholder={tr("Ex.: desafio no /admin fora do Brasil")} onChange={(e) => setDesc(e.target.value)} />
       </div>
       <div className="flex flex-col gap-2">
-        <Text variant="secondary" size="sm">Quando as solicitações recebidas coincidirem com:</Text>
+        <Text variant="secondary" size="sm">{tr("Quando as solicitações recebidas coincidirem com:")}</Text>
         {conds.map((x, i) => {
           const def = fields[x.field];
           return (
             <div key={i} className="flex flex-col gap-1">
               {i > 0 && (
                 <div className="w-24">
-                  <Select className="w-full" aria-label="Ligação com a condição anterior" size="sm" value={x.join}
+                  <Select className="w-full" aria-label={tr("Ligação com a condição anterior")} size="sm" value={x.join}
                     items={{ and: "E", or: "Ou" }} onValueChange={(v) => set(i, { join: String(v) as "and" | "or" })} />
                 </div>
               )}
               <div className="grid grid-cols-[168px_152px_minmax(0,1fr)_2rem] items-end gap-2 [&>*]:min-w-0">
-                <Select className="w-full" label={i === 0 ? "Campo" : undefined} aria-label="Campo" value={x.field}
+                <Select className="w-full" label={i === 0 ? "Campo" : undefined} aria-label={tr("Campo")} value={x.field}
                   items={Object.fromEntries(Object.entries(fields).map(([k, v]) => [k, v.label]))}
                   onValueChange={(v) => { const f = fields[String(v)]; set(i, { field: String(v), op: f?.ops[0] || "in", text: f?.kind === "bool" ? "sim" : "", name: "" }); }} />
-                <Select className="w-full" label={i === 0 ? "Operador" : undefined} aria-label="Operador" value={x.op}
+                <Select className="w-full" label={i === 0 ? "Operador" : undefined} aria-label={tr("Operador")} value={x.op}
                   items={Object.fromEntries((def?.ops || ["in"]).map((o) => [o, OP_PT[o] || o]))}
                   onValueChange={(v) => set(i, { op: String(v) })} />
                 {def?.kind === "bool" ? (
-                  <Select className="w-full" label={i === 0 ? "Valor" : undefined} aria-label="Valor" value={x.text === "não" ? "não" : "sim"}
-                    items={{ sim: "Sim", não: "Não" }} onValueChange={(v) => set(i, { text: String(v) })} />
+                  <Select className="w-full" label={i === 0 ? tr("Valor") : undefined} aria-label={tr("Valor")} value={x.text === "não" ? "não" : "sim"}
+                    items={{ sim: tr("Sim"), não: tr("Não") }} onValueChange={(v) => set(i, { text: String(v) })} />
                 ) : (
                   <div className="flex w-full min-w-0 gap-2 [&>*:last-child]:flex-1">
-                    {def?.needsName && <Input className="w-32" label={i === 0 ? "Nome" : undefined} aria-label="Nome" value={x.name} placeholder="x-api-key" onChange={(e) => set(i, { name: e.target.value })} />}
-                    <Input className="w-full" label={i === 0 ? "Valores" : undefined} aria-label="Valores" value={x.text} placeholder={FIELD_HINT[x.field]}
+                    {def?.needsName && <Input className="w-32" label={i === 0 ? tr("Nome") : undefined} aria-label={tr("Nome")} value={x.name} placeholder={tr("x-api-key")} onChange={(e) => set(i, { name: e.target.value })} />}
+                    <Input className="w-full" label={i === 0 ? tr("Valores") : undefined} aria-label={tr("Valores")} value={x.text} placeholder={FIELD_HINT[x.field]}
                       onChange={(e) => set(i, { text: e.target.value })} />
                   </div>
                 )}
-                <Button size="sm" variant="ghost" shape="square" aria-label="Remover condição" disabled={conds.length === 1}
+                <Button size="sm" variant="ghost" shape="square" aria-label={tr("Remover condição")} disabled={conds.length === 1}
                   icon={<TrashIcon />} onClick={() => setConds((l) => l.filter((_, j) => j !== i))} />
               </div>
             </div>
@@ -268,23 +269,23 @@ export function WafRuleDialog({ open, onOpenChange, zoneId, zoneName, initial, o
         })}
         {conds.length < 10 && (
           <div className="flex gap-2">
-            <Button size="xs" variant="ghost" icon={<PlusIcon />} onClick={() => setConds((l) => [...l, cond("path", "starts_with")])}>Adicionar condição (E)</Button>
-            <Button size="xs" variant="ghost" icon={<PlusIcon />} onClick={() => setConds((l) => [...l, cond("country", "in", "", "or")])}>Adicionar grupo (Ou)</Button>
+            <Button size="xs" variant="ghost" icon={<PlusIcon />} onClick={() => setConds((l) => [...l, cond("path", "starts_with")])}>{tr("Adicionar condição (E)")}</Button>
+            <Button size="xs" variant="ghost" icon={<PlusIcon />} onClick={() => setConds((l) => [...l, cond("country", "in", "", "or")])}>{tr("Adicionar grupo (Ou)")}</Button>
           </div>
         )}
-        <Text variant="secondary" size="xs">Vários valores no mesmo campo valem como "ou". Entre condições, E tem prioridade sobre Ou.</Text>
+        <Text variant="secondary" size="xs">{tr("Vários valores no mesmo campo valem como \"ou\". Entre condições, E tem prioridade sobre Ou.")}</Text>
       </div>
 
       <div className="flex flex-col gap-1">
-        <Text variant="secondary" size="sm">Exibição da expressão</Text>
+        <Text variant="secondary" size="sm">{tr("Exibição da expressão")}</Text>
         {prev.error ? (
-          <Banner variant="alert" icon={<WarningIcon weight="fill" />} title="Ajuste a regra" description={prev.error} />
+          <Banner variant="alert" icon={<WarningIcon weight="fill" />} title={tr("Ajuste a regra")} description={prev.error} />
         ) : (
           <pre className="max-h-32 overflow-auto whitespace-pre-wrap break-words rounded-md bg-kumo-recessed px-3 py-2 font-mono text-xs">{prev.data?.expression ?? "…"}</pre>
         )}
         {prev.data && (
           <details className="text-xs">
-            <summary className="cursor-pointer text-kumo-subtle">Chamada à API que será usada</summary>
+            <summary className="cursor-pointer text-kumo-subtle">{tr("Chamada à API que será usada")}</summary>
             <pre className="mt-1 max-h-40 overflow-auto whitespace-pre-wrap break-words rounded-md bg-kumo-recessed px-3 py-2 font-mono">
               {`${prev.data.api.method} ${prev.data.api.path}\n${JSON.stringify(prev.data.api.body, null, 2)}`}
             </pre>
@@ -293,27 +294,27 @@ export function WafRuleDialog({ open, onOpenChange, zoneId, zoneName, initial, o
       </div>
 
       <div className="grid grid-cols-2 gap-3">
-        <Select label="Então, aja" value={action} onValueChange={(v) => setAction(String(v))} items={actions} />
-        <Select label="Ordem de execução" value={position} onValueChange={(v) => setPosition(String(v))}
-          items={{ last: "Última (depois das existentes)", first: "Primeira (antes das existentes)" }} />
+        <Select label={tr("Então, aja")} value={action} onValueChange={(v) => setAction(String(v))} items={actions} />
+        <Select label={tr("Ordem de execução")} value={position} onValueChange={(v) => setPosition(String(v))}
+          items={{ last: tr("Última (depois das existentes)"), first: tr("Primeira (antes das existentes)") }} />
       </div>
       {action === "skip" && (
         <div className="flex flex-col gap-2 rounded-md border border-kumo-hairline p-3">
-          <Text variant="secondary" size="sm">O que ignorar quando a regra coincidir</Text>
-          <Switch size="sm" label="As demais regras personalizadas" controlFirst checked={skipCurrent} onCheckedChange={setSkipCurrent} />
+          <Text variant="secondary" size="sm">{tr("O que ignorar quando a regra coincidir")}</Text>
+          <Switch size="sm" label={tr("As demais regras personalizadas")} controlFirst checked={skipCurrent} onCheckedChange={setSkipCurrent} />
           {(c?.skipProducts || []).map((p) => (
             <Switch key={p} size="sm" label={SKIP_PT[p] || p} controlFirst checked={skipProducts.includes(p)}
               onCheckedChange={(on) => setSkipProducts((l) => (on ? [...l, p] : l.filter((x) => x !== p)))} />
           ))}
-          <Text variant="secondary" size="xs">Ignorar abre uma exceção de segurança: restrinja bem as condições (IP ou caminho específicos).</Text>
+          <Text variant="secondary" size="xs">{tr("Ignorar abre uma exceção de segurança: restrinja bem as condições (IP ou caminho específicos).")}</Text>
         </div>
       )}
-      <Switch size="sm" label={enabled ? "Status: ativa" : "Status: desabilitada (criada sem valer)"} controlFirst checked={enabled} onCheckedChange={setEnabled} />
+      <Switch size="sm" label={enabled ? "Status: ativa" : tr("Status: desabilitada (criada sem valer)")} controlFirst checked={enabled} onCheckedChange={setEnabled} />
       {action === "block" && (
-        <Banner variant="alert" icon={<WarningIcon weight="fill" />} title="Bloqueio"
-          description="Prefira desafio gerenciado primeiro: ele barra bots e deixa pessoas legítimas passarem. Se tiver dúvida, crie desabilitada e ative depois." />
+        <Banner variant="alert" icon={<WarningIcon weight="fill" />} title={tr("Bloqueio")}
+          description={tr("Prefira desafio gerenciado primeiro: ele barra bots e deixa pessoas legítimas passarem. Se tiver dúvida, crie desabilitada e ative depois.")} />
       )}
-      <Text variant="secondary" size="xs">A zona Free tem poucas regras personalizadas. Se o limite acabou, a Cloudflare recusa e o erro aparece aqui.</Text>
+      <Text variant="secondary" size="xs">{tr("A zona Free tem poucas regras personalizadas. Se o limite acabou, a Cloudflare recusa e o erro aparece aqui.")}</Text>
     </Confirm>
   );
 }
@@ -324,8 +325,8 @@ export function WriteHint() {
   if (can || !catalog) return null;
   return (
     <Text variant="secondary" size="xs">
-      {!analyst ? "Somente leitura: seu perfil não permite alterações." :
-        "Edição na Cloudflare desligada (ALLOW_WRITE no wrangler.toml). Veja Configurações do painel → Edição na Cloudflare."}
+      {!analyst ? tr("Somente leitura: seu perfil não permite alterações.") :
+        tr("Edição na Cloudflare desligada (ALLOW_WRITE no wrangler.toml). Veja Configurações do painel → Edição na Cloudflare.")}
     </Text>
   );
 }

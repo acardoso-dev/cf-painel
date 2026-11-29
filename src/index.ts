@@ -1,4 +1,5 @@
-import { runAlertChecks } from "./alerts";
+import { runWithLang, parseLang, tr } from "./i18n";
+import { runAlertChecks, loadAlertCfg } from "./alerts";
 import { runNocChecks } from "./noc";
 import { runCfAuditChecks } from "./cfaudit";
 import { scanAllZones } from "./exposure";
@@ -51,13 +52,13 @@ export default {
     const { env, meter } = metered({ ...(await withConfig(rawEnv)), RAW_ENV: rawEnv });
     try {
       const principal = await resolvePrincipal(req, env, who, accessToken(req));
-      return withHeaders(await handleApi(req, env, ctx, principal));
+      return withHeaders(await runWithLang(parseLang(req.headers.get("X-Lang")), () => handleApi(req, env, ctx, principal)));
     } catch (e) {
       const status = (e as { status?: number }).status ?? 500;
       const ray = req.headers.get("cf-ray") || "";
       console.error(`[${ray}]`, e);
       // B2: erros internos não expõem detalhes ao navegador; 4xx (cota, permissão, validação) mantêm a mensagem.
-      const error = status >= 500 ? `Erro interno. Referência: ${ray || "sem ray id"}.` : (e as Error).message;
+      const error = status >= 500 ? runWithLang(parseLang(req.headers.get("X-Lang")), () => tr("Erro interno. Referência: {0}.", [ray || tr("sem ray id")])) : (e as Error).message;
       return withHeaders(new Response(JSON.stringify({ error, code: status === 403 ? "forbidden" : undefined }), {
         status, headers: { "Content-Type": "application/json", "Cache-Control": "no-store" },
       }));
@@ -71,7 +72,8 @@ export default {
   async scheduled(event: ScheduledController, rawEnv: Env, ctx: ExecutionContext) {
     const { env, meter } = metered(await withConfig(rawEnv));
     const minute = new Date(event.scheduledTime).getUTCMinutes();
-    ctx.waitUntil((async () => {
+    const alertLang = (await loadAlertCfg(env).catch(() => null))?.lang ?? "pt";
+    ctx.waitUntil(runWithLang(alertLang, async () => {
       try {
         const budget = await getBudget(env, env.DB);
         // Regras de IP temporárias criadas pelo painel: remove as vencidas (só com ALLOW_WRITE).
@@ -82,7 +84,7 @@ export default {
           // Correlação primeiro (barata e mais importante), depois a configuração com o orçamento que sobrar.
           const inc = budget.canReport ? await correlateAll(env, meter) : "pulada (cota de leitura)";
           const cfg = await syncAllConfig(env, budget);
-          const al = await runAlertChecks(env).catch((e) => `erro: ${(e as Error).message}`);
+          const al = await runAlertChecks(env).catch((e) => tr("erro: {0}", [(e as Error).message]));
           console.log("hourly", JSON.stringify({ storage: st, incidents: inc, config: cfg, alerts: al, subrequests: meter.subrequests }));
         } else {
           const r = await syncAllEvents(env, budget);
@@ -92,7 +94,7 @@ export default {
             await runNocChecks(env).catch((e) => console.error("noc:", (e as Error).message));
             await runCfAuditChecks(env);
             if (new Date(event.scheduledTime).getUTCHours() === 7) {
-              const ex = await scanAllZones(env).catch((e) => `erro: ${(e as Error).message}`);
+              const ex = await scanAllZones(env).catch((e) => tr("erro: {0}", [(e as Error).message]));
               console.log("exposure", ex);
             }
           }
@@ -102,6 +104,6 @@ export default {
       } finally {
         await flushUsage(rawEnv.DB, meter);
       }
-    })());
+    }));
   },
 } satisfies ExportedHandler<Env>;

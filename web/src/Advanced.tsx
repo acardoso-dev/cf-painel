@@ -4,6 +4,7 @@ import { ArrowsClockwiseIcon, CrownIcon, LockSimpleIcon } from "@phosphor-icons/
 import { useState } from "react";
 import { api, fmtDt, fmtN, qs, markFresh } from "./lib";
 import { BarList, DataTable, ErrorBanner, Loading, Mono, Section, useApi } from "./ui";
+import { tr, tx } from "./i18n";
 
 interface Cap { id: string; label: string; field: string; requires: string; available: boolean; reason?: string }
 interface Sec<T> { ok: boolean; data?: T; error?: string; skipped?: string }
@@ -23,7 +24,7 @@ function Locked({ title, s }: { title: string; s: Sec<unknown> }) {
     <LayerCard className="h-full">
       <LayerCard.Secondary className="flex items-center gap-2"><LockSimpleIcon /> {title}</LayerCard.Secondary>
       <LayerCard.Primary>
-        <Text variant="secondary" size="sm">{s.skipped ? `Requer: ${s.skipped}` : "Indisponível"}</Text>
+        <Text variant="secondary" size="sm">{s.skipped ? tr("Requer: {0}", [tx(s.skipped)]) : tr("Indisponível")}</Text>
         {s.error && <div className="mt-1 font-mono text-[11px] text-kumo-subtle">{s.error}</div>}
       </LayerCard.Primary>
     </LayerCard>
@@ -49,59 +50,59 @@ export function Advanced({ zoneId, hours, plan }: { zoneId: string; hours: numbe
       <Banner
         variant={avail ? "default" : "secondary"}
         icon={<CrownIcon weight="fill" />}
-        title={avail ? `${avail} de ${data.capabilities.items.length} recursos avançados ativos nesta zona` : `Nenhum recurso avançado disponível no plano ${plan || "atual"}`}
-        description="Esta aba se ativa sozinha: o painel testa, por zona, cada recurso de plano superior (Attack Score, Bot Management, JA3/JA4, credenciais vazadas). Quando a zona tiver o recurso contratado — por exemplo, as zonas corporativas em Enterprise —, a seção correspondente passa a mostrar dados, sem mudar nada no código."
+        title={avail ? tr("{0} de {1} recursos avançados ativos nesta zona", [avail, data.capabilities.items.length]) : tr("Nenhum recurso avançado disponível no plano {0}", [plan || "atual"])}
+        description={tr("Esta aba se ativa sozinha: o painel testa, por zona, cada recurso de plano superior (Attack Score, Bot Management, JA3/JA4, credenciais vazadas). Quando a zona tiver o recurso contratado — por exemplo, as zonas corporativas em Enterprise —, a seção correspondente passa a mostrar dados, sem mudar nada no código.")}
       />
 
       <Section
-        title="Recursos detectados nesta zona"
+        title={tr("Recursos detectados nesta zona")}
         right={
           <div className="flex items-center gap-2">
-            <Text variant="secondary" size="xs">verificado {fmtDt(data.capabilities.checkedAt)}</Text>
-            <Button size="xs" variant="ghost" icon={<ArrowsClockwiseIcon />} onClick={() => { markFresh(5000); setReload((r) => r + 1); }}>Verificar de novo</Button>
+            <Text variant="secondary" size="xs">{tr("verificado")} {fmtDt(data.capabilities.checkedAt)}</Text>
+            <Button size="xs" variant="ghost" icon={<ArrowsClockwiseIcon />} onClick={() => { markFresh(5000); setReload((r) => r + 1); }}>{tr("Verificar de novo")}</Button>
           </div>
         }
         flush
       >
         <DataTable rows={data.capabilities.items} cols={[
-          { key: "label", label: "Recurso" },
-          { key: "available", label: "Situação", render: (c) => c.available ? <Badge variant="success" appearance="dot">Disponível</Badge> : <Badge variant="neutral" appearance="dot">Não contratado</Badge> },
-          { key: "requires", label: "Requisito", className: "max-w-80 whitespace-normal" },
-          { key: "field", label: "Campo (GraphQL)", render: (c) => <Mono>{c.field}</Mono> },
+          { key: "label", label: tr("Recurso") },
+          { key: "available", label: tr("Situação"), render: (c) => c.available ? <Badge variant="success" appearance="dot">{tr("Disponível")}</Badge> : <Badge variant="neutral" appearance="dot">{tr("Não contratado")}</Badge> },
+          { key: "requires", label: tr("Requisito"), className: "max-w-80 whitespace-normal" },
+          { key: "field", label: tr("Campo (GraphQL)"), render: (c) => <Mono>{c.field}</Mono> },
         ]} />
       </Section>
 
-      <Text variant="secondary" size="sm">Janela consultada: {data.window.effectiveHours} h (limitada pelo dataset do plano).</Text>
+      <Text variant="secondary" size="sm">{tr("Janela consultada:")} {data.window.effectiveHours} {tr("h (limitada pelo dataset do plano).")}</Text>
 
       <Grid variant="2up" gap="sm">
-        <List title="WAF Attack Score — distribuição" s={s.attackHist} />
+        <List title={tr("WAF Attack Score — distribuição")} s={s.attackHist} />
         {s.attackGap.ok ? (
-          <Section title="Lacuna de cobertura: score de ataque (≤ 20) respondido com sucesso" flush>
-            <DataTable rows={s.attackGap.data || []} empty="Nenhuma requisição de ataque passou." cols={[
-              { key: "host", label: "Host" },
-              { key: "path", label: "Path", className: "max-w-72 truncate", render: (r) => <Mono>{r.path}</Mono> },
-              { key: "status", label: "Status", num: true },
-              { key: "n", label: "Requisições", num: true, render: (r) => fmtN(r.n) },
+          <Section title={tr("Lacuna de cobertura: score de ataque (≤ 20) respondido com sucesso")} flush>
+            <DataTable rows={s.attackGap.data || []} empty={tr("Nenhuma requisição de ataque passou.")} cols={[
+              { key: "host", label: tr("Host") },
+              { key: "path", label: tr("Path"), className: "max-w-72 truncate", render: (r) => <Mono>{r.path}</Mono> },
+              { key: "status", label: tr("Status"), num: true },
+              { key: "n", label: tr("Requisições"), num: true, render: (r) => fmtN(r.n) },
             ]} />
           </Section>
-        ) : <Locked title="Lacuna de cobertura do Attack Score" s={s.attackGap} />}
+        ) : <Locked title={tr("Lacuna de cobertura do Attack Score")} s={s.attackGap} />}
       </Grid>
 
       <Grid variant="3up" gap="sm">
-        <List title="SQLi Attack Score" s={s.sqli} />
-        <List title="XSS Attack Score" s={s.xss} />
-        <List title="RCE Attack Score" s={s.rce} />
+        <List title={tr("SQLi Attack Score")} s={s.sqli} />
+        <List title={tr("XSS Attack Score")} s={s.xss} />
+        <List title={tr("RCE Attack Score")} s={s.rce} />
       </Grid>
 
       <Grid variant="2up" gap="sm">
-        <List title="Bot Score — distribuição" s={s.botHist} />
-        <List title="Hosts com mais tráfego automatizado (score ≤ 29)" s={s.botHosts} />
-        <List title="Origem da detecção de bot" s={s.botSrc} />
-        <List title="Bots verificados por categoria" s={s.verified} />
-        <List title="Top fingerprints JA4" s={s.ja4} mono />
-        <List title="Top fingerprints JA3" s={s.ja3} mono />
-        <List title="Verificação de credenciais vazadas" s={s.leaked} />
-        <List title="Classe do IP de origem" s={s.ipClass} />
+        <List title={tr("Bot Score — distribuição")} s={s.botHist} />
+        <List title={tr("Hosts com mais tráfego automatizado (score ≤ 29)")} s={s.botHosts} />
+        <List title={tr("Origem da detecção de bot")} s={s.botSrc} />
+        <List title={tr("Bots verificados por categoria")} s={s.verified} />
+        <List title={tr("Top fingerprints JA4")} s={s.ja4} mono />
+        <List title={tr("Top fingerprints JA3")} s={s.ja3} mono />
+        <List title={tr("Verificação de credenciais vazadas")} s={s.leaked} />
+        <List title={tr("Classe do IP de origem")} s={s.ipClass} />
       </Grid>
     </div>
   );

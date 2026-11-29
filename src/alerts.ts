@@ -10,6 +10,7 @@
 
 import type { Env } from "./env";
 import { tokenInfo } from "./cf";
+import { tr, tx, runWithLang } from "./i18n";
 
 export const ALERT_TYPES = ["incident", "write", "token", "ingest", "drift", "exposure", "ct", "noc", "cfaudit"] as const;
 export type AlertType = (typeof ALERT_TYPES)[number] | "test";
@@ -21,6 +22,8 @@ const MAX_TESTS_PER_HOUR = 5;
 const SEND_TIMEOUT_MS = 4000;
 
 export interface AlertCfg {
+  /** idioma dos alertas e dos textos gerados nas tarefas agendadas */
+  lang: "pt" | "en";
   emailTo: string[];
   emailFrom: string;
   teamsUrl: string;
@@ -51,8 +54,8 @@ const EMAIL_RE = /^[A-Za-z0-9._%+-]{1,64}@[A-Za-z0-9-]+(\.[A-Za-z0-9-]+)+$/;
 export function parseEmails(v: unknown): string[] {
   const list = (Array.isArray(v) ? v : String(v ?? "").split(/[,;\s]+/)).map((s) => String(s).trim().toLowerCase()).filter(Boolean);
   const uniq = [...new Set(list)];
-  if (uniq.length > 5) throw bad("No máximo 5 destinatários de e-mail.");
-  for (const e of uniq) if (!EMAIL_RE.test(e) || e.length > 120) throw bad(`E-mail inválido: ${e.slice(0, 60)}`);
+  if (uniq.length > 5) throw bad(tr("No máximo 5 destinatários de e-mail."));
+  for (const e of uniq) if (!EMAIL_RE.test(e) || e.length > 120) throw bad(tr("E-mail inválido: {0}", [e.slice(0, 60)]));
   return uniq;
 }
 
@@ -65,10 +68,10 @@ export function checkSlackUrl(u: string): string {
 
 export function checkTeamsUrl(u: string): string {
   let url: URL;
-  try { url = new URL(u); } catch { throw bad("URL do Teams inválida."); }
+  try { url = new URL(u); } catch { throw bad(tr("URL do Teams inválida.")); }
   const okHost = /(\.logic\.azure\.com|\.api\.powerplatform\.com|\.webhook\.office\.com)$/.test(url.hostname);
   if (url.protocol !== "https:" || !okHost || (url.port && url.port !== "443") || url.username || url.password || u.length > 1800) {
-    throw bad("URL do Teams inválida. Use o webhook do Workflows (…logic.azure.com ou …api.powerplatform.com).");
+    throw bad(tr("URL do Teams inválida. Use o webhook do Workflows (…logic.azure.com ou …api.powerplatform.com)."));
   }
   return u;
 }
@@ -85,7 +88,7 @@ const checkHttps = (u: string) => {
 
 // ------------------------------------------------------------------ configuração
 
-const KEYS = ["email_to", "email_from", "teams_url", "slack_url", "events", "min_severity", "panel_url"] as const;
+const KEYS = ["email_to", "email_from", "teams_url", "slack_url", "events", "min_severity", "panel_url", "lang"] as const;
 type Key = (typeof KEYS)[number];
 
 async function rows(env: Env): Promise<Map<string, string>> {
@@ -111,6 +114,7 @@ export async function loadAlertCfg(env: Env): Promise<AlertCfg> {
     events: m.has("events") ? (m.get("events") || "").split(",").filter(Boolean) : [...ALERT_TYPES],
     minSeverity: m.get("min_severity") || "Alta",
     panelUrl: m.get("panel_url") || "",
+    lang: m.get("lang") === "en" ? "en" : "pt",
   };
 }
 
@@ -128,7 +132,7 @@ export async function alertsView(env: Env) {
     teams: { configured: !!c.teamsUrl, masked: c.teamsUrl ? maskUrl(c.teamsUrl) : "", fromSecret: c.teamsFromSecret },
     slack: { configured: !!c.slackUrl, masked: c.slackUrl ? maskUrl(c.slackUrl) : "", fromSecret: c.slackFromSecret },
     events: c.events, allEvents: ALERT_TYPES, minSeverity: c.minSeverity, severities: SEVERITIES, panelUrl: c.panelUrl,
-    maxPerHour: MAX_ALERTS_PER_HOUR,
+    maxPerHour: MAX_ALERTS_PER_HOUR, lang: c.lang,
     log,
   };
 }
@@ -140,41 +144,46 @@ export async function saveAlertCfg(env: Env, actor: string, body: any) {
   const changed: string[] = [];
   const set = (k: Key, v: string | null, label: string) => { sets.push([k, v]); changed.push(label); };
 
-  if (body.email_to !== undefined) set("email_to", parseEmails(body.email_to).join(","), "e-mail (destinatários)");
+  if (body.email_to !== undefined) set("email_to", parseEmails(body.email_to).join(","), tr("e-mail (destinatários)"));
   if (body.email_from !== undefined) {
     const f = String(body.email_from).trim().toLowerCase();
-    if (f && !EMAIL_RE.test(f)) throw bad("Remetente inválido.");
+    if (f && !EMAIL_RE.test(f)) throw bad(tr("Remetente inválido."));
     set("email_from", f, "e-mail (remetente)");
   }
   if (body.teams_url !== undefined) {
-    if (old.teamsFromSecret) throw bad("O Teams está definido por segredo do Worker (ALERT_TEAMS_WEBHOOK). Altere pelo wrangler.");
+    if (old.teamsFromSecret) throw bad(tr("O Teams está definido por segredo do Worker (ALERT_TEAMS_WEBHOOK). Altere pelo wrangler."));
     const u = String(body.teams_url).trim();
     set("teams_url", u ? checkTeamsUrl(u) : "", u ? "Teams (URL trocada)" : "Teams (removido)");
   }
   if (body.slack_url !== undefined) {
-    if (old.slackFromSecret) throw bad("O Slack está definido por segredo do Worker (ALERT_SLACK_WEBHOOK). Altere pelo wrangler.");
+    if (old.slackFromSecret) throw bad(tr("O Slack está definido por segredo do Worker (ALERT_SLACK_WEBHOOK). Altere pelo wrangler."));
     const u = String(body.slack_url).trim();
     set("slack_url", u ? checkSlackUrl(u) : "", u ? "Slack (URL trocada)" : "Slack (removido)");
   }
   if (body.events !== undefined) {
     const ev = (Array.isArray(body.events) ? body.events : []).map(String);
-    if (ev.some((e: string) => !(ALERT_TYPES as readonly string[]).includes(e))) throw bad("Tipo de alerta inválido.");
-    set("events", [...new Set(ev)].join(","), "tipos de alerta");
+    if (ev.some((e: string) => !(ALERT_TYPES as readonly string[]).includes(e))) throw bad(tr("Tipo de alerta inválido."));
+    set("events", [...new Set(ev)].join(","), tr("tipos de alerta"));
   }
   if (body.min_severity !== undefined) {
-    if (!(SEVERITIES as readonly string[]).includes(String(body.min_severity))) throw bad("Severidade inválida.");
-    set("min_severity", String(body.min_severity), "severidade mínima");
+    if (!(SEVERITIES as readonly string[]).includes(String(body.min_severity))) throw bad(tr("Severidade inválida."));
+    set("min_severity", String(body.min_severity), tr("severidade mínima"));
+  }
+  if (body.lang !== undefined) {
+    const l = String(body.lang);
+    if (l !== "pt" && l !== "en") throw bad(tr("Idioma inválido."));
+    set("lang", l, tr("idioma dos alertas"));
   }
   if (body.panel_url !== undefined) {
     const u = String(body.panel_url).trim();
-    set("panel_url", u ? checkHttps(u) : "", "endereço do painel");
+    set("panel_url", u ? checkHttps(u) : "", tr("endereço do painel"));
   }
-  if (!sets.length) return { ok: true, message: "Nada mudou.", changed: [] as string[] };
+  if (!sets.length) return { ok: true, message: tr("Nada mudou."), changed: [] as string[] };
 
   // Quem remove ou troca um canal avisa os canais antigos antes (impede silenciar o alerta sem ninguém ver).
   await notify(env, {
-    type: "write", title: "Configuração de alertas alterada",
-    lines: [["O que foi feito", `Alterou a configuração dos alertas: ${changed.join(", ")}`], ["Quem", actor], ["Quando", agora()]],
+    type: "write", title: tr("Configuração de alertas alterada"),
+    lines: [[tr("O que foi feito"), tr("Alterou a configuração dos alertas: {0}", [changed.join(", ")])], [tr("Quem"), actor], [tr("Quando"), agora()]],
   }, { cfg: old, force: true });
 
   const now = new Date().toISOString();
@@ -186,7 +195,7 @@ export async function saveAlertCfg(env: Env, actor: string, body: any) {
   stmts.push(env.DB.prepare("INSERT INTO audit_log (at, actor, action, target, before, after, result) VALUES (?,?,?,?,?,?,?)")
     .bind(now, actor, "alerts.update", changed.join(", ").slice(0, 400), "null", "null", "ok"));
   await env.DB.batch(stmts);
-  return { ok: true, message: "Alertas atualizados.", changed };
+  return { ok: true, message: tr("Alertas atualizados."), changed };
 }
 
 // ------------------------------------------------------------------ envio
@@ -214,7 +223,7 @@ function teamsCard(m: AlertMsg, panelUrl: string) {
           { type: "TextBlock", text: clean(m.title, 200), weight: "Bolder", size: "Medium", wrap: true },
           { type: "FactSet", facts: m.lines.slice(0, 20).map(([title, value]) => ({ title: clean(title, 60), value: clean(value, 700) })) },
         ],
-        ...(panelUrl ? { actions: [{ type: "Action.OpenUrl", title: "Abrir o painel", url: panelUrl }] } : {}),
+        ...(panelUrl ? { actions: [{ type: "Action.OpenUrl", title: tr("Abrir o painel"), url: panelUrl }] } : {}),
       },
     }],
   };
@@ -229,23 +238,23 @@ function slackBody(m: AlertMsg, panelUrl: string) {
     blocks: [
       { type: "header", text: { type: "plain_text", text: clean(m.title, 150) } },
       ...chunk(m.lines.slice(0, 20), 10).map((part) => ({ type: "section", fields: part.map(([k, v]) => ({ type: "mrkdwn", text: `*${sx(clean(k, 60))}*\n${sx(clean(v, 700))}` })) })),
-      ...(panelUrl ? [{ type: "actions", elements: [{ type: "button", text: { type: "plain_text", text: "Abrir o painel" }, url: panelUrl }] }] : []),
+      ...(panelUrl ? [{ type: "actions", elements: [{ type: "button", text: { type: "plain_text", text: tr("Abrir o painel") }, url: panelUrl }] }] : []),
     ],
   };
 }
 
 async function sendEmail(env: Env, cfg: AlertCfg, m: AlertMsg) {
   const mail = env.EMAIL;
-  if (!mail) throw new Error("binding EMAIL não configurado no wrangler.toml");
+  if (!mail) throw new Error(tr("binding EMAIL não configurado no wrangler.toml"));
   const text = `${clean(m.title, 200)}\n\n${m.lines.map(([k, v]) => `${clean(k, 60)}: ${clean(v, 700)}`).join("\n")}${cfg.panelUrl ? `\n\n${cfg.panelUrl}` : ""}\n`;
   const html = `<div style="font-family:Arial,sans-serif;font-size:14px"><h3 style="margin:0 0 12px">${esc(clean(m.title, 200))}</h3>`
     + `<table cellpadding="4">${m.lines.map(([k, v]) => `<tr><td style="color:#666">${esc(clean(k, 60))}</td><td>${esc(clean(v, 700))}</td></tr>`).join("")}</table>`
-    + `${cfg.panelUrl ? `<p><a href="${esc(cfg.panelUrl)}">Abrir o painel</a></p>` : ""}</div>`;
+    + `${cfg.panelUrl ? tr("<p><a href=\"{0}\">Abrir o painel</a></p>", [esc(cfg.panelUrl)]) : ""}</div>`;
   const results = await Promise.allSettled(cfg.emailTo.map((to) =>
-    mail.send({ to, from: { email: cfg.emailFrom, name: "Painel WAF" }, subject: `[Painel WAF] ${clean(m.title, 150)}`, text, html })));
+    mail.send({ to, from: { email: cfg.emailFrom, name: tr("Painel WAF") }, subject: tr("[Painel WAF] {0}", [clean(m.title, 150)]), text, html })));
   const failed = results.filter((r) => r.status === "rejected") as PromiseRejectedResult[];
   if (failed.length === results.length) throw new Error(clean(failed[0].reason?.message || failed[0].reason, 160));
-  if (failed.length) throw new Error(`${failed.length} de ${results.length} destinatários falharam`);
+  if (failed.length) throw new Error(tr("{0} de {1} destinatários falharam", [failed.length, results.length]));
 }
 
 export type ChannelName = "email" | "teams" | "slack";
@@ -255,7 +264,7 @@ async function deliver(env: Env, cfg: AlertCfg, m: AlertMsg, only?: ChannelName[
   const jobs: Promise<void>[] = [];
   const run = (name: ChannelName, fn: () => Promise<void>) => {
     if (only && !only.includes(name)) return;
-    jobs.push(fn().then(() => { out[name] = "ok"; }, (e) => { out[name] = `erro: ${clean((e as Error).message, 120)}`; }));
+    jobs.push(fn().then(() => { out[name] = "ok"; }, (e) => { out[name] = tr("erro: {0}", [clean((e as Error).message, 120)]); }));
   };
   if (cfg.teamsUrl) run("teams", () => postJson(cfg.teamsUrl, teamsCard(m, cfg.panelUrl)));
   if (cfg.slackUrl) run("slack", () => postJson(cfg.slackUrl, slackBody(m, cfg.panelUrl)));
@@ -286,59 +295,60 @@ export async function notify(env: Env, m: AlertMsg, opts: { cfg?: AlertCfg; forc
     if (!opts.force) {
       const c = await env.DB.prepare("SELECT COUNT(*) AS n FROM alert_log WHERE at >= ? AND type <> 'test'")
         .bind(new Date(nowMs - 3600_000).toISOString()).first<{ n: number }>();
-      if ((c?.n ?? 0) >= MAX_ALERTS_PER_HOUR) return { limite: `mais de ${MAX_ALERTS_PER_HOUR} alertas na última hora` };
+      if ((c?.n ?? 0) >= MAX_ALERTS_PER_HOUR) return { limite: tr("mais de {0} alertas na última hora", [MAX_ALERTS_PER_HOUR]) };
     }
-    const res = await deliver(env, cfg, m, opts.only);
+    const msg = cfg.lang === "en" ? runWithLang("en", () => ({ ...m, title: tx(m.title), lines: m.lines.map(([k, v]) => [tx(k), tx(v)] as [string, string]) })) : m;
+    const res = await runWithLang(cfg.lang, () => deliver(env, cfg, msg, opts.only));
     await logAlert(env, m, Object.values(res).every((v) => v === "ok") ? "ok" : "falha parcial", Object.entries(res).map(([k, v]) => `${k}:${v}`).join(" | "));
     return res;
   } catch (e) {
     console.error("alerta:", (e as Error).message);
-    return { erro: "falha ao enviar" };
+    return { erro: tr("falha ao enviar") };
   }
 }
 
 /** Teste manual: no máximo 5 por hora. */
 export async function testAlert(env: Env, actor: string, channel: string) {
   const only: ChannelName[] | undefined = channel === "all" ? undefined : [channel as ChannelName];
-  if (only && !["email", "teams", "slack"].includes(channel)) throw bad("Canal inválido.");
+  if (only && !["email", "teams", "slack"].includes(channel)) throw bad(tr("Canal inválido."));
   const c = await env.DB.prepare("SELECT COUNT(*) AS n FROM alert_log WHERE at >= ? AND type = 'test'")
     .bind(new Date(Date.now() - 3600_000).toISOString()).first<{ n: number }>().catch(() => null);
-  if ((c?.n ?? 0) >= MAX_TESTS_PER_HOUR) throw Object.assign(new Error(`Limite de ${MAX_TESTS_PER_HOUR} testes por hora.`), { status: 429 });
+  if ((c?.n ?? 0) >= MAX_TESTS_PER_HOUR) throw Object.assign(new Error(tr("Limite de {0} testes por hora.", [MAX_TESTS_PER_HOUR])), { status: 429 });
   const cfg = await loadAlertCfg(env);
-  if (!hasChannel(cfg)) throw bad("Nenhum canal configurado.");
-  const results = await deliver(env, cfg, { type: "test", title: "Teste de alerta do Painel WAF", lines: [["Enviado por", actor], ["Quando", new Date().toISOString()]] }, only);
-  await logAlert(env, { type: "test", title: "Teste de alerta" }, Object.values(results).every((v) => v === "ok") ? "ok" : "falha", Object.entries(results).map(([k, v]) => `${k}:${v}`).join(" | "));
-  if (!Object.keys(results).length) throw bad("Esse canal não está configurado.");
+  if (!hasChannel(cfg)) throw bad(tr("Nenhum canal configurado."));
+  const results = await deliver(env, cfg, { type: "test", title: tr("Teste de alerta do Painel WAF"), lines: [[tr("Enviado por"), actor], [tr("Quando"), new Date().toISOString()]] }, only);
+  await logAlert(env, { type: "test", title: tr("Teste de alerta") }, Object.values(results).every((v) => v === "ok") ? "ok" : "falha", Object.entries(results).map(([k, v]) => `${k}:${v}`).join(" | "));
+  if (!Object.keys(results).length) throw bad(tr("Esse canal não está configurado."));
   return { ok: Object.values(results).every((v) => v === "ok"), results };
 }
 
 // ------------------------------------------------------------------ gatilhos
 
 const ACTION_PT: Record<string, string> = {
-  "ip_rule.create": "Regra de IP criada", "ip_rule.delete": "Regra de IP removida", "ip_rule.expire": "Regra de IP expirada",
-  "waf_rule.create": "Regra do WAF criada", "waf_rule.update": "Regra do WAF alterada", "waf_rule.delete": "Regra do WAF removida",
-  "setting.update": "Configuração da zona alterada", "dns.update": "Registro DNS alterado",
-  "config.update": "Configuração do painel alterada", "config.reset": "Configuração do painel restaurada",
-  "alerts.update": "Configuração de alertas alterada",
+  "ip_rule.create": tr("Regra de IP criada"), "ip_rule.delete": tr("Regra de IP removida"), "ip_rule.expire": tr("Regra de IP expirada"),
+  "waf_rule.create": tr("Regra do WAF criada"), "waf_rule.update": tr("Regra do WAF alterada"), "waf_rule.delete": tr("Regra do WAF removida"),
+  "setting.update": tr("Configuração da zona alterada"), "dns.update": "Registro DNS alterado",
+  "config.update": tr("Configuração do painel alterada"), "config.reset": tr("Configuração do painel restaurada"),
+  "alerts.update": tr("Configuração de alertas alterada"),
 };
 
 const MODE_PT: Record<string, string> = {
-  block: "Bloqueio", challenge: "Desafio", js_challenge: "Desafio JS", managed_challenge: "Desafio gerenciado", whitelist: "Liberação (allowlist)",
+  block: tr("Bloqueio"), challenge: tr("Desafio"), js_challenge: tr("Desafio JS"), managed_challenge: tr("Desafio gerenciado"), whitelist: tr("Liberação (allowlist)"),
 };
-const TARGET_PT: Record<string, string> = { ip: "IP", ip_range: "Faixa de IPs", ip6: "IPv6", asn: "ASN", country: "País" };
+const TARGET_PT: Record<string, string> = { ip: "IP", ip_range: "Faixa de IPs", ip6: "IPv6", asn: "ASN", country: tr("País") };
 
 const val = (v: unknown, n = 400): string => {
   if (v === null || v === undefined || v === "") return "(vazio)";
-  if (typeof v === "boolean") return v ? "ligado" : "desligado";
+  if (typeof v === "boolean") return v ? tr("ligado") : tr("desligado");
   const t = typeof v === "string" ? v : JSON.stringify(v);
   return t.length > n ? `${t.slice(0, n)}…` : t;
 };
-const agora = () => `${new Date().toLocaleString("pt-BR", { timeZone: "America/Sao_Paulo" })} (horário de Brasília)`;
+const agora = () => tr("{0} (horário de Brasília)", [new Date().toLocaleString("pt-BR", { timeZone: "America/Sao_Paulo" })]);
 const dif = (before: any, after: any): [string, string][] => {
   const out: [string, string][] = [];
   for (const k of Object.keys(after ?? {})) {
     const b = before?.[k], a = after[k];
-    if (JSON.stringify(b) !== JSON.stringify(a)) out.push([`Campo ${k}`, `${val(b, 200)} → ${val(a, 200)}`]);
+    if (JSON.stringify(b) !== JSON.stringify(a)) out.push([tr("Campo {0}", [k]), `${val(b, 200)} → ${val(a, 200)}`]);
   }
   return out;
 };
@@ -352,34 +362,34 @@ function auditLines(action: string, target: string, d: AuditDetail): { resumo: s
   switch (action) {
     case "ip_rule.create": {
       const t = TARGET_PT[a?.target] || a?.target;
-      L.push(["Regra", `${MODE_PT[a?.mode] || a?.mode} em ${t} ${a?.value}`], ["Validade", a?.expires_hours ? `${a.expires_hours} h (a regra é removida sozinha depois)` : "sem validade"]);
+      L.push([tr("Regra"), `${MODE_PT[a?.mode] || a?.mode} em ${t} ${a?.value}`], [tr("Validade"), a?.expires_hours ? tr("{0} h (a regra é removida sozinha depois)", [a.expires_hours]) : tr("sem validade")]);
       const note = String(a?.notes ?? "").replace(/^\[painel [^\]]+\]\s*/, "");
       if (note) L.push(["Motivo informado", note]);
-      return { resumo: `Criou uma regra de ${(MODE_PT[a?.mode] || a?.mode || "").toLowerCase()} para ${t} ${a?.value}`, lines: L };
+      return { resumo: tr("Criou uma regra de {0} para {1} {2}", [(MODE_PT[a?.mode] || a?.mode || "").toLowerCase(), t, a?.value]), lines: L };
     }
     case "ip_rule.delete":
-      L.push(["Regra removida", `${MODE_PT[b?.mode] || b?.mode} em ${TARGET_PT[b?.target] || b?.target} ${b?.value}`]);
+      L.push([tr("Regra removida"), `${MODE_PT[b?.mode] || b?.mode} em ${TARGET_PT[b?.target] || b?.target} ${b?.value}`]);
       if (b?.notes) L.push(["Motivo original", String(b.notes).replace(/^\[painel [^\]]+\]\s*/, "")]);
-      return { resumo: `Removeu a regra de ${(MODE_PT[b?.mode] || b?.mode || "").toLowerCase()} de ${b?.value}`, lines: L };
+      return { resumo: tr("Removeu a regra de {0} de {1}", [(MODE_PT[b?.mode] || b?.mode || "").toLowerCase(), b?.value]), lines: L };
     case "waf_rule.create":
-      L.push(["Nome", val(a?.description, 200)], ["Ação", val(a?.action)], ["Expressão", val(a?.expression, 500)], ["Ligada", val(a?.enabled)], ["Posição", val(a?.position)]);
-      return { resumo: `Criou a regra do WAF "${val(a?.description, 80)}" (${val(a?.action)})`, lines: L };
+      L.push([tr("Nome"), val(a?.description, 200)], [tr("Ação"), val(a?.action)], [tr("Expressão"), val(a?.expression, 500)], ["Ligada", val(a?.enabled)], [tr("Posição"), val(a?.position)]);
+      return { resumo: tr("Criou a regra do WAF \"{0}\" ({1})", [val(a?.description, 80), val(a?.action)]), lines: L };
     case "waf_rule.update":
-      L.push(["Regra", target], ...dif(b, a));
-      return { resumo: `Alterou a regra do WAF "${target}"`, lines: L };
+      L.push([tr("Regra"), target], ...dif(b, a));
+      return { resumo: tr("Alterou a regra do WAF \"{0}\"", [target]), lines: L };
     case "waf_rule.delete":
-      L.push(["Regra removida", val(b?.description, 200)], ["Ação que tinha", val(b?.action)], ["Expressão que tinha", val(b?.expression, 500)], ["Estava ligada", val(b?.enabled)]);
-      return { resumo: `Removeu a regra do WAF "${val(b?.description, 80)}"`, lines: L };
+      L.push([tr("Regra removida"), val(b?.description, 200)], [tr("Ação que tinha"), val(b?.action)], [tr("Expressão que tinha"), val(b?.expression, 500)], ["Estava ligada", val(b?.enabled)]);
+      return { resumo: tr("Removeu a regra do WAF \"{0}\"", [val(b?.description, 80)]), lines: L };
     case "setting.update":
-      L.push(["Configuração", target], ["Valor anterior", val(b)], ["Novo valor", val(a)]);
-      return { resumo: `Mudou a configuração ${target} da zona`, lines: L };
+      L.push([tr("Configuração"), target], [tr("Valor anterior"), val(b)], [tr("Novo valor"), val(a)]);
+      return { resumo: tr("Mudou a configuração {0} da zona", [target]), lines: L };
     case "dns.update":
       L.push(["Registro", target], ...dif(b, a));
-      return { resumo: `Alterou o registro DNS ${target}`, lines: L };
+      return { resumo: tr("Alterou o registro DNS {0}", [target]), lines: L };
     case "config.update":
     case "config.reset":
-      L.push(["Chave", target], ["Valor anterior", val(b, 300)], [action === "config.reset" ? "Voltou ao padrão" : "Novo valor", action === "config.reset" ? "sim" : val(a, 300)]);
-      return { resumo: action === "config.reset" ? `Restaurou o padrão da configuração ${target}` : `Alterou a configuração do painel ${target}`, lines: L };
+      L.push(["Chave", target], [tr("Valor anterior"), val(b, 300)], [action === "config.reset" ? tr("Voltou ao padrão") : tr("Novo valor"), action === "config.reset" ? "sim" : val(a, 300)]);
+      return { resumo: action === "config.reset" ? tr("Restaurou o padrão da configuração {0}", [target]) : tr("Alterou a configuração do painel {0}", [target]), lines: L };
     default:
       L.push(["Alvo", target]);
       return { resumo: ACTION_PT[action] || action, lines: L };
@@ -389,6 +399,10 @@ function auditLines(action: string, target: string, d: AuditDetail): { resumo: s
 /** Alteração feita pelo painel (já gravada na auditoria). */
 export async function notifyAudit(env: Env, actor: string, zoneId: string | null, action: string, target: string, result: string, detail: AuditDetail = {}) {
   if (actor.startsWith("sistema") || action === "ip_rule.expire") return;
+  const lang = (await loadAlertCfg(env).catch(() => null))?.lang ?? "pt";
+  return runWithLang(lang, () => notifyAuditIn(env, actor, zoneId, action, target, result, detail));
+}
+async function notifyAuditIn(env: Env, actor: string, zoneId: string | null, action: string, target: string, result: string, detail: AuditDetail) {
   try {
     let zone = "";
     if (zoneId) zone = (await env.DB.prepare("SELECT name FROM zones WHERE id = ?").bind(zoneId).first<{ name: string }>())?.name ?? "";
@@ -398,12 +412,12 @@ export async function notifyAudit(env: Env, actor: string, zoneId: string | null
       type: "write",
       title: `${failed ? "Tentativa falhou: " : ""}${ACTION_PT[action] || action}${zone ? ` em ${zone}` : ""}`,
       lines: [
-        ["O que foi feito", `${failed ? "Tentou: " : ""}${resumo}`],
-        ["Quem", actor], ...(zone ? [["Zona", zone] as [string, string]] : []),
+        [tr("O que foi feito"), `${failed ? "Tentou: " : ""}${resumo}`],
+        [tr("Quem"), actor], ...(zone ? [[tr("Zona"), zone] as [string, string]] : []),
         ...lines,
-        ["Resultado", failed ? result : "Aplicado na Cloudflare com sucesso"],
-        ...(detail.incidentId ? [["Incidente ligado", `#${detail.incidentId}`] as [string, string]] : []),
-        ["Quando", agora()],
+        [tr("Resultado"), failed ? result : tr("Aplicado na Cloudflare com sucesso")],
+        ...(detail.incidentId ? [[tr("Incidente ligado"), `#${detail.incidentId}`] as [string, string]] : []),
+        [tr("Quando"), agora()],
       ],
     });
   } catch (e) { console.error("alerta de auditoria:", (e as Error).message); }
@@ -412,7 +426,7 @@ export async function notifyAudit(env: Env, actor: string, zoneId: string | null
 /** Verificações periódicas (hora cheia): incidentes novos, tokens e coleta parada. */
 export async function runAlertChecks(env: Env): Promise<string> {
   const cfg = await loadAlertCfg(env);
-  if (!hasChannel(cfg)) return "sem canal";
+  if (!hasChannel(cfg)) return tr("sem canal");
   let sent = 0;
   const done = async (m: AlertMsg) => { const r = await notify(env, m, { cfg }); if (Object.keys(r).length) sent++; };
 
@@ -428,8 +442,8 @@ export async function runAlertChecks(env: Env): Promise<string> {
       const before = sent;
       await done({
         type: "incident", dedupe: `incident:${i.id}`, dedupeHours: 24 * 30,
-        title: `Incidente ${i.severity}: ${clean(i.title, 120)}`,
-        lines: [["Zona", i.zone], ["Severidade", i.severity], ["Eventos", String(i.events)], ["Início", i.first_seen]],
+        title: tr("Incidente {0}: {1}", [i.severity, clean(i.title, 120)]),
+        lines: [[tr("Zona"), i.zone], [tr("Severidade"), i.severity], [tr("Eventos"), String(i.events)], [tr("Início"), i.first_seen]],
       });
       if (sent > before) n++;
     }
@@ -443,8 +457,8 @@ export async function runAlertChecks(env: Env): Promise<string> {
       if (t.status !== "active" || (days !== null && days <= 14)) {
         await done({
           type: "token", dedupe: `token:${which}:${t.expires_on || t.status}`, dedupeHours: 24,
-          title: t.status !== "active" ? "Token da Cloudflare inativo" : `Token da Cloudflare expira em ${days} dia(s)`,
-          lines: [["Token", which === "write" ? "CF_API_TOKEN_WRITE" : "CF_API_TOKEN"], ["Status", t.status || "?"], ["Expira em", t.expires_on || "sem data"]],
+          title: t.status !== "active" ? tr("Token da Cloudflare inativo") : tr("Token da Cloudflare expira em {0} dia(s)", [days]),
+          lines: [["Token", which === "write" ? "CF_API_TOKEN_WRITE" : "CF_API_TOKEN"], [tr("Status"), t.status || "?"], ["Expira em", t.expires_on || tr("sem data")]],
         });
       }
     }
@@ -458,13 +472,13 @@ export async function runAlertChecks(env: Env): Promise<string> {
     for (const z of stale) {
       await done({
         type: "ingest", dedupe: `ingest:${z.id}`, dedupeHours: 6,
-        title: `Coleta de eventos com problema: ${z.name}`,
-        lines: [["Zona", z.name], ["Última execução", z.last_run], ["Erro", z.last_error || "sem atualização há mais de 90 min"]],
+        title: tr("Coleta de eventos com problema: {0}", [z.name]),
+        lines: [[tr("Zona"), z.name], [tr("Última execução"), z.last_run], [tr("Erro"), z.last_error || tr("sem atualização há mais de 90 min")]],
       });
     }
   }
 
   try { await env.DB.prepare("DELETE FROM config_changes WHERE at < ?").bind(new Date(Date.now() - 180 * 86400_000).toISOString()).run(); } catch { /* ok */ }
   try { await env.DB.prepare("DELETE FROM alert_log WHERE at < ?").bind(new Date(Date.now() - 30 * 86400_000).toISOString()).run(); } catch { /* ok */ }
-  return `${sent} enviado(s)`;
+  return tr("{0} enviado(s)", [sent]);
 }

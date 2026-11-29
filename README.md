@@ -1,5 +1,7 @@
 # Painel Cloudflare — DNS, Regras e Eventos WAF por domínio
 
+> 🇬🇧 English: [README.en.md](README.en.md) · A interface é **multi-idioma: português (padrão) e inglês** — veja [Idiomas](#idiomas).
+
 Painel em **Cloudflare Workers + D1**, protegido por **Cloudflare Access**. Ele lê, pela API, os dados de zonas que ficam em **outra conta** (a dos administradores) e mostra tudo separado por domínio:
 
 - **Visão geral**: eventos de segurança por hora ou dia, ação, serviço, top IPs, regras, países, ASNs, paths e hosts. Clicar em qualquer item filtra os eventos.
@@ -19,6 +21,16 @@ Painel em **Cloudflare Workers + D1**, protegido por **Cloudflare Access**. Ele 
                                    │ Cloudflare Access na frente + JWT    │
                                    └──────────────────────────────────────┘
 ```
+
+## Idiomas
+
+O painel é **multi-idioma: português (padrão) e inglês**, por escolha de cada usuário.
+
+- **Troca**: botão **PT / EN** no rodapé do menu lateral. A escolha fica no navegador (`localStorage`, chave `panel.lang`) e a página recarrega no novo idioma. O padrão é português.
+- **O que é traduzido**: toda a interface, datas e números (`pt-BR` / `en-US`), nomes de países (via `Intl`) e os textos gerados pelo servidor (erros, achados de postura, descrições das técnicas MITRE, consultas prontas do explorador, rótulos das configurações). A interface envia o cabeçalho `X-Lang` (`pt` ou `en`) e o Worker responde nesse idioma; o cache de respostas é separado por idioma.
+- **Alertas e tarefas agendadas**: no cron não há usuário, então seguem uma configuração do painel: **Configurações do painel → Alertas → Idioma dos alertas**. Vale para Slack/Teams/e-mail e para os textos gerados pelo cron (títulos de incidente, notas de coleta).
+- **API**: `X-Lang: en` em qualquer chamada devolve mensagens e catálogos em inglês. Valores de dados (severidade `Crítica/Alta/Média/Baixa`, status, nomes de campo) **não** são traduzidos, então scripts funcionam nos dois idiomas.
+- **Novo texto**: o texto em português é a chave do dicionário. Use `tr("Texto em português")` (interface: `web/src/i18n.ts`; servidor: `src/i18n.ts`) e acrescente a tradução em `shared/en.ts`. Valores entram como `{0}`, `{1}`: `tr("{0} eventos", [n])`. Texto sem tradução cai para o português, então nada some da tela.
 
 ## Telas
 
@@ -384,11 +396,14 @@ npm run dev:web    # Vite com hot reload (use junto com `npx wrangler dev`)
 ```
 wrangler.toml     bindings, cron, vars
 schema.sql        tabelas do D1 (tudo com zone_id)
+shared/en.ts      dicionário pt → en (usado pela interface e pelo Worker)
 src/index.ts      entrada: fetch (Access + roteamento) e scheduled (cron)
+src/i18n.ts       idioma das respostas do servidor (X-Lang) e dos alertas
 src/access.ts     validação do JWT do Cloudflare Access (RS256 / JWKS)
 src/cf.ts         cliente REST v4 + GraphQL
 src/sync.ts       coleta: zonas, DNS, rulesets, IP rules, settings, eventos
 src/api.ts        rotas /api/* (consultas no D1, CSV)
 web/              código do painel (React + Kumo) → build em public/
+web/src/i18n.ts   idioma da interface (PT/EN), formatos e nomes de países
 public/           saída do build (não editar à mão)
 ```

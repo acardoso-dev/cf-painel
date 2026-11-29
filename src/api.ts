@@ -1,5 +1,6 @@
 // Rotas /api/* do painel. Tudo lido do D1 e sempre filtrado por zone_id.
 
+import { localize } from "./i18n";
 import { intelIp, intelAsn } from "./intel";
 import type { Env } from "./env";
 import { allowedZoneIds, cacheScope, canSeeZone, Forbidden, manualRateLimit, requireAnalyst, type Principal } from "./authz";
@@ -18,6 +19,7 @@ import { fetchAudit } from "./cfaudit";
 import { alertsView, saveAlertCfg, testAlert } from "./alerts";
 import { auditLog, createIpRule, createWafRule, previewWafRule, deleteIpRule, deleteWafRule, updateDns, updateSetting, updateWafRule, writeCatalog } from "./write";
 import { correlateAll, incidentDetail, listIncidents, sankeyReport, setVerdict, updateIncident } from "./incidents";
+import { tr } from "./i18n";
 
 // TTL do cache de respostas (s). A coleta roda a cada 10 min, então 5 min não esconde nada relevante.
 const TTL = { report: 300, list: 60, live: 300 };
@@ -75,8 +77,8 @@ export async function handleApi(req: Request, env: Env, ctx: ExecutionContext, w
     : /\/(summary|hunting|actions|sankey|advanced|events\.csv|explore|explore\.csv|posture|noc|auth-abuse|timeline|graph|geo)$/.test(path) || path.startsWith("/api/ip/") ? TTL.report
     : path.endsWith("/traffic") ? TTL.live
     : path === "/api/me" || req.method !== "GET" ? 0 : TTL.list;
-  if (!ttl) return route(req, env, ctx, who);
-  return withCache(req, ctx, ttl, env.METER, () => route(req, env, ctx, who), cacheScope(who));
+  if (!ttl) return localize(await route(req, env, ctx, who));
+  return withCache(req, ctx, ttl, env.METER, async () => localize(await route(req, env, ctx, who)), cacheScope(who));
 }
 
 async function route(req: Request, env: Env, ctx: ExecutionContext, who: Principal): Promise<Response> {
@@ -106,7 +108,7 @@ async function route(req: Request, env: Env, ctx: ExecutionContext, who: Princip
   // POST /api/sync  (todas as zonas)  |  POST /api/zones/:id/sync
   if (req.method === "POST" && parts[0] === "sync") {
     requireAnalyst(who);
-    if (!allZones) throw new Forbidden("Sincronização geral exige acesso a todas as zonas; sincronize a zona selecionada.");
+    if (!allZones) throw new Forbidden(tr("Sincronização geral exige acesso a todas as zonas; sincronize a zona selecionada."));
     await manualRateLimit(env, who);
     // Executa dentro desta requisição (e do orçamento dela) para o consumo ser medido corretamente.
     const b = await getBudget(env, env.DB);
@@ -116,9 +118,9 @@ async function route(req: Request, env: Env, ctx: ExecutionContext, who: Princip
     return json({
       ok: true,
       message: ev.paused
-        ? "Configuração atualizada. Eventos pausados: cota diária de escrita do D1 perto do limite."
-        : deferred ? `Sincronizado parcialmente; ${deferred} item(ns) ficam para a próxima coleta automática (limite por execução do plano gratuito).`
-        : "Sincronização concluída.",
+        ? tr("Configuração atualizada. Eventos pausados: cota diária de escrita do D1 perto do limite.")
+        : deferred ? tr("Sincronizado parcialmente; {0} item(ns) ficam para a próxima coleta automática (limite por execução do plano gratuito).", [deferred])
+        : tr("Sincronização concluída."),
     }, 200);
   }
 
@@ -135,29 +137,29 @@ async function route(req: Request, env: Env, ctx: ExecutionContext, who: Princip
     }
     if (parts[1] === "correlate" && req.method === "POST") {
       requireAnalyst(who);
-      if (!allZones) throw new Forbidden("Correlação manual exige acesso a todas as zonas.");
+      if (!allZones) throw new Forbidden(tr("Correlação manual exige acesso a todas as zonas."));
       await manualRateLimit(env, who);
       return json({ ok: true, result: await correlateAll(env, env.METER) });
     }
     const id = Number(parts[1]);
-    if (!Number.isInteger(id) || id <= 0) return json({ error: "id inválido" }, 400);
+    if (!Number.isInteger(id) || id <= 0) return json({ error: tr("id inválido") }, 400);
     const owner = await db.prepare("SELECT zone_id FROM incidents WHERE id = ?").bind(id).first<{ zone_id: string }>();
-    if (!owner || !canSeeZone(allowed, owner.zone_id)) return json({ error: "incidente não encontrado" }, 404);
+    if (!owner || !canSeeZone(allowed, owner.zone_id)) return json({ error: tr("incidente não encontrado") }, 404);
     if (parts.length === 2 && req.method === "GET") {
       const d = await incidentDetail(env, id);
-      return d ? json(d) : json({ error: "incidente não encontrado" }, 404);
+      return d ? json(d) : json({ error: tr("incidente não encontrado") }, 404);
     }
     if (req.method !== "GET") requireAnalyst(who);
     if (parts.length === 2 && req.method === "PATCH") return updateIncident(env, id, who.email, await readBody());
     if (parts[2] === "verdict" && req.method === "POST") return setVerdict(env, id, who.email, await readBody());
-    return json({ error: "rota não encontrada" }, 404);
+    return json({ error: tr("rota não encontrada") }, 404);
   }
 
   // Configurações do painel (menu global) e auditoria
   const readJson = async () => {
     const t = await req.text();
     if (t.length > 25_000) throw Object.assign(new Error("corpo grande demais"), { status: 413 });
-    try { return JSON.parse(t || "{}"); } catch { throw Object.assign(new Error("JSON inválido"), { status: 400 }); }
+    try { return JSON.parse(t || "{}"); } catch { throw Object.assign(new Error(tr("JSON inválido")), { status: 400 }); }
   };
   if (parts[0] === "config") {
     requireAnalyst(who);
@@ -166,7 +168,7 @@ async function route(req: Request, env: Env, ctx: ExecutionContext, who: Princip
     }
     if (parts.length === 2 && req.method === "PUT") return json(await saveConfig(env, who, parts[1], (await readJson()).value));
     if (parts.length === 2 && req.method === "DELETE") return json(await resetConfig(env, who, parts[1]));
-    return json({ error: "rota não encontrada" }, 404);
+    return json({ error: tr("rota não encontrada") }, 404);
   }
   if (parts[0] === "audit" && req.method === "GET") { requireAnalyst(who); return json(await auditLog(env, allowed, url.searchParams)); }
   if (parts[0] === "write" && parts[1] === "catalog") return json(writeCatalog(env));
@@ -181,17 +183,17 @@ async function route(req: Request, env: Env, ctx: ExecutionContext, who: Princip
   }
   if (parts[0] === "cf-audit") {
     requireAnalyst(who);
-    if ((await allowedZoneIds(env, who)) !== null) throw new Forbidden("O log da conta só está disponível para quem vê todas as zonas.");
+    if ((await allowedZoneIds(env, who)) !== null) throw new Forbidden(tr("O log da conta só está disponível para quem vê todas as zonas."));
     return json(await fetchAudit(env, clampInt(new URL(req.url).searchParams.get("days"), 3, 1, 30)));
   }
   if (parts[0] === "alerts") {
     requireAnalyst(who);
     if (parts.length === 1 && req.method === "GET") return json(await alertsView(env));
     // Trocar canais ou testar envia mensagens para fora: só quem vê todas as zonas.
-    if (!allZones) throw new Forbidden("Só quem vê todas as zonas pode alterar os alertas.");
+    if (!allZones) throw new Forbidden(tr("Só quem vê todas as zonas pode alterar os alertas."));
     if (parts.length === 1 && req.method === "PUT") return json(await saveAlertCfg(env, who.email, await readJson()));
     if (parts[1] === "test" && req.method === "POST") return json(await testAlert(env, who.email, String((await readJson()).channel || "all")));
-    return json({ error: "rota não encontrada" }, 404);
+    return json({ error: tr("rota não encontrada") }, 404);
   }
   if (parts[0] === "token" && req.method === "GET") {
     requireAnalyst(who);
@@ -211,10 +213,10 @@ async function route(req: Request, env: Env, ctx: ExecutionContext, who: Princip
     } catch (e) { return json({ error: (e as Error).message }, 400); }
   }
 
-  if (parts[0] !== "zones" || !parts[1]) return json({ error: "rota não encontrada" }, 404);
+  if (parts[0] !== "zones" || !parts[1]) return json({ error: tr("rota não encontrada") }, 404);
   const zoneId = parts[1];
   if (!/^[a-f0-9]{32}$/.test(zoneId) || !canSeeZone(allowed, zoneId) || !(await zoneExists(env, zoneId))) {
-    return json({ error: "zona não encontrada ou fora do escopo" }, 404);
+    return json({ error: tr("zona não encontrada ou fora do escopo") }, 404);
   }
   const sub = parts[2] ?? "";
   const p = url.searchParams;
@@ -231,20 +233,20 @@ async function route(req: Request, env: Env, ctx: ExecutionContext, who: Princip
     if (kind === "waf-rules" && req.method === "PATCH" && target) return json(await updateWafRule(env, who, zoneId, target, await readJson()));
     if (kind === "settings" && req.method === "PATCH" && target) return json(await updateSetting(env, who, zoneId, target, await readJson()));
     if (kind === "dns" && req.method === "PATCH" && target) return json(await updateDns(env, who, zoneId, target, await readJson()));
-    return json({ error: "rota não encontrada" }, 404);
+    return json({ error: tr("rota não encontrada") }, 404);
   }
 
   if (req.method === "POST" && sub === "sync") {
     requireAnalyst(who);
     await manualRateLimit(env, who);
     await syncOneZone(env, zoneId);
-    return json({ ok: true, message: "Sincronização da zona concluída." }, 200);
+    return json({ ok: true, message: tr("Sincronização da zona concluída.") }, 200);
   }
 
   if (req.method === "POST" && sub === "exposure") {
     requireAnalyst(who);
     const last = await db.prepare("SELECT last_run FROM exposure_scan WHERE zone_id = ?").bind(zoneId).first<{ last_run: string }>().catch(() => null);
-    if (last && Date.now() - Date.parse(last.last_run) < 300_000) throw new Forbidden("Última varredura há menos de 5 minutos.");
+    if (last && Date.now() - Date.parse(last.last_run) < 300_000) throw new Forbidden(tr("Última varredura há menos de 5 minutos."));
     await manualRateLimit(env, who);
     await scanZone(env, zoneId, { dohCap: 20, ctPages: 3 });
     return json(await exposureView(env, zoneId), 200);
@@ -258,7 +260,7 @@ async function route(req: Request, env: Env, ctx: ExecutionContext, who: Princip
       if (req.method === "POST" && !parts[4]) return json(await saveQuery(env, zoneId, who.email, await readJson()));
       if (req.method === "DELETE" && parts[4]) return json({ ok: await deleteSaved(env, zoneId, decodeURIComponent(parts[4])) });
     } catch (e) { if (e instanceof QueryError) return json({ error: e.message }, 400); throw e; }
-    return json({ error: "rota não encontrada" }, 404);
+    return json({ error: tr("rota não encontrada") }, 404);
   }
   if (sub === "explore" && parts[3] === "schema") return json(schemaInfo());
 
@@ -293,7 +295,7 @@ async function route(req: Request, env: Env, ctx: ExecutionContext, who: Princip
       const h = clampInt(p.get("hours"), 24, 1, 24 * 90);
       await guardReport(env, env.DB, [zoneId], h, 3);
       const cc = (p.get("country") || "").toUpperCase();
-      if (cc && !/^[A-Z0-9]{2}$/.test(cc)) throw Object.assign(new Error("País inválido."), { status: 400 });
+      if (cc && !/^[A-Z0-9]{2}$/.test(cc)) throw Object.assign(new Error(tr("País inválido.")), { status: 400 });
       return json(await geoReport(env, zoneId, { hours: h, country: cc || null }));
     }
     case "posture":
@@ -436,7 +438,7 @@ async function route(req: Request, env: Env, ctx: ExecutionContext, who: Princip
       });
     }
   }
-  return json({ error: "rota não encontrada" }, 404);
+  return json({ error: tr("rota não encontrada") }, 404);
 }
 
 function safeParse(s: string) { try { return JSON.parse(s); } catch { return s; } }

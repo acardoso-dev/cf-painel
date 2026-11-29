@@ -12,6 +12,7 @@ import { nowIso } from "./env";
 import { FLAG, MITIGATION_ACTIONS, TECHNIQUES, sqlList, uaTool } from "./hunting";
 import { guardReport, type Meter } from "./usage";
 import { backfillHunting } from "./sync";
+import { tr } from "./i18n";
 
 const MIT = `e.action IN (${sqlList(MITIGATION_ACTIONS)})`;
 const F = (f: number) => `(COALESCE(e.hunt_flags,0) & ${f}) > 0`;
@@ -57,9 +58,9 @@ function techniquesOf(a: { mitre: string | null; login: number; events: number }
 
 function describe(kind: "ip" | "campaign", a: { techniques: string[]; key: string; tool: string | null; ipCount: number; asn_desc: string | null }) {
   const names = a.techniques.map((t) => TECHNIQUES[t]?.name).filter(Boolean);
-  const what = names.length ? names.slice(0, 2).join(" e ") : "Atividade suspeita";
-  if (kind === "ip") return `${what} a partir de ${a.key}`;
-  return `${what}: campanha de ${a.ipCount} IPs (${a.asn_desc || "ASN " + a.key.split("|")[0]}${a.tool ? ", " + a.tool : ""})`;
+  const what = names.length ? names.slice(0, 2).join(tr(" e ")) : tr("Atividade suspeita");
+  if (kind === "ip") return tr("{0} a partir de {1}", [what, a.key]);
+  return tr("{0}: campanha de {1} IPs ({2}{3})", [what, a.ipCount, a.asn_desc || "ASN " + a.key.split("|")[0], a.tool ? ", " + a.tool : ""]);
 }
 
 // ===================================================================== correlação
@@ -167,7 +168,7 @@ export async function correlateZone(env: Env, zoneId: string, m?: Meter) {
         now, ex.id));
       if (sev !== ex.severity) {
         stmts.push(db.prepare("INSERT INTO incident_activity (incident_id, at, actor, type, text) VALUES (?,?,?,?,?)")
-          .bind(ex.id, now, "sistema", "updated", `Severidade elevada de ${ex.severity} para ${sev} por nova atividade.`));
+          .bind(ex.id, now, "sistema", "updated", tr("Severidade elevada de {0} para {1} por nova atividade.", [ex.severity, sev])));
       }
       updated++;
     } else {
@@ -180,7 +181,7 @@ export async function correlateZone(env: Env, zoneId: string, m?: Meter) {
       stmts.push(db.prepare(
         `INSERT INTO incident_activity (incident_id, at, actor, type, text)
          VALUES ((SELECT MAX(id) FROM incidents WHERE zone_id = ? AND kind = ? AND corr_key = ?), ?, 'sistema', 'created', ?)`,
-      ).bind(zoneId, c.kind, c.key, now, `Incidente criado pela correlação ${c.kind === "ip" ? "por IP" : "por ASN + ferramenta"}.`));
+      ).bind(zoneId, c.kind, c.key, now, tr("Incidente criado pela correlação {0}.", [c.kind === "ip" ? "por IP" : "por ASN + ferramenta"])));
       created++;
     }
   }
@@ -189,7 +190,7 @@ export async function correlateZone(env: Env, zoneId: string, m?: Meter) {
      ON CONFLICT(zone_id, kind) DO UPDATE SET last_ts = excluded.last_ts, last_run = excluded.last_run, last_error = NULL`,
   ).bind(zoneId, to, now));
   for (let i = 0; i < stmts.length; i += 250) await db.batch(stmts.slice(i, i + 250));
-  if (m && (created || updated)) m.notes.push(`Correlação: ${created} incidente(s) novo(s), ${updated} atualizado(s).`);
+  if (m && (created || updated)) m.notes.push(tr("Correlação: {0} incidente(s) novo(s), {1} atualizado(s).", [created, updated]));
   return { created, updated };
 }
 
@@ -201,7 +202,7 @@ export async function correlateAll(env: Env, m?: Meter) {
   for (const z of zones) {
     if (m && m.left() < 5) { out[z.name] = "adiado"; continue; }
     try { out[z.name] = await correlateZone(env, z.id, m); }
-    catch (e) { out[z.name] = `erro: ${(e as Error).message}`; }
+    catch (e) { out[z.name] = tr("erro: {0}", [(e as Error).message]); }
   }
   return out;
 }
@@ -266,7 +267,7 @@ export async function sankeyReport(env: Env, zoneId: string, kind: string, hours
     for (const r of rows) for (const t of r.mitre.split(",")) {
       flows.push({ path: [`${t} ${TECHNIQUES[t]?.name ?? ""}`.trim(), r.host || "—", r.outcome], n: r.n });
     }
-    return buildSankey(flows, ["Técnica", "Host", "Desfecho"], [8, 10, 3]);
+    return buildSankey(flows, [tr("Técnica"), "Host", "Desfecho"], [8, 10, 3]);
   }
   if (kind === "product") {
     const rows = (await db.prepare(
@@ -275,7 +276,7 @@ export async function sankeyReport(env: Env, zoneId: string, kind: string, hours
               ELSE 'Origem ' || (e.origin_status / 100) || 'xx' END AS origin, COUNT(*) AS n
        FROM security_events e WHERE e.zone_id = ? AND e.datetime >= ? GROUP BY 1, 2, 3`,
     ).bind(zoneId, since).all<{ source: string; action: string; origin: string; n: number }>()).results;
-    return buildSankey(rows.map((r) => ({ path: [r.source, r.action, r.origin], n: r.n })), ["Produto", "Ação", "Origem"], [8, 8, 6]);
+    return buildSankey(rows.map((r) => ({ path: [r.source, r.action, r.origin], n: r.n })), [tr("Produto"), tr("Ação"), tr("Origem")], [8, 8, 6]);
   }
   // origin (padrão): país → ASN → host → desfecho
   const rows = (await db.prepare(
@@ -285,7 +286,7 @@ export async function sankeyReport(env: Env, zoneId: string, kind: string, hours
   ).bind(zoneId, since).all<{ country: string; asn: string; asn_desc: string | null; host: string; outcome: string; n: number }>()).results;
   return buildSankey(
     rows.map((r) => ({ path: [r.country, `AS${r.asn}${r.asn_desc ? " " + r.asn_desc.slice(0, 24) : ""}`, r.host, r.outcome], n: r.n })),
-    ["País", "ASN", "Host", "Desfecho"], [8, 10, 10, 3],
+    [tr("País"), "ASN", "Host", "Desfecho"], [8, 10, 10, 3],
   );
 }
 
@@ -381,13 +382,13 @@ export async function incidentDetail(env: Env, id: number) {
     incident: { ...inc, ips, hosts, techniques: String(inc.techniques || "").split(",").filter(Boolean) },
     bucket: bucketLen === 13 ? "hour" : "10min",
     alerts: alerts.results, timeline: timeline.results,
-    graph: buildSankey(flowRows, ["IP", "Host", "Regra", "Desfecho"], [12, 10, 10, 3]),
+    graph: buildSankey(flowRows, ["IP", "Host", tr("Regra"), tr("Desfecho")], [12, 10, 10, 3]),
     assets: assets.results, paths: paths.results,
     evidence: { ips: evIps.results, uris: evUris.results, uas: evUas.results },
     verdicts: verdicts.results, activity: activity.results, similar: similar.results,
     response: {
       blockRule,
-      note: "O token do painel é somente leitura. Copie a expressão para uma custom rule (ação Block ou Managed Challenge) no painel da Cloudflare ou peça aos administradores.",
+      note: tr("O token do painel é somente leitura. Copie a expressão para uma custom rule (ação Block ou Managed Challenge) no painel da Cloudflare ou peça aos administradores."),
     },
     techniquesInfo: String(inc.techniques || "").split(",").filter(Boolean).map((t: string) => TECHNIQUES[t]).filter(Boolean),
   };
@@ -396,13 +397,13 @@ export async function incidentDetail(env: Env, id: number) {
 const STATUS = ["new", "active", "resolved"];
 const CLASS = ["true_positive", "false_positive", "informational", ""];
 const VERDICT = ["malicious", "suspicious", "clean", ""];
-const STATUS_PT: Record<string, string> = { new: "Novo", active: "Em andamento", resolved: "Resolvido" };
-const CLASS_PT: Record<string, string> = { true_positive: "Verdadeiro positivo", false_positive: "Falso positivo", informational: "Informativo", "": "sem classificação" };
+const STATUS_PT: Record<string, string> = { new: tr("Novo"), active: tr("Em andamento"), resolved: tr("Resolvido") };
+const CLASS_PT: Record<string, string> = { true_positive: tr("Verdadeiro positivo"), false_positive: tr("Falso positivo"), informational: tr("Informativo"), "": tr("sem classificação") };
 
 export async function updateIncident(env: Env, id: number, actor: string, body: any) {
   const db = env.DB;
   const inc = await db.prepare("SELECT * FROM incidents WHERE id = ?").bind(id).first<any>();
-  if (!inc) return json({ error: "incidente não encontrado" }, 404);
+  if (!inc) return json({ error: tr("incidente não encontrado") }, 404);
   const now = nowIso();
   const sets: string[] = [];
   const args: unknown[] = [];
@@ -411,19 +412,19 @@ export async function updateIncident(env: Env, id: number, actor: string, body: 
     "INSERT INTO incident_activity (incident_id, at, actor, type, text) VALUES (?,?,?,?,?)").bind(id, now, actor, type, text.slice(0, 2000)));
 
   if (body.status !== undefined && body.status !== inc.status) {
-    if (!STATUS.includes(body.status)) return json({ error: "status inválido" }, 400);
+    if (!STATUS.includes(body.status)) return json({ error: tr("status inválido") }, 400);
     sets.push("status = ?"); args.push(body.status);
-    act("status", `Status: ${STATUS_PT[inc.status]} → ${STATUS_PT[body.status]}`);
+    act("status", tr("Status: {0} → {1}", [STATUS_PT[inc.status], STATUS_PT[body.status]]));
   }
   if (body.classification !== undefined && (body.classification || null) !== inc.classification) {
-    if (!CLASS.includes(body.classification)) return json({ error: "classificação inválida" }, 400);
+    if (!CLASS.includes(body.classification)) return json({ error: tr("classificação inválida") }, 400);
     sets.push("classification = ?"); args.push(body.classification || null);
-    act("classification", `Classificação: ${CLASS_PT[body.classification || ""]}`);
+    act("classification", tr("Classificação: {0}", [CLASS_PT[body.classification || ""]]));
   }
   if (body.assigned_to !== undefined && (body.assigned_to || null) !== inc.assigned_to) {
     const who = String(body.assigned_to || "").trim().slice(0, 120);
     sets.push("assigned_to = ?"); args.push(who || null);
-    act("assign", who ? `Atribuído a ${who}` : "Atribuição removida");
+    act("assign", who ? tr("Atribuído a {0}", [who]) : tr("Atribuição removida"));
   }
   if (body.comment) act("comment", String(body.comment));
   if (!sets.length && !acts.length) return json({ ok: true, changed: false });
@@ -438,10 +439,10 @@ export async function setVerdict(env: Env, id: number, actor: string, body: any)
   const type = String(body.entity_type || "");
   const value = String(body.value || "").slice(0, 2000);
   const verdict = String(body.verdict ?? "");
-  if (!["ip", "uri", "ua"].includes(type) || !value || !VERDICT.includes(verdict)) return json({ error: "veredito inválido" }, 400);
+  if (!["ip", "uri", "ua"].includes(type) || !value || !VERDICT.includes(verdict)) return json({ error: tr("veredito inválido") }, 400);
   const db = env.DB;
   const now = nowIso();
-  const label: Record<string, string> = { malicious: "Malicioso", suspicious: "Suspeito", clean: "Limpo", "": "sem veredito" };
+  const label: Record<string, string> = { malicious: "Malicioso", suspicious: "Suspeito", clean: "Limpo", "": tr("sem veredito") };
   await db.batch([
     verdict
       ? db.prepare(`INSERT INTO evidence_verdicts (incident_id, entity_type, value, verdict, set_by, at) VALUES (?,?,?,?,?,?)
@@ -449,7 +450,7 @@ export async function setVerdict(env: Env, id: number, actor: string, body: any)
           .bind(id, type, value, verdict, actor, now)
       : db.prepare("DELETE FROM evidence_verdicts WHERE incident_id = ? AND entity_type = ? AND value = ?").bind(id, type, value),
     db.prepare("INSERT INTO incident_activity (incident_id, at, actor, type, text) VALUES (?,?,?,?,?)")
-      .bind(id, now, actor, "verdict", `Veredito de ${type.toUpperCase()} ${value.slice(0, 120)}: ${label[verdict]}`),
+      .bind(id, now, actor, "verdict", tr("Veredito de {0} {1}: {2}", [type.toUpperCase(), value.slice(0, 120), label[verdict]])),
   ]);
   return json({ ok: true });
 }

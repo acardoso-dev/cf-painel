@@ -4,6 +4,7 @@ import { ListChecksIcon, PlusIcon, TrashIcon } from "@phosphor-icons/react";
 import { Change, Confirm, IpRuleDialog, MODE_PT, TARGET_PT, useCanWrite, useWrite, WafRuleDialog, WriteHint } from "./write";
 import { api, fmtDt, fmtN, PHASE_LABELS, type Filters, type IpRule, type Rule, type Ruleset } from "./lib";
 import { ActionBadge, ErrorBanner, Loading, Mono, useApi } from "./ui";
+import { tr } from "./i18n";
 
 interface RulesData { rulesets: Ruleset[]; rules: Rule[]; ip_access_rules: IpRule[] }
 
@@ -38,9 +39,9 @@ export function Rules({ zoneId, onFilter }: { zoneId: string; onFilter: (f: Filt
       <IpRuleDialog open={newIp} onOpenChange={setNewIp} zoneId={zoneId} onDone={done} />
       <WafRuleDialog open={newWaf} onOpenChange={setNewWaf} zoneId={zoneId} onDone={done} />
       <Confirm open={!!pending} onOpenChange={(o) => !o && setPending(null)}
-        title={pending?.kind === "delete-ip" ? "Remover regra de IP?" : pending?.kind === "delete-waf" ? "Remover regra do WAF?" : "Alterar regra do WAF?"}
+        title={pending?.kind === "delete-ip" ? tr("Remover regra de IP?") : pending?.kind === "delete-waf" ? tr("Remover regra do WAF?") : tr("Alterar regra do WAF?")}
         danger={pending?.kind === "delete-ip" || pending?.kind === "delete-waf" || (pending?.kind === "rule" && (!pending.enabled || pending.action === "log"))}
-        confirmLabel={pending?.kind === "delete-ip" || pending?.kind === "delete-waf" ? "Remover" : "Aplicar"}
+        confirmLabel={pending?.kind === "delete-ip" || pending?.kind === "delete-waf" ? tr("Remover") : tr("Aplicar")}
         onConfirm={async () => {
           if (!pending) return;
           if (pending.kind === "delete-ip") await write(`/api/zones/${zoneId}/write/ip-rules/${pending.rule.id}`, "DELETE");
@@ -60,18 +61,18 @@ export function Rules({ zoneId, onFilter }: { zoneId: string; onFilter: (f: Filt
         {pending?.kind === "rule" && (
           <>
             <Text bold>{pending.rule.description || pending.rule.id}</Text>
-            {pending.action !== pending.rule.action && <Change label="Ação" from={MODE_PT[pending.rule.action || ""] || pending.rule.action} to={MODE_PT[pending.action] || pending.action} />}
-            {pending.enabled !== !!pending.rule.enabled && <Change label="Estado" from={pending.rule.enabled ? "ativa" : "desativada"} to={pending.enabled ? "ativa" : "desativada"} />}
+            {pending.action !== pending.rule.action && <Change label={tr("Ação")} from={MODE_PT[pending.rule.action || ""] || pending.rule.action} to={MODE_PT[pending.action] || pending.action} />}
+            {pending.enabled !== !!pending.rule.enabled && <Change label={tr("Estado")} from={pending.rule.enabled ? "ativa" : "desativada"} to={pending.enabled ? "ativa" : "desativada"} />}
             {pending.action !== pending.rule.action && pending.rule.action === "skip" && (
-              <Text variant="secondary" size="sm">Os parâmetros do skip serão removidos.</Text>
+              <Text variant="secondary" size="sm">{tr("Os parâmetros do skip serão removidos.")}</Text>
             )}
           </>
         )}
       </Confirm>
       {zoneRs.length === 0 && (
         <LayerCard>
-          <Empty icon={<ListChecksIcon size={40} />} title="Nenhum ruleset de zona" description="Esta zona não tem regras próprias ou o token não tem permissão de leitura." />
-          {can && <div className="flex justify-center pb-4"><Button size="sm" variant="primary" icon={<PlusIcon />} onClick={() => setNewWaf(true)}>Criar primeira regra do WAF</Button></div>}
+          <Empty icon={<ListChecksIcon size={40} />} title={tr("Nenhum ruleset de zona")} description={tr("Esta zona não tem regras próprias ou o token não tem permissão de leitura.")} />
+          {can && <div className="flex justify-center pb-4"><Button size="sm" variant="primary" icon={<PlusIcon />} onClick={() => setNewWaf(true)}>{tr("Criar primeira regra do WAF")}</Button></div>}
         </LayerCard>
       )}
 
@@ -84,28 +85,28 @@ export function Rules({ zoneId, onFilter }: { zoneId: string; onFilter: (f: Filt
               <div className="flex items-center gap-2">
                 <Text variant="mono-secondary">{rs.phase} · v{rs.version || "?"} · {fmtDt(rs.last_updated)}</Text>
                 {can && rs.phase === "http_request_firewall_custom" && (
-                  <Button size="xs" variant="primary" icon={<PlusIcon />} onClick={() => setNewWaf(true)}>Nova regra</Button>
+                  <Button size="xs" variant="primary" icon={<PlusIcon />} onClick={() => setNewWaf(true)}>{tr("Nova regra")}</Button>
                 )}
               </div>
             </LayerCard.Secondary>
             <LayerCard.Primary className="flex flex-col divide-y divide-kumo-hairline">
-              {rules.length === 0 ? <Text variant="secondary">Nenhuma regra neste ruleset.</Text> : rules.map((r) => (
+              {rules.length === 0 ? <Text variant="secondary">{tr("Nenhuma regra neste ruleset.")}</Text> : rules.map((r) => (
                 <div key={r.id} className="grid grid-cols-[2rem_minmax(0,1fr)_auto] gap-3 py-3 first:pt-0 last:pb-0">
                   <Text variant="mono-secondary">#{r.position}</Text>
                   <div className="min-w-0">
-                    <Text bold>{r.description || <span className="text-kumo-subtle">(sem descrição)</span>}</Text>
+                    <Text bold>{r.description || <span className="text-kumo-subtle">{tr("(sem descrição)")}</span>}</Text>
                     <pre className="mt-1.5 overflow-x-auto whitespace-pre-wrap break-words rounded-md bg-kumo-recessed px-3 py-2 font-mono text-xs text-kumo-default">
                       {r.expression}
                     </pre>
                     {r.action_parameters && (
                       <details className="mt-1.5">
-                        <summary className="cursor-pointer text-xs text-kumo-subtle">Parâmetros da ação</summary>
+                        <summary className="cursor-pointer text-xs text-kumo-subtle">{tr("Parâmetros da ação")}</summary>
                         <pre className="mt-1 overflow-x-auto rounded-md bg-kumo-recessed px-3 py-2 font-mono text-xs">{pretty(r.action_parameters)}</pre>
                       </details>
                     )}
                     {r.ratelimit && (
                       <details className="mt-1.5">
-                        <summary className="cursor-pointer text-xs text-kumo-subtle">Rate limit</summary>
+                        <summary className="cursor-pointer text-xs text-kumo-subtle">{tr("Rate limit")}</summary>
                         <pre className="mt-1 overflow-x-auto rounded-md bg-kumo-recessed px-3 py-2 font-mono text-xs">{pretty(r.ratelimit)}</pre>
                       </details>
                     )}
@@ -113,7 +114,7 @@ export function Rules({ zoneId, onFilter }: { zoneId: string; onFilter: (f: Filt
                   <div className="flex flex-col items-end gap-1.5">
                     {can && rs.phase === "http_request_firewall_custom" && catalog ? (
                       <>
-                        <Select aria-label="Ação da regra" size="xs" className="w-40" value={r.action || ""}
+                        <Select aria-label={tr("Ação da regra")} size="xs" className="w-40" value={r.action || ""}
                           items={Object.fromEntries([...new Set([r.action || "", ...catalog.wafActions])].filter(Boolean).map((a) => [a, MODE_PT[a] || a]))}
                           onValueChange={(v) => v !== r.action && setPending({ kind: "rule", rule: r, enabled: !!r.enabled, action: String(v) })} />
                         <Switch size="sm" label={r.enabled ? "Ativa" : "Desativada"} controlFirst={false} checked={!!r.enabled}
@@ -125,12 +126,12 @@ export function Rules({ zoneId, onFilter }: { zoneId: string; onFilter: (f: Filt
                         <Badge variant={r.enabled ? "success" : "neutral"} appearance="dot">{r.enabled ? "Ativa" : "Desativada"}</Badge>
                       </>
                     )}
-                    <Text variant="secondary" size="xs">{fmtN(r.hits_7d)} hits/7d</Text>
+                    <Text variant="secondary" size="xs">{fmtN(r.hits_7d)} {tr("hits/7d")}</Text>
                     {can && rs.phase === "http_request_firewall_custom" && (
-                      <Button size="xs" variant="ghost" icon={<TrashIcon />} onClick={() => setPending({ kind: "delete-waf", rule: r })}>Remover</Button>
+                      <Button size="xs" variant="ghost" icon={<TrashIcon />} onClick={() => setPending({ kind: "delete-waf", rule: r })}>{tr("Remover")}</Button>
                     )}
                     {r.hits_7d > 0 && (
-                      <Button size="xs" variant="ghost" onClick={() => onFilter({ rule: r.id }, 168)}>Ver eventos</Button>
+                      <Button size="xs" variant="ghost" onClick={() => onFilter({ rule: r.id }, 168)}>{tr("Ver eventos")}</Button>
                     )}
                   </div>
                 </div>
@@ -142,18 +143,18 @@ export function Rules({ zoneId, onFilter }: { zoneId: string; onFilter: (f: Filt
 
       <LayerCard>
         <LayerCard.Secondary className="flex flex-wrap items-center justify-between gap-2">
-          <span>IP Access Rules</span>
+          <span>{tr("IP Access Rules")}</span>
           <div className="flex items-center gap-2">
-            <Text variant="mono-secondary">{data.ip_access_rules.length} regras</Text>
-            {can && <Button size="xs" variant="primary" icon={<PlusIcon />} onClick={() => setNewIp(true)}>Nova regra</Button>}
+            <Text variant="mono-secondary">{data.ip_access_rules.length} {tr("regras")}</Text>
+            {can && <Button size="xs" variant="primary" icon={<PlusIcon />} onClick={() => setNewIp(true)}>{tr("Nova regra")}</Button>}
           </div>
         </LayerCard.Secondary>
         <LayerCard.Primary className={data.ip_access_rules.length ? "p-0" : ""}>
-          {data.ip_access_rules.length === 0 ? <Text variant="secondary">Nenhuma IP Access Rule.</Text> : (
+          {data.ip_access_rules.length === 0 ? <Text variant="secondary">{tr("Nenhuma IP Access Rule.")}</Text> : (
             <Table>
               <Table.Header><Table.Row>
-                <Table.Head>Modo</Table.Head><Table.Head>Alvo</Table.Head><Table.Head>Valor</Table.Head>
-                <Table.Head>Escopo</Table.Head><Table.Head>Notas</Table.Head><Table.Head>Modificada</Table.Head>{can && <Table.Head />}
+                <Table.Head>{tr("Modo")}</Table.Head><Table.Head>{tr("Alvo")}</Table.Head><Table.Head>{tr("Valor")}</Table.Head>
+                <Table.Head>{tr("Escopo")}</Table.Head><Table.Head>{tr("Notas")}</Table.Head><Table.Head>{tr("Modificada")}</Table.Head>{can && <Table.Head />}
               </Table.Row></Table.Header>
               <Table.Body>
                 {data.ip_access_rules.map((r) => (
@@ -167,9 +168,9 @@ export function Rules({ zoneId, onFilter }: { zoneId: string; onFilter: (f: Filt
                     {can && (
                       <Table.Cell>
                         {r.scope === "zone" || !r.scope ? (
-                          <Button size="xs" variant="ghost" shape="square" aria-label="Remover regra" icon={<TrashIcon />}
+                          <Button size="xs" variant="ghost" shape="square" aria-label={tr("Remover regra")} icon={<TrashIcon />}
                             onClick={() => setPending({ kind: "delete-ip", rule: r })} />
-                        ) : <Text variant="secondary" size="xs">conta</Text>}
+                        ) : <Text variant="secondary" size="xs">{tr("conta")}</Text>}
                       </Table.Cell>
                     )}
                   </Table.Row>
@@ -182,11 +183,11 @@ export function Rules({ zoneId, onFilter }: { zoneId: string; onFilter: (f: Filt
 
       {managed.length > 0 && (
         <LayerCard>
-          <LayerCard.Secondary>Rulesets gerenciados disponíveis</LayerCard.Secondary>
+          <LayerCard.Secondary>{tr("Rulesets gerenciados disponíveis")}</LayerCard.Secondary>
           <LayerCard.Primary className="p-0">
             <Table>
               <Table.Header><Table.Row>
-                <Table.Head>Nome</Table.Head><Table.Head>Fase</Table.Head><Table.Head>Tipo</Table.Head><Table.Head>Versão</Table.Head>
+                <Table.Head>{tr("Nome")}</Table.Head><Table.Head>{tr("Fase")}</Table.Head><Table.Head>{tr("Tipo")}</Table.Head><Table.Head>{tr("Versão")}</Table.Head>
               </Table.Row></Table.Header>
               <Table.Body>
                 {managed.map((r) => (

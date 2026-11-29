@@ -4,6 +4,7 @@ import { CheckCircleIcon, InfoIcon, WarningCircleIcon, WarningIcon } from "@phos
 import { ago, api, fmtDt, fmtN } from "./lib";
 import { DataTable, ErrorBanner, Kpi, Loading, Mono, Section, useApi } from "./ui";
 import { MultiSeries } from "./charts";
+import { tr, tx } from "./i18n";
 
 export interface BudgetInfo {
   limits: { readsPerDay: number; writesPerDay: number; maxDbBytes: number; share: number; subrequests: number; maxEventsPerRun: number; maxLagHours: number; minKeepHours: number };
@@ -30,7 +31,7 @@ const mb = (b: number | null | undefined) => (b ? `${(b / 1048576).toFixed(1)} M
 const isGap = (e: string | null) => !!e && e.startsWith("Lacuna");
 
 export const INGEST_LABEL: Record<BudgetInfo["ingest"], string> = {
-  full: "Normal", economy: "Econômico (só mitigados/suspeitos)", paused: "Pausado até 00:00 UTC",
+  full: "Normal", economy: tr("Econômico (só mitigados/suspeitos)"), paused: tr("Pausado até 00:00 UTC"),
 };
 
 function meterTone(p: number) {
@@ -68,94 +69,94 @@ export function Health({ dark }: { dark: boolean }) {
   return (
     <div className="flex flex-col gap-4">
       {problems.length === 0 ? (
-        <Banner icon={<CheckCircleIcon weight="fill" />} title="Coleta saudável" description="Todas as zonas foram coletadas recentemente e sem erros." />
+        <Banner icon={<CheckCircleIcon weight="fill" />} title={tr("Coleta saudável")} description={tr("Todas as zonas foram coletadas recentemente e sem erros.")} />
       ) : (
-        <Banner variant="error" icon={<WarningCircleIcon weight="fill" />} title={`${problems.length} zona(s) com problema ou atraso na coleta`}
+        <Banner variant="error" icon={<WarningCircleIcon weight="fill" />} title={tr("{0} zona(s) com problema ou atraso na coleta", [problems.length])}
           description={problems.map((z) => z.name).join(", ")} />
       )}
 
       <Section
-        title="Cotas do plano gratuito (hoje, UTC)"
-        description={`Os limites do D1 são da conta inteira; o painel se limita a ${Math.round(L.share * 100)}% deles (USAGE_SHARE) para sobrar espaço aos seus outros projetos. Ao passar do limite no plano gratuito as consultas falham até 00:00 UTC — não há cobrança.`}
+        title={tr("Cotas do plano gratuito (hoje, UTC)")}
+        description={tr("Os limites do D1 são da conta inteira; o painel se limita a {0}% deles (USAGE_SHARE) para sobrar espaço aos seus outros projetos. Ao passar do limite no plano gratuito as consultas falham até 00:00 UTC — não há cobrança.", [Math.round(L.share * 100)])}
       >
         <div className="grid grid-cols-1 gap-5 md:grid-cols-3">
           <div>
-            <Meter label="Linhas lidas (D1)" value={Math.min(100, b.readPct * 100)} indicatorClassName={meterTone(b.readPct)}
+            <Meter label={tr("Linhas lidas (D1)")} value={Math.min(100, b.readPct * 100)} indicatorClassName={meterTone(b.readPct)}
               customValue={`${fmtN(b.usage.rows_read)} / ${fmtN(b.readsCap)}`} />
-            <Text variant="secondary" size="xs">Limite da conta: {fmtN(L.readsPerDay)}/dia · relatórios suspensos em 90%</Text>
+            <Text variant="secondary" size="xs">{tr("Limite da conta:")} {fmtN(L.readsPerDay)}{tr("/dia · relatórios suspensos em 90%")}</Text>
           </div>
           <div>
-            <Meter label="Linhas escritas (D1)" value={Math.min(100, b.writePct * 100)} indicatorClassName={meterTone(b.writePct)}
+            <Meter label={tr("Linhas escritas (D1)")} value={Math.min(100, b.writePct * 100)} indicatorClassName={meterTone(b.writePct)}
               customValue={`${fmtN(b.usage.rows_written)} / ${fmtN(b.writesCap)}`} />
-            <Text variant="secondary" size="xs">Limite da conta: {fmtN(L.writesPerDay)}/dia · econômico em 50%, pausa em 85%</Text>
+            <Text variant="secondary" size="xs">{tr("Limite da conta:")} {fmtN(L.writesPerDay)}{tr("/dia · econômico em 50%, pausa em 85%")}</Text>
           </div>
           <div>
-            <Meter label="Tamanho do banco" value={Math.min(100, (b.sizePct || 0) * 100)} indicatorClassName={meterTone(b.sizePct || 0)}
+            <Meter label={tr("Tamanho do banco")} value={Math.min(100, (b.sizePct || 0) * 100)} indicatorClassName={meterTone(b.sizePct || 0)}
               customValue={`${mb(b.size)} / ${mb(L.maxDbBytes)}`} />
-            <Text variant="secondary" size="xs">Limpeza automática dos mais antigos a partir de 75%, até voltar a 65%</Text>
+            <Text variant="secondary" size="xs">{tr("Limpeza automática dos mais antigos a partir de 75%, até voltar a 65%")}</Text>
           </div>
         </div>
         <div className="mt-4 flex flex-wrap items-center gap-2">
           <Badge variant={b.ingest === "full" ? "success" : b.ingest === "economy" ? "warning" : "error"} appearance="dot">
-            Coleta: {INGEST_LABEL[b.ingest]}
+            {tr("Coleta:")} {INGEST_LABEL[b.ingest]}
           </Badge>
-          <Badge variant="neutral">{fmtN(b.usage.events_in)} eventos gravados hoje</Badge>
-          {b.usage.events_skipped > 0 && <Badge variant="warning">{fmtN(b.usage.events_skipped)} descartados (modo econômico)</Badge>}
-          {b.usage.events_deleted > 0 && <Badge variant="neutral">{fmtN(b.usage.events_deleted)} removidos pela limpeza</Badge>}
-          <Badge variant="outline">{fmtN(b.usage.d1_queries)} consultas · {fmtN(b.usage.api_calls)} chamadas à API</Badge>
+          <Badge variant="neutral">{fmtN(b.usage.events_in)} {tr("eventos gravados hoje")}</Badge>
+          {b.usage.events_skipped > 0 && <Badge variant="warning">{fmtN(b.usage.events_skipped)} {tr("descartados (modo econômico)")}</Badge>}
+          {b.usage.events_deleted > 0 && <Badge variant="neutral">{fmtN(b.usage.events_deleted)} {tr("removidos pela limpeza")}</Badge>}
+          <Badge variant="outline">{fmtN(b.usage.d1_queries)} {tr("consultas ·")} {fmtN(b.usage.api_calls)} {tr("chamadas à API")}</Badge>
         </div>
-        {b.usage.notes && <div className="mt-3"><Text variant="secondary" size="sm">Última nota: {b.usage.notes}</Text></div>}
+        {b.usage.notes && <div className="mt-3"><Text variant="secondary" size="sm">{tr("Última nota:")} {tx(b.usage.notes)}</Text></div>}
       </Section>
 
       <Grid variant="2up" gap="sm">
-        <Section title="Consumo do D1 por dia (14 dias)">
+        <Section title={tr("Consumo do D1 por dia (14 dias)")}>
           <MultiSeries points={charts.us} keys={["Linhas lidas", "Linhas escritas"]} dark={dark} type="bar" height={220} />
         </Section>
-        <Section title="Eventos gravados por dia (14 dias)">
-          <MultiSeries points={charts.ev} keys={charts.zones} dark={dark} type="bar" height={220} yName="Eventos" />
+        <Section title={tr("Eventos gravados por dia (14 dias)")}>
+          <MultiSeries points={charts.ev} keys={charts.zones} dark={dark} type="bar" height={220} yName={tr("Eventos")} />
         </Section>
       </Grid>
 
       <Grid variant="4up" gap="sm">
-        <Kpi label="Eventos no D1 (aprox.)" value={fmtN(data.totals.events)} sub={`mais antigo: ${fmtDt(data.totals.oldest)}`} />
-        <Kpi label="Domínios" value={fmtN(data.zones.length)} sub={data.config.allowedZones.length ? "restritos por ALLOWED_ZONES" : "todos que o token enxerga"} />
-        <Kpi label="Registros DNS / regras" value={`${fmtN(data.totals.dns)} / ${fmtN(data.totals.rules)}`} sub={`${fmtN(data.totals.rulesets)} rulesets`} />
-        <Kpi label="Aguardando classificação" value={fmtN(data.pendingClassification)} sub="motor de hunting" />
+        <Kpi label={tr("Eventos no D1 (aprox.)")} value={fmtN(data.totals.events)} sub={tr("mais antigo: {0}", [fmtDt(data.totals.oldest)])} />
+        <Kpi label={tr("Domínios")} value={fmtN(data.zones.length)} sub={data.config.allowedZones.length ? tr("restritos por ALLOWED_ZONES") : tr("todos que o token enxerga")} />
+        <Kpi label={tr("Registros DNS / regras")} value={`${fmtN(data.totals.dns)} / ${fmtN(data.totals.rules)}`} sub={`${fmtN(data.totals.rulesets)} rulesets`} />
+        <Kpi label={tr("Aguardando classificação")} value={fmtN(data.pendingClassification)} sub={tr("motor de hunting")} />
       </Grid>
 
-      <Section title="Estado por domínio" flush>
+      <Section title={tr("Estado por domínio")} flush>
         <DataTable
           rows={data.zones}
           cols={[
-            { key: "name", label: "Domínio", render: (z) => <span className="flex items-center gap-2">{z.name}{z.plan ? <Badge variant="neutral">{z.plan}</Badge> : null}</span> },
-            { key: "status", label: "Situação", render: (z) => (z.events_error && !isGap(z.events_error)) || z.config_error
-              ? <Badge variant="error" appearance="dot">erro</Badge>
-              : isGap(z.events_error) ? <Badge variant="warning" appearance="dot">lacuna</Badge>
-              : stale(z.events_last_run, 40) ? <Badge variant="warning" appearance="dot">atrasada</Badge>
-              : <Badge variant="success" appearance="dot">ok</Badge> },
-            { key: "events_last_run", label: "Coleta de eventos", render: (z) => ago(z.events_last_run) },
-            { key: "events_last_ts", label: "Eventos até", render: (z) => <span className="whitespace-nowrap">{fmtDt(z.events_last_ts)}</span> },
-            { key: "config_last_run", label: "Configuração", render: (z) => ago(z.config_last_run) },
-            { key: "last14d", label: "Gravados em 14 dias", num: true, render: (z) => fmtN(z.last14d) },
-            { key: "oldest", label: "Mais antigo guardado", render: (z) => <span className="whitespace-nowrap">{fmtDt(z.oldest)}</span> },
-            { key: "err", label: "Observação", className: "max-w-96 whitespace-normal", render: (z) => (z.events_error || z.config_error)
+            { key: "name", label: tr("Domínio"), render: (z) => <span className="flex items-center gap-2">{z.name}{z.plan ? <Badge variant="neutral">{z.plan}</Badge> : null}</span> },
+            { key: "status", label: tr("Situação"), render: (z) => (z.events_error && !isGap(z.events_error)) || z.config_error
+              ? <Badge variant="error" appearance="dot">{tr("erro")}</Badge>
+              : isGap(z.events_error) ? <Badge variant="warning" appearance="dot">{tr("lacuna")}</Badge>
+              : stale(z.events_last_run, 40) ? <Badge variant="warning" appearance="dot">{tr("atrasada")}</Badge>
+              : <Badge variant="success" appearance="dot">{tr("ok")}</Badge> },
+            { key: "events_last_run", label: tr("Coleta de eventos"), render: (z) => ago(z.events_last_run) },
+            { key: "events_last_ts", label: tr("Eventos até"), render: (z) => <span className="whitespace-nowrap">{fmtDt(z.events_last_ts)}</span> },
+            { key: "config_last_run", label: tr("Configuração"), render: (z) => ago(z.config_last_run) },
+            { key: "last14d", label: tr("Gravados em 14 dias"), num: true, render: (z) => fmtN(z.last14d) },
+            { key: "oldest", label: tr("Mais antigo guardado"), render: (z) => <span className="whitespace-nowrap">{fmtDt(z.oldest)}</span> },
+            { key: "err", label: tr("Observação"), className: "max-w-96 whitespace-normal", render: (z) => (z.events_error || z.config_error)
               ? <Text variant={isGap(z.events_error) && !z.config_error ? "secondary" : "error"} size="xs">{[z.events_error, z.config_error].filter(Boolean).join(" | ")}</Text> : "—" },
           ]}
         />
       </Section>
 
       <LayerCard>
-        <LayerCard.Secondary className="flex items-center gap-2"><InfoIcon /> Proteções e configuração do coletor</LayerCard.Secondary>
+        <LayerCard.Secondary className="flex items-center gap-2"><InfoIcon /> {tr("Proteções e configuração do coletor")}</LayerCard.Secondary>
         <LayerCard.Primary>
           <dl className="grid grid-cols-1 gap-x-6 gap-y-2 text-sm sm:grid-cols-[260px_minmax(0,1fr)]">
-            <dt className="text-kumo-subtle">Retenção por idade</dt><dd>{data.config.retentionDays} dias (RETENTION_DAYS) + limpeza por tamanho</dd>
-            <dt className="text-kumo-subtle">Nunca apaga eventos mais novos que</dt><dd>{L.minKeepHours} h (MIN_KEEP_HOURS)</dd>
-            <dt className="text-kumo-subtle">Por execução do cron</dt><dd>até {fmtN(L.maxEventsPerRun)} eventos e {L.subrequests} subrequests (limite do plano: 50)</dd>
-            <dt className="text-kumo-subtle">Atraso máximo antes de pular</dt><dd>{L.maxLagHours} h (MAX_LAG_HOURS) — a lacuna fica registrada</dd>
-            <dt className="text-kumo-subtle">Cron Triggers usados</dt><dd>1 de 5 da conta (a cada 10 min; configuração e limpeza no início de cada hora)</dd>
-            <dt className="text-kumo-subtle">Cache das consultas</dt><dd>relatórios por 5 min, listas por 1 min (não relê o D1 a cada clique)</dd>
-            <dt className="text-kumo-subtle">Allowlist do hunting</dt>
-            <dd>{data.config.allowlist.length ? <Mono>{data.config.allowlist.join(", ")}</Mono> : <span className="text-kumo-subtle">vazia (HUNT_ALLOWLIST)</span>}</dd>
+            <dt className="text-kumo-subtle">{tr("Retenção por idade")}</dt><dd>{data.config.retentionDays} {tr("dias (RETENTION_DAYS) + limpeza por tamanho")}</dd>
+            <dt className="text-kumo-subtle">{tr("Nunca apaga eventos mais novos que")}</dt><dd>{L.minKeepHours} {tr("h (MIN_KEEP_HOURS)")}</dd>
+            <dt className="text-kumo-subtle">{tr("Por execução do cron")}</dt><dd>{tr("até")} {fmtN(L.maxEventsPerRun)} {tr("eventos e")} {L.subrequests} {tr("subrequests (limite do plano: 50)")}</dd>
+            <dt className="text-kumo-subtle">{tr("Atraso máximo antes de pular")}</dt><dd>{L.maxLagHours} {tr("h (MAX_LAG_HOURS) — a lacuna fica registrada")}</dd>
+            <dt className="text-kumo-subtle">{tr("Cron Triggers usados")}</dt><dd>{tr("1 de 5 da conta (a cada 10 min; configuração e limpeza no início de cada hora)")}</dd>
+            <dt className="text-kumo-subtle">{tr("Cache das consultas")}</dt><dd>{tr("relatórios por 5 min, listas por 1 min (não relê o D1 a cada clique)")}</dd>
+            <dt className="text-kumo-subtle">{tr("Allowlist do hunting")}</dt>
+            <dd>{data.config.allowlist.length ? <Mono>{data.config.allowlist.join(", ")}</Mono> : <span className="text-kumo-subtle">{tr("vazia (HUNT_ALLOWLIST)")}</span>}</dd>
           </dl>
         </LayerCard.Primary>
       </LayerCard>

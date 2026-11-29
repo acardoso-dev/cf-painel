@@ -3,6 +3,7 @@
 
 import type { Env } from "./env";
 import { BLOCK_ACTIONS, CHALLENGE_ISSUED, FLAG, MITIGATION_ACTIONS, sqlList } from "./hunting";
+import { tr } from "./i18n";
 
 const MIT = `e.action IN (${sqlList(MITIGATION_ACTIONS)})`;
 const BLK = `e.action IN (${sqlList(BLOCK_ACTIONS)})`;
@@ -16,13 +17,13 @@ const ASN_RE = /^(AS)?\d{1,10}$/i;
 export function cleanIp(v: string | null): string | null {
   const s = (v ?? "").trim();
   if (!s) return null;
-  if (!IP_RE.test(s)) throw Object.assign(new Error("IP inválido."), { status: 400 });
+  if (!IP_RE.test(s)) throw Object.assign(new Error(tr("IP inválido.")), { status: 400 });
   return s;
 }
 export function cleanAsn(v: string | null): string | null {
   const s = (v ?? "").trim();
   if (!s) return null;
-  if (!ASN_RE.test(s)) throw Object.assign(new Error("ASN inválido (use só o número, ex.: 15169)."), { status: 400 });
+  if (!ASN_RE.test(s)) throw Object.assign(new Error(tr("ASN inválido (use só o número, ex.: 15169).")), { status: 400 });
   return s.replace(/^AS/i, "");
 }
 

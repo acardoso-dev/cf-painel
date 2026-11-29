@@ -1,4 +1,5 @@
-// Tipos, chamadas à API e formatação compartilhados pelo painel.
+
+import { tr, locale, getLang } from "./i18n";// Tipos, chamadas à API e formatação compartilhados pelo painel.
 
 export interface Zone {
   id: string;
@@ -64,12 +65,12 @@ export async function api<T>(path: string, init: RequestInit = {}): Promise<T> {
   const res = await fetch(path, {
     credentials: "same-origin",
     ...init,
-    headers: { "X-Requested-With": "panel", ...(init.headers || {}) },
+    headers: { "X-Requested-With": "panel", "X-Lang": getLang(), ...(init.headers || {}) },
   });
   if (res.status === 403 && !(res.headers.get("Content-Type") || "").includes("application/json")) {
     // 403 em texto puro vem do Worker quando o JWT do Access falta ou expirou.
     window.dispatchEvent(new Event("panel:session-expired"));
-    throw new Error("Sessão do Access expirada ou acesso negado. Entre novamente.");
+    throw new Error(tr("Sessão do Access expirada ou acesso negado. Entre novamente."));
   }
   const data = await res.json().catch(() => ({}));
   if (!res.ok) throw new Error((data as { error?: string }).error || `HTTP ${res.status}`);
@@ -83,17 +84,17 @@ export const qs = (params: Record<string, string | number | undefined>) => {
   return s ? `?${s}` : "";
 };
 
-export const fmtN = (n: number | null | undefined) => Number(n || 0).toLocaleString("pt-BR");
-export const fmtDt = (s: string | null | undefined) => (s ? new Date(s).toLocaleString("pt-BR") : "—");
+export const fmtN = (n: number | null | undefined) => Number(n || 0).toLocaleString(locale());
+export const fmtDt = (s: string | null | undefined) => (s ? new Date(s).toLocaleString(locale()) : "—");
 export function ago(s: string | null | undefined) {
-  if (!s) return "nunca";
+  if (!s) return tr("nunca");
   const m = Math.round((Date.now() - Date.parse(s)) / 60000);
-  if (m < 1) return "agora";
-  if (m < 60) return `há ${m} min`;
-  if (m < 1440) return `há ${Math.round(m / 60)} h`;
-  return `há ${Math.round(m / 1440)} d`;
+  if (m < 1) return tr("agora");
+  if (m < 60) return tr("há {0} min", [m]);
+  if (m < 1440) return tr("há {0} h", [Math.round(m / 60)]);
+  return tr("há {0} d", [Math.round(m / 1440)]);
 }
-export const labelHours = (h: number) => (h < 24 ? `${h} h` : h === 24 ? "24 h" : `${h / 24} dias`);
+export const labelHours = (h: number) => (h < 24 ? `${h} h` : h === 24 ? "24 h" : tr("{0} dias", [h / 24]));
 
 export type ActionClass = "block" | "challenge" | "allow" | "log" | "other";
 export function actionClass(a: string | null | undefined): ActionClass {
@@ -105,18 +106,18 @@ export function actionClass(a: string | null | undefined): ActionClass {
   return "other";
 }
 export const ACTION_LABELS: Record<ActionClass, string> = {
-  block: "Bloqueio", challenge: "Desafio", allow: "Permitido/Skip", log: "Log", other: "Outros",
+  block: tr("Bloqueio"), challenge: tr("Desafio"), allow: tr("Permitido/Skip"), log: "Log", other: tr("Outros"),
 };
 
 export const PHASE_LABELS: Record<string, string> = {
   http_request_firewall_custom: "WAF — Custom rules",
-  http_request_firewall_managed: "WAF — Managed rules (execução/exceções)",
+  http_request_firewall_managed: tr("WAF — Managed rules (execução/exceções)"),
   http_ratelimit: "Rate limiting",
   http_request_sbfm: "Super Bot Fight Mode",
   http_request_dynamic_redirect: "Redirect rules",
   http_request_transform: "Transform rules (URL rewrite)",
-  http_request_late_transform: "Transform rules (headers de requisição)",
-  http_response_headers_transform: "Transform rules (headers de resposta)",
+  http_request_late_transform: tr("Transform rules (headers de requisição)"),
+  http_response_headers_transform: tr("Transform rules (headers de resposta)"),
   http_config_settings: "Configuration rules",
   http_request_origin: "Origin rules",
   http_request_cache_settings: "Cache rules",
@@ -125,8 +126,8 @@ export const PHASE_LABELS: Record<string, string> = {
 };
 
 export const FILTER_LABELS: Record<string, string> = {
-  action: "Ação", source: "Serviço", ip: "IP", country: "País", host: "Host", path: "Path",
-  rule: "Regra", asn: "ASN", method: "Método", q: "Busca",
+  action: tr("Ação"), source: tr("Serviço"), ip: "IP", country: tr("País"), host: "Host", path: "Path",
+  rule: tr("Regra"), asn: "ASN", method: tr("Método"), q: tr("Busca"),
 };
 
 /**

@@ -4,6 +4,7 @@ import { InfoIcon, WarningIcon } from "@phosphor-icons/react";
 import { api, fmtN, qs } from "./lib";
 import { BarList, DataTable, ErrorBanner, Heat, Kpi, Loading, Mono, Section, useApi } from "./ui";
 import { MultiSeries } from "./charts";
+import { tr } from "./i18n";
 
 interface Sec<T> { ok: boolean; data?: T; error?: string }
 interface KN { key: string; n: number }
@@ -18,7 +19,7 @@ interface TrafficData {
 function Unavailable({ s }: { s: Sec<unknown> }) {
   return (
     <div className="px-4 py-3">
-      <Text variant="secondary" size="sm">Indisponível para esta zona/plano.</Text>
+      <Text variant="secondary" size="sm">{tr("Indisponível para esta zona/plano.")}</Text>
       <div className="mt-1 font-mono text-[11px] text-kumo-subtle">{s.error}</div>
     </div>
   );
@@ -26,8 +27,8 @@ function Unavailable({ s }: { s: Sec<unknown> }) {
 
 const ERR_COLS = ["520", "521", "522", "523", "524", "525", "526", "530"];
 const ERR_LABELS: Record<string, string> = {
-  "520": "520 resposta inválida", "521": "521 origem recusou", "522": "522 timeout conexão", "523": "523 inalcançável",
-  "524": "524 timeout resposta", "525": "525 handshake TLS", "526": "526 certificado inválido", "530": "530 outro",
+  "520": tr("520 resposta inválida"), "521": tr("521 origem recusou"), "522": tr("522 timeout conexão"), "523": tr("523 inalcançável"),
+  "524": "524 timeout resposta", "525": "525 handshake TLS", "526": tr("526 certificado inválido"), "530": "530 outro",
 };
 
 export function Traffic({ zoneId, hours, dark }: { zoneId: string; hours: number; dark: boolean }) {
@@ -51,65 +52,64 @@ export function Traffic({ zoneId, hours, dark }: { zoneId: string; hours: number
   return (
     <div className="flex flex-col gap-4">
       <Text variant="secondary" size="sm">
-        Visão da camada de origem, consultada <b>ao vivo</b> na GraphQL Analytics (<Mono>httpRequestsAdaptiveGroups</Mono>) — inclui todo o tráfego,
-        não só eventos de segurança. Erros 52x indicam origem indisponível ou sob carga; latência alta em paths específicos aponta alvos de exaustão.
+        {tr("Visão da camada de origem, consultada")} <b>{tr("ao vivo")}</b> {tr("na GraphQL Analytics (")}<Mono>httpRequestsAdaptiveGroups</Mono>{tr(") — inclui todo o tráfego, não só eventos de segurança. Erros 52x indicam origem indisponível ou sob carga; latência alta em paths específicos aponta alvos de exaustão.")}
       </Text>
       {data.window.effectiveHours < data.window.requestedHours && (
-        <Banner variant="alert" icon={<WarningIcon weight="fill" />} title="Janela reduzida"
-          description={`O plano desta zona permite consultar até ${data.window.effectiveHours} h neste dataset; mostrando esse intervalo em vez de ${data.window.requestedHours} h.`} />
+        <Banner variant="alert" icon={<WarningIcon weight="fill" />} title={tr("Janela reduzida")}
+          description={tr("O plano desta zona permite consultar até {0} h neste dataset; mostrando esse intervalo em vez de {1} h.", [data.window.effectiveHours, data.window.requestedHours])} />
       )}
 
       {data.timeline.ok ? (
         <>
           <Grid variant="4up" gap="sm">
-            <Kpi label="Requisições" value={fmtN(all)} sub={`últimas ${data.window.effectiveHours} h`} />
-            <Kpi label="2xx" value={fmtN(totals["2xx"])} sub={all ? `${(((totals["2xx"] || 0) / all) * 100).toFixed(1)}%` : "—"} />
-            <Kpi label="4xx" value={fmtN(totals["4xx"])} sub={all ? `${(((totals["4xx"] || 0) / all) * 100).toFixed(1)}%` : "—"} />
-            <Kpi label="5xx" value={fmtN(totals["5xx"])} sub={all ? `${(((totals["5xx"] || 0) / all) * 100).toFixed(1)}%` : "—"} />
+            <Kpi label={tr("Requisições")} value={fmtN(all)} sub={tr("últimas {0} h", [data.window.effectiveHours])} />
+            <Kpi label={tr("2xx")} value={fmtN(totals["2xx"])} sub={all ? `${(((totals["2xx"] || 0) / all) * 100).toFixed(1)}%` : "—"} />
+            <Kpi label={tr("4xx")} value={fmtN(totals["4xx"])} sub={all ? `${(((totals["4xx"] || 0) / all) * 100).toFixed(1)}%` : "—"} />
+            <Kpi label={tr("5xx")} value={fmtN(totals["5xx"])} sub={all ? `${(((totals["5xx"] || 0) / all) * 100).toFixed(1)}%` : "—"} />
           </Grid>
-          <Section title={`Status HTTP na borda (${data.window.granularity === "hour" ? "por hora" : "a cada 15 min"})`}>
-            <MultiSeries points={points} keys={keys} colors={colors} dark={dark} yName="Requisições" />
+          <Section title={tr("Status HTTP na borda ({0})", [data.window.granularity === "hour" ? "por hora" : "a cada 15 min"])}>
+            <MultiSeries points={points} keys={keys} colors={colors} dark={dark} yName={tr("Requisições")} />
           </Section>
         </>
       ) : (
-        <Banner variant="secondary" icon={<InfoIcon weight="fill" />} title="Série de status indisponível" description={data.timeline.error} />
+        <Banner variant="secondary" icon={<InfoIcon weight="fill" />} title={tr("Série de status indisponível")} description={data.timeline.error} />
       )}
 
-      <Section title="Erros 52x por host" flush>
+      <Section title={tr("Erros 52x por host")} flush>
         {data.err52x.ok ? (
           <DataTable
             rows={data.err52x.data!}
-            empty="Nenhum erro 52x no período."
+            empty={tr("Nenhum erro 52x no período.")}
             cols={[
-              { key: "host", label: "Host" },
-              { key: "total", label: "Eventos", num: true, render: (r) => <Heat n={r.total} max={max52} /> },
+              { key: "host", label: tr("Host") },
+              { key: "total", label: tr("Eventos"), num: true, render: (r) => <Heat n={r.total} max={max52} /> },
               ...ERR_COLS.map((c) => ({ key: c, label: ERR_LABELS[c], num: true, render: (r: any) => fmtN(r[c] || 0) })),
             ]}
           />
         ) : <Unavailable s={data.err52x} />}
       </Section>
 
-      <Section title="Paths mais lentos na origem (média)" flush>
+      <Section title={tr("Paths mais lentos na origem (média)")} flush>
         {data.slowPaths.ok ? (
           <DataTable
             rows={data.slowPaths.data!}
-            empty="Sem dados de latência da origem."
+            empty={tr("Sem dados de latência da origem.")}
             cols={[
-              { key: "host", label: "Host" },
-              { key: "path", label: "Path", className: "max-w-[30rem] truncate", render: (r) => <Mono>{r.path}</Mono> },
-              { key: "n", label: "Requisições", num: true, render: (r) => fmtN(r.n) },
-              { key: "avg_ms", label: "Média (ms)", num: true, render: (r) => <Heat n={r.avg_ms} max={maxSlow} tone="warning" /> },
+              { key: "host", label: tr("Host") },
+              { key: "path", label: tr("Path"), className: "max-w-[30rem] truncate", render: (r) => <Mono>{r.path}</Mono> },
+              { key: "n", label: tr("Requisições"), num: true, render: (r) => fmtN(r.n) },
+              { key: "avg_ms", label: tr("Média (ms)"), num: true, render: (r) => <Heat n={r.avg_ms} max={maxSlow} tone="warning" /> },
             ]}
           />
         ) : <Unavailable s={data.slowPaths} />}
       </Section>
 
       <Grid variant="3up" gap="sm">
-        {data.cache.ok ? <BarList title="Status de cache" rows={data.cache.data!} /> : <Section title="Status de cache" flush><Unavailable s={data.cache} /></Section>}
-        {data.tls.ok ? <BarList title="Versões de TLS dos clientes" rows={data.tls.data!} /> : <Section title="TLS" flush><Unavailable s={data.tls} /></Section>}
-        {data.http.ok ? <BarList title="Protocolo HTTP" rows={data.http.data!} /> : <Section title="Protocolo HTTP" flush><Unavailable s={data.http} /></Section>}
-        {data.hosts.ok ? <BarList title="Hosts com mais requisições" rows={data.hosts.data!} /> : <Section title="Hosts" flush><Unavailable s={data.hosts} /></Section>}
-        {data.countries.ok ? <BarList title="Países (todo o tráfego)" rows={data.countries.data!} /> : <Section title="Países" flush><Unavailable s={data.countries} /></Section>}
+        {data.cache.ok ? <BarList title={tr("Status de cache")} rows={data.cache.data!} /> : <Section title={tr("Status de cache")} flush><Unavailable s={data.cache} /></Section>}
+        {data.tls.ok ? <BarList title={tr("Versões de TLS dos clientes")} rows={data.tls.data!} /> : <Section title={tr("TLS")} flush><Unavailable s={data.tls} /></Section>}
+        {data.http.ok ? <BarList title={tr("Protocolo HTTP")} rows={data.http.data!} /> : <Section title={tr("Protocolo HTTP")} flush><Unavailable s={data.http} /></Section>}
+        {data.hosts.ok ? <BarList title={tr("Hosts com mais requisições")} rows={data.hosts.data!} /> : <Section title={tr("Hosts")} flush><Unavailable s={data.hosts} /></Section>}
+        {data.countries.ok ? <BarList title={tr("Países (todo o tráfego)")} rows={data.countries.data!} /> : <Section title={tr("Países")} flush><Unavailable s={data.countries} /></Section>}
       </Grid>
     </div>
   );

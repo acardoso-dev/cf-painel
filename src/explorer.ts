@@ -10,6 +10,7 @@
 
 import type { Env } from "./env";
 import { FLAG, MITIGATION_ACTIONS, sqlList } from "./hunting";
+import { tr } from "./i18n";
 
 // ---------------------------------------------------------------- catálogo
 
@@ -30,35 +31,35 @@ const MIT_SQL = `(e.action IN (${sqlList(MITIGATION_ACTIONS)}))`;
 const ORIGIN_SQL = "(e.origin_status BETWEEN 200 AND 299)";
 
 export const FIELDS: FieldDef[] = [
-  { name: "datetime", kind: "time", sql: "e.datetime", label: "Quando", show: true },
-  { name: "action", kind: "text", sql: "e.action", label: "Ação", group: true, show: true },
-  { name: "source", kind: "text", sql: "e.source", label: "Produto do WAF", group: true },
-  { name: "rule_id", kind: "text", sql: "e.rule_id", label: "ID da regra", group: true },
-  { name: "description", kind: "text", sql: "e.description", label: "Descrição da regra", group: true },
-  { name: "ip", kind: "text", sql: "e.client_ip", label: "IP", group: true, show: true },
-  { name: "asn", kind: "text", sql: "e.client_asn", label: "ASN", group: true },
-  { name: "asn_desc", kind: "text", sql: "e.client_asn_desc", label: "Operadora (ASN)", group: true },
-  { name: "country", kind: "text", sql: "e.country", label: "País", group: true, show: true },
-  { name: "host", kind: "text", sql: "e.host", label: "Host", group: true, show: true },
-  { name: "method", kind: "text", sql: "e.method", label: "Método", group: true },
-  { name: "path", kind: "text", sql: "e.path", label: "Caminho", group: true, show: true },
-  { name: "query", kind: "text", sql: "e.query", label: "Query string" },
-  { name: "user_agent", kind: "text", sql: "e.user_agent", label: "User-agent", group: true },
-  { name: "edge_status", kind: "num", sql: "e.edge_status", label: "Status da borda", group: true, show: true },
-  { name: "origin_status", kind: "num", sql: "e.origin_status", label: "Status da origem", group: true },
-  { name: "attack_score", kind: "num", sql: "e.attack_score", label: "WAF Attack Score", group: true },
-  { name: "sqli_score", kind: "num", sql: "e.sqli_score", label: "Score SQLi" },
-  { name: "xss_score", kind: "num", sql: "e.xss_score", label: "Score XSS" },
-  { name: "rce_score", kind: "num", sql: "e.rce_score", label: "Score RCE" },
-  { name: "bot_score", kind: "num", sql: "e.bot_score", label: "Bot Score", group: true },
-  { name: "ja4", kind: "text", sql: "e.ja4", label: "JA4", group: true },
-  { name: "ip_class", kind: "text", sql: "e.ip_class", label: "Classe do IP", group: true },
-  { name: "leaked_cred", kind: "text", sql: "e.leaked_cred", label: "Credencial vazada", group: true },
-  { name: "ray", kind: "text", sql: "e.ray_name", label: "Ray ID" },
-  { name: "mitigated", kind: "bool", sql: MIT_SQL, label: "Mitigado (bloqueio ou desafio)", show: true },
-  { name: "origin_2xx", kind: "bool", sql: ORIGIN_SQL, label: "Origem respondeu 2xx" },
-  { name: "mitre", kind: "list", sql: "e.mitre", label: "Técnica MITRE" },
-  { name: "flag", kind: "list", sql: "e.hunt_flags", label: "Sinal de hunting" },
+  { name: "datetime", kind: "time", sql: "e.datetime", label: tr("Quando"), show: true },
+  { name: "action", kind: "text", sql: "e.action", label: tr("Ação"), group: true, show: true },
+  { name: "source", kind: "text", sql: "e.source", label: tr("Produto do WAF"), group: true },
+  { name: "rule_id", kind: "text", sql: "e.rule_id", label: tr("ID da regra"), group: true },
+  { name: "description", kind: "text", sql: "e.description", label: tr("Descrição da regra"), group: true },
+  { name: "ip", kind: "text", sql: "e.client_ip", label: tr("IP"), group: true, show: true },
+  { name: "asn", kind: "text", sql: "e.client_asn", label: tr("ASN"), group: true },
+  { name: "asn_desc", kind: "text", sql: "e.client_asn_desc", label: tr("Operadora (ASN)"), group: true },
+  { name: "country", kind: "text", sql: "e.country", label: tr("País"), group: true, show: true },
+  { name: "host", kind: "text", sql: "e.host", label: tr("Host"), group: true, show: true },
+  { name: "method", kind: "text", sql: "e.method", label: tr("Método"), group: true },
+  { name: "path", kind: "text", sql: "e.path", label: tr("Caminho"), group: true, show: true },
+  { name: "query", kind: "text", sql: "e.query", label: tr("Query string") },
+  { name: "user_agent", kind: "text", sql: "e.user_agent", label: tr("User-agent"), group: true },
+  { name: "edge_status", kind: "num", sql: "e.edge_status", label: tr("Status da borda"), group: true, show: true },
+  { name: "origin_status", kind: "num", sql: "e.origin_status", label: tr("Status da origem"), group: true },
+  { name: "attack_score", kind: "num", sql: "e.attack_score", label: tr("WAF Attack Score"), group: true },
+  { name: "sqli_score", kind: "num", sql: "e.sqli_score", label: tr("Score SQLi") },
+  { name: "xss_score", kind: "num", sql: "e.xss_score", label: tr("Score XSS") },
+  { name: "rce_score", kind: "num", sql: "e.rce_score", label: tr("Score RCE") },
+  { name: "bot_score", kind: "num", sql: "e.bot_score", label: tr("Bot Score"), group: true },
+  { name: "ja4", kind: "text", sql: "e.ja4", label: tr("JA4"), group: true },
+  { name: "ip_class", kind: "text", sql: "e.ip_class", label: tr("Classe do IP"), group: true },
+  { name: "leaked_cred", kind: "text", sql: "e.leaked_cred", label: tr("Credencial vazada"), group: true },
+  { name: "ray", kind: "text", sql: "e.ray_name", label: tr("Ray ID") },
+  { name: "mitigated", kind: "bool", sql: MIT_SQL, label: tr("Mitigado (bloqueio ou desafio)"), show: true },
+  { name: "origin_2xx", kind: "bool", sql: ORIGIN_SQL, label: tr("Origem respondeu 2xx") },
+  { name: "mitre", kind: "list", sql: "e.mitre", label: tr("Técnica MITRE") },
+  { name: "flag", kind: "list", sql: "e.hunt_flags", label: tr("Sinal de hunting") },
 ];
 
 const BY_NAME = new Map(FIELDS.map((f) => [f.name, f]));
@@ -94,7 +95,7 @@ type Tok =
   | { t: "op"; v: string; pos: number };
 
 function tokenize(src: string): Tok[] {
-  if (src.length > MAX_QUERY_LEN) throw new QueryError(`Consulta longa demais (máximo ${MAX_QUERY_LEN} caracteres).`);
+  if (src.length > MAX_QUERY_LEN) throw new QueryError(tr("Consulta longa demais (máximo {0} caracteres).", [MAX_QUERY_LEN]));
   const out: Tok[] = [];
   let i = 0;
   while (i < src.length) {
@@ -111,9 +112,9 @@ function tokenize(src: string): Tok[] {
         if (src[j] === c) break;
         v += src[j];
       }
-      if (j >= src.length) throw new QueryError(`Aspas sem fechamento na posição ${i + 1}.`);
-      if (v.length > MAX_VALUE_LEN) throw new QueryError(`Valor longo demais na posição ${i + 1} (máximo ${MAX_VALUE_LEN}).`);
-      if (/[\u0000-\u0008\u000b\u000c\u000e-\u001f]/.test(v)) throw new QueryError(`Caractere de controle na posição ${i + 1}.`);
+      if (j >= src.length) throw new QueryError(tr("Aspas sem fechamento na posição {0}.", [i + 1]));
+      if (v.length > MAX_VALUE_LEN) throw new QueryError(tr("Valor longo demais na posição {0} (máximo {1}).", [i + 1, MAX_VALUE_LEN]));
+      if (/[\u0000-\u0008\u000b\u000c\u000e-\u001f]/.test(v)) throw new QueryError(tr("Caractere de controle na posição {0}.", [i + 1]));
       out.push({ t: "str", v, pos: i });
       i = j + 1;
       continue;
@@ -127,7 +128,7 @@ function tokenize(src: string): Tok[] {
     }
     const m = /^[A-Za-z0-9_.:\/@*+\-]+/.exec(src.slice(i));
     if (m) { out.push({ t: "word", v: m[0], pos: i }); i += m[0].length; continue; }
-    throw new QueryError(`Caractere não permitido "${c}" na posição ${i + 1}.`);
+    throw new QueryError(tr("Caractere não permitido \"{0}\" na posição {1}.", [c, i + 1]));
   }
   out.push({ t: "eof", pos: src.length });
   return out;
@@ -152,7 +153,7 @@ class Parser {
   parse(): Node | null {
     if (this.peek().t === "eof") return null;
     const n = this.or(0);
-    if (this.peek().t !== "eof") throw new QueryError(`Trecho inesperado na posição ${this.peek().pos + 1}.`);
+    if (this.peek().t !== "eof") throw new QueryError(tr("Trecho inesperado na posição {0}.", [this.peek().pos + 1]));
     return n;
   }
 
@@ -169,13 +170,13 @@ class Parser {
   }
 
   private unary(depth: number): Node {
-    if (depth > MAX_DEPTH) throw new QueryError("Parênteses aninhados demais.");
+    if (depth > MAX_DEPTH) throw new QueryError(tr("Parênteses aninhados demais."));
     const t = this.peek();
     if (this.isWord(t, "not")) { this.next(); return { k: "not", item: this.unary(depth + 1) }; }
     if (t.t === "lp") {
       this.next();
       const n = this.or(depth + 1);
-      if (this.next().t !== "rp") throw new QueryError("Faltou fechar parêntese.");
+      if (this.next().t !== "rp") throw new QueryError(tr("Faltou fechar parêntese."));
       return n;
     }
     return this.cond();
@@ -183,34 +184,34 @@ class Parser {
 
   private value(field: FieldDef): string | number | boolean | null {
     const t = this.next();
-    if (t.t !== "str" && t.t !== "word") throw new QueryError(`Esperado um valor na posição ${t.pos + 1}.`);
+    if (t.t !== "str" && t.t !== "word") throw new QueryError(tr("Esperado um valor na posição {0}.", [t.pos + 1]));
     const raw = t.v;
-    if (raw.length > MAX_VALUE_LEN) throw new QueryError(`Valor longo demais na posição ${t.pos + 1}.`);
+    if (raw.length > MAX_VALUE_LEN) throw new QueryError(tr("Valor longo demais na posição {0}.", [t.pos + 1]));
     if (t.t === "word" && raw.toLowerCase() === "null" && (field.kind === "text" || field.kind === "num")) return null;
     switch (field.kind) {
       case "num": {
         const n = Number(raw);
-        if (t.t === "str" || raw.trim() === "" || !Number.isFinite(n)) throw new QueryError(`"${raw}" não é número (campo ${field.name}).`);
+        if (t.t === "str" || raw.trim() === "" || !Number.isFinite(n)) throw new QueryError(tr("\"{0}\" não é número (campo {1}).", [raw, field.name]));
         return n;
       }
       case "bool": {
         const v = raw.toLowerCase();
         if (v === "true" || v === "sim" || v === "1") return true;
         if (v === "false" || v === "nao" || v === "não" || v === "0") return false;
-        throw new QueryError(`${field.name} aceita true ou false.`);
+        throw new QueryError(tr("{0} aceita true ou false.", [field.name]));
       }
       case "list": {
         if (field.name === "mitre") {
-          if (!MITRE_ID.test(raw)) throw new QueryError(`Técnica inválida "${raw}". Use o formato T1190 ou T1595.003.`);
+          if (!MITRE_ID.test(raw)) throw new QueryError(tr("Técnica inválida \"{0}\". Use o formato T1190 ou T1595.003.", [raw]));
           return raw.toUpperCase();
         }
         const bit = FLAG_BY_NAME.get(raw.toLowerCase());
-        if (bit === undefined) throw new QueryError(`Sinal desconhecido "${raw}". Opções: ${[...FLAG_BY_NAME.keys()].join(", ")}.`);
+        if (bit === undefined) throw new QueryError(tr("Sinal desconhecido \"{0}\". Opções: {1}.", [raw, [...FLAG_BY_NAME.keys()].join(", ")]));
         return raw.toLowerCase();
       }
       case "time": {
         const d = Date.parse(raw);
-        if (!Number.isFinite(d)) throw new QueryError(`Data inválida "${raw}". Use 2026-11-29T10:00:00Z.`);
+        if (!Number.isFinite(d)) throw new QueryError(tr("Data inválida \"{0}\". Use 2026-11-29T10:00:00Z.", [raw]));
         return new Date(d).toISOString();
       }
       default:
@@ -219,31 +220,31 @@ class Parser {
   }
 
   private cond(): Node {
-    if (++this.conditions > MAX_CONDITIONS) throw new QueryError(`Condições demais (máximo ${MAX_CONDITIONS}).`);
+    if (++this.conditions > MAX_CONDITIONS) throw new QueryError(tr("Condições demais (máximo {0}).", [MAX_CONDITIONS]));
     const ft = this.next();
-    if (ft.t !== "word") throw new QueryError(`Esperado o nome de um campo na posição ${ft.pos + 1}.`);
+    if (ft.t !== "word") throw new QueryError(tr("Esperado o nome de um campo na posição {0}.", [ft.pos + 1]));
     const field = BY_NAME.get(ft.v.toLowerCase());
-    if (!field) throw new QueryError(`Campo desconhecido "${ft.v}". Campos: ${FIELDS.map((f) => f.name).join(", ")}.`);
+    if (!field) throw new QueryError(tr("Campo desconhecido \"{0}\". Campos: {1}.", [ft.v, FIELDS.map((f) => f.name).join(", ")]));
 
     const ot = this.next();
     let op: string;
     if (ot.t === "op") op = ot.v;
     else if (ot.t === "word" && ["contains", "startswith", "endswith", "in", "has"].includes(ot.v.toLowerCase())) op = ot.v.toLowerCase();
-    else throw new QueryError(`Esperado um operador depois de "${field.name}" (posição ${ot.pos + 1}).`);
+    else throw new QueryError(tr("Esperado um operador depois de \"{0}\" (posição {1}).", [field.name, ot.pos + 1]));
     if (!OPERATORS[field.kind].includes(op)) {
-      throw new QueryError(`O operador "${op}" não serve para ${field.name}. Use: ${OPERATORS[field.kind].join(", ")}.`);
+      throw new QueryError(tr("O operador \"{0}\" não serve para {1}. Use: {2}.", [op, field.name, OPERATORS[field.kind].join(", ")]));
     }
 
     if (op === "in" || op === "!in") {
-      if (this.next().t !== "lp") throw new QueryError(`Depois de ${op} use uma lista entre parênteses: (a, b, c).`);
+      if (this.next().t !== "lp") throw new QueryError(tr("Depois de {0} use uma lista entre parênteses: (a, b, c).", [op]));
       const values: (string | number | boolean | null)[] = [];
       for (;;) {
         values.push(this.value(field));
-        if (values.length > MAX_IN_VALUES) throw new QueryError(`Lista longa demais (máximo ${MAX_IN_VALUES} valores).`);
+        if (values.length > MAX_IN_VALUES) throw new QueryError(tr("Lista longa demais (máximo {0} valores).", [MAX_IN_VALUES]));
         const t = this.next();
         if (t.t === "comma") continue;
         if (t.t === "rp") break;
-        throw new QueryError(`Esperado "," ou ")" na posição ${t.pos + 1}.`);
+        throw new QueryError(tr("Esperado \",\" ou \")\" na posição {0}.", [t.pos + 1]));
       }
       return { k: "cond", field, op, values };
     }
@@ -318,7 +319,7 @@ function compileCond(n: Extract<Node, { k: "cond" }>, args: unknown[]): string {
     case "startswith": args.push(`${likeEscape(String(v))}%`); return `${col} LIKE ? ESCAPE '\\'`;
     case "endswith": args.push(`%${likeEscape(String(v))}`); return `${col} LIKE ? ESCAPE '\\'`;
   }
-  throw new QueryError(`Operador não suportado: ${op}`);
+  throw new QueryError(tr("Operador não suportado: {0}", [op]));
 }
 
 /** Cláusula WHERE completa: zona + período (sempre) + a consulta do usuário (parametrizada). */
@@ -335,18 +336,18 @@ export function buildWhere(zoneId: string, hours: number, q: string): { sql: str
 export interface SavedQuery { id: string; name: string; description: string; query: string; builtin: boolean }
 
 export const BUILTIN_QUERIES: Omit<SavedQuery, "builtin">[] = [
-  { id: "b-pass-2xx", name: "Passes com origem 2xx", description: "Mitigação não aconteceu e a origem respondeu com sucesso.", query: "mitigated == false and origin_2xx == true" },
-  { id: "b-attack-pass", name: "Attack Score baixo que passou", description: "WAF apontou ataque (1 a 20) e a requisição não foi mitigada.", query: "attack_score <= 20 and mitigated == false" },
-  { id: "b-payload", name: "Payloads de exploração (T1190)", description: "SQLi, Log4j, SSRF e path traversal na URI.", query: "mitre has T1190" },
-  { id: "b-cmd", name: "Injeção de comando (T1059)", description: "Comandos de shell e scripts na URI ou RCE Score baixo.", query: "mitre has T1059 or mitre has T1059.007" },
-  { id: "b-secrets", name: "Busca por segredos (T1552)", description: ".env, chaves, wp-config e metadados de nuvem.", query: "mitre has T1552.001 or mitre has T1552.005" },
-  { id: "b-webshell", name: "Web shells (T1505.003)", description: "Acesso a backdoors conhecidos.", query: "mitre has T1505.003" },
-  { id: "b-leaked", name: "Credenciais vazadas (T1078)", description: "Login com credencial presente em vazamentos.", query: "mitre has T1078" },
-  { id: "b-tor", name: "Origem Tor", description: "IPs classificados como Tor pela Cloudflare.", query: "ip_class == tor or country == T1" },
-  { id: "b-bot", name: "Bot Score baixo", description: "Tráfego automatizado (1 a 29).", query: "bot_score >= 1 and bot_score <= 29" },
-  { id: "b-scanner", name: "Scanners conhecidos (T1595)", description: "Ferramentas de varredura e IPs de scan.", query: "mitre has T1595.002 or mitre has T1595.003" },
-  { id: "b-login", name: "Eventos em login", description: "Caminhos de autenticação.", query: "flag has login" },
-  { id: "b-ddos", name: "DDoS L7 e rate limiting", description: "Produtos de proteção contra volume.", query: "source in (l7ddos, rateLimit)" },
+  { id: "b-pass-2xx", name: tr("Passes com origem 2xx"), description: tr("Mitigação não aconteceu e a origem respondeu com sucesso."), query: "mitigated == false and origin_2xx == true" },
+  { id: "b-attack-pass", name: tr("Attack Score baixo que passou"), description: tr("WAF apontou ataque (1 a 20) e a requisição não foi mitigada."), query: "attack_score <= 20 and mitigated == false" },
+  { id: "b-payload", name: tr("Payloads de exploração (T1190)"), description: tr("SQLi, Log4j, SSRF e path traversal na URI."), query: "mitre has T1190" },
+  { id: "b-cmd", name: tr("Injeção de comando (T1059)"), description: tr("Comandos de shell e scripts na URI ou RCE Score baixo."), query: "mitre has T1059 or mitre has T1059.007" },
+  { id: "b-secrets", name: "Busca por segredos (T1552)", description: tr(".env, chaves, wp-config e metadados de nuvem."), query: "mitre has T1552.001 or mitre has T1552.005" },
+  { id: "b-webshell", name: "Web shells (T1505.003)", description: tr("Acesso a backdoors conhecidos."), query: "mitre has T1505.003" },
+  { id: "b-leaked", name: "Credenciais vazadas (T1078)", description: tr("Login com credencial presente em vazamentos."), query: "mitre has T1078" },
+  { id: "b-tor", name: tr("Origem Tor"), description: tr("IPs classificados como Tor pela Cloudflare."), query: "ip_class == tor or country == T1" },
+  { id: "b-bot", name: tr("Bot Score baixo"), description: tr("Tráfego automatizado (1 a 29)."), query: "bot_score >= 1 and bot_score <= 29" },
+  { id: "b-scanner", name: "Scanners conhecidos (T1595)", description: tr("Ferramentas de varredura e IPs de scan."), query: "mitre has T1595.002 or mitre has T1595.003" },
+  { id: "b-login", name: tr("Eventos em login"), description: tr("Caminhos de autenticação."), query: "flag has login" },
+  { id: "b-ddos", name: "DDoS L7 e rate limiting", description: tr("Produtos de proteção contra volume."), query: "source in (l7ddos, rateLimit)" },
 ];
 
 // ---------------------------------------------------------------- execução
@@ -445,22 +446,22 @@ export async function listSaved(env: Env, zoneId: string): Promise<SavedQuery[]>
   ).bind(zoneId).all<{ id: number; name: string; query: string; created_by: string }>().catch(() => ({ results: [] as any[] }));
   return [
     ...BUILTIN_QUERIES.map((b) => ({ ...b, builtin: true })),
-    ...rows.results.map((r: any) => ({ id: `u-${r.id}`, name: r.name, description: `Salva por ${r.created_by}`, query: r.query, builtin: false })),
+    ...rows.results.map((r: any) => ({ id: `u-${r.id}`, name: r.name, description: tr("Salva por {0}", [r.created_by]), query: r.query, builtin: false })),
   ];
 }
 
 export async function saveQuery(env: Env, zoneId: string, who: string, body: any): Promise<SavedQuery> {
   const name = String(body?.name ?? "").trim();
   const query = String(body?.query ?? "").trim();
-  if (!name || name.length > 60 || /[\u0000-\u001f<>]/.test(name)) throw new QueryError("Nome inválido (até 60 caracteres, sem < ou >).");
-  if (!query) throw new QueryError("A consulta está vazia.");
+  if (!name || name.length > 60 || /[\u0000-\u001f<>]/.test(name)) throw new QueryError(tr("Nome inválido (até 60 caracteres, sem < ou >)."));
+  if (!query) throw new QueryError(tr("A consulta está vazia."));
   buildWhere(zoneId, 1, query); // valida: lança QueryError se não passar no parser
   const n = (await env.DB.prepare("SELECT COUNT(*) AS n FROM saved_queries WHERE zone_id = ?").bind(zoneId).first<{ n: number }>())?.n ?? 0;
-  if (n >= 50) throw new QueryError("Limite de 50 consultas salvas por zona.");
+  if (n >= 50) throw new QueryError(tr("Limite de 50 consultas salvas por zona."));
   const at = new Date().toISOString();
   const r = await env.DB.prepare("INSERT INTO saved_queries (zone_id, name, query, created_by, created_at) VALUES (?,?,?,?,?)")
     .bind(zoneId, name, query, who, at).run();
-  return { id: `u-${r.meta.last_row_id}`, name, description: `Salva por ${who}`, query, builtin: false };
+  return { id: `u-${r.meta.last_row_id}`, name, description: tr("Salva por {0}", [who]), query, builtin: false };
 }
 
 export async function deleteSaved(env: Env, zoneId: string, id: string): Promise<boolean> {

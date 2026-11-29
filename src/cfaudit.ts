@@ -4,6 +4,7 @@
 import type { Env } from "./env";
 import { getOne, cfFetchJson } from "./cf";
 import { notify } from "./alerts";
+import { tr } from "./i18n";
 
 export interface AuditEntry { id: string; when: string; actor: string; ip: string | null; action: string; resource: string; zone: string | null; result: string | null; sensitive: boolean }
 
@@ -15,7 +16,7 @@ let cache: { at: number; key: string; data: { account: string; entries: AuditEnt
 async function accountId(env: Env): Promise<string> {
   const z = await getOne<any[]>(env, "/zones?per_page=1");
   const id = z?.[0]?.account?.id;
-  if (!id) throw new Error("Não foi possível descobrir o ID da conta a partir das zonas.");
+  if (!id) throw new Error(tr("Não foi possível descobrir o ID da conta a partir das zonas."));
   return id;
 }
 
@@ -29,7 +30,7 @@ export async function fetchAudit(env: Env, days = 3, limit = 100): Promise<{ acc
   const body = await cfFetchJson<any>(env,
     `/accounts/${account}/logs/audit?since=${encodeURIComponent(since.toISOString())}&before=${encodeURIComponent(before.toISOString())}&direction=desc&limit=${limit}`)
     .catch((e: Error) => {
-      if (/403|9109|Unauthorized|permission/i.test(e.message)) throw new Error("O token não tem permissão para ler o log de auditoria. Adicione Account Settings: Read (escopo da conta).");
+      if (/403|9109|Unauthorized|permission/i.test(e.message)) throw new Error(tr("O token não tem permissão para ler o log de auditoria. Adicione Account Settings: Read (escopo da conta)."));
       throw e;
     });
   const raw: any[] = Array.isArray(body?.result) ? body.result : [];
@@ -54,8 +55,8 @@ export async function runCfAuditChecks(env: Env): Promise<void> {
     const hot = entries.filter((e) => VERY_SENSITIVE.test(`${e.action} ${e.resource}`)).slice(0, 5);
     for (const e of hot) {
       await notify(env, { type: "cfaudit", dedupe: `cfaudit:${e.id || `${e.when}:${e.action}`}`, dedupeHours: 48,
-        title: `Ação sensível na conta Cloudflare: ${e.action}`,
-        lines: [["Quem", e.actor || "—"], ["IP", e.ip ?? "—"], ["Recurso", e.resource || "—"], ["Quando", e.when]] });
+        title: tr("Ação sensível na conta Cloudflare: {0}", [e.action]),
+        lines: [[tr("Quem"), e.actor || "—"], ["IP", e.ip ?? "—"], [tr("Recurso"), e.resource || "—"], [tr("Quando"), e.when]] });
     }
   } catch (e) { console.error("cfaudit:", (e as Error).message); }
 }

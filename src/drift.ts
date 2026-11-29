@@ -3,6 +3,7 @@
 
 import type { Env } from "./env";
 import { notify } from "./alerts";
+import { tr } from "./i18n";
 
 export type Section = "dns" | "rules" | "iar" | "settings";
 export interface Change { section: Section; kind: "added" | "changed" | "removed"; item: string; before: string | null; after: string | null }
@@ -10,7 +11,7 @@ export interface Change { section: Section; kind: "added" | "changed" | "removed
 const MAX_CHANGES_PER_SYNC = 60;
 const PANEL_WINDOW_MIN = 70;
 const ACTION_PREFIX: Record<Section, string> = { dns: "dns.%", rules: "waf_rule.%", iar: "ip_rule.%", settings: "setting.%" };
-export const SECTION_PT: Record<Section, string> = { dns: "DNS", rules: "Regra do WAF", iar: "IP Access Rule", settings: "Configuração da zona" };
+export const SECTION_PT: Record<Section, string> = { dns: "DNS", rules: tr("Regra do WAF"), iar: "IP Access Rule", settings: tr("Configuração da zona") };
 
 const cut = (s: string, n = 240) => (s.length > n ? s.slice(0, n) + "…" : s);
 
@@ -49,12 +50,12 @@ export async function recordDrift(env: Env, zoneId: string, section: Section, be
 
     if (via === "externo") {
       const zone = (await env.DB.prepare("SELECT name FROM zones WHERE id = ?").bind(zoneId).first<{ name: string }>())?.name ?? zoneId;
-      const KIND_PT = { added: "criado", changed: "alterado", removed: "removido" } as const;
+      const KIND_PT = { added: tr("criado"), changed: tr("alterado"), removed: tr("removido") } as const;
       await notify(env, {
         type: "drift",
-        title: `Mudança fora do painel em ${zone}: ${SECTION_PT[section]}`,
+        title: tr("Mudança fora do painel em {0}: {1}", [zone, SECTION_PT[section]]),
         lines: [
-          ["Zona", zone], ["Tipo", SECTION_PT[section]], ["Itens", `${total}`],
+          [tr("Zona"), zone], [tr("Tipo"), SECTION_PT[section]], [tr("Itens"), `${total}`],
           ...changes.slice(0, 5).map((c): [string, string] => [KIND_PT[c.kind], cut(c.after ?? c.before ?? c.item, 160)]),
         ],
       });
@@ -91,7 +92,7 @@ export async function oldItems(env: Env, zoneId: string, section: Section): Prom
 // ---- resumos (iguais para o que veio do D1 e para o que veio da API) -----------------------
 
 export const dnsKey = (r: { id: string }) => r.id;
-export const dnsSummary = (r: any) => `${r.type} ${r.name} → ${r.content} · proxy ${r.proxied ? "ligado" : "desligado"} · ttl ${r.ttl}`;
+export const dnsSummary = (r: any) => `${r.type} ${r.name} → ${r.content} · proxy ${r.proxied ? tr("ligado") : tr("desligado")} · ttl ${r.ttl}`;
 export const ruleKey = (r: { id: string }) => r.id;
 export const ruleSummary = (r: any) =>
   `${r.description || r.id} · ${r.action ?? "?"} · ${r.enabled === 0 || r.enabled === false ? "desativada" : "ativa"} · ${r.expression ?? ""}`;

@@ -9,6 +9,7 @@
 
 import type { Env } from "./env";
 import type { Identity } from "./access";
+import { tr } from "./i18n";
 
 export type Role = "viewer" | "analyst";
 
@@ -113,7 +114,7 @@ export function cacheScope(p: Principal): string {
 
 export class Forbidden extends Error {
   status = 403;
-  constructor(msg = "Seu perfil é somente leitura para esta ação.") { super(msg); }
+  constructor(msg = tr("Seu perfil é somente leitura para esta ação.")) { super(msg); }
 }
 
 export function requireAnalyst(p: Principal) {
@@ -128,7 +129,7 @@ export async function manualRateLimit(env: Env, p: Principal, minutes = 5) {
   const last = row?.last_run ? Date.parse(row.last_run) : 0;
   const wait = last + minutes * 60_000 - Date.now();
   if (wait > 0) {
-    throw Object.assign(new Error(`Aguarde ${Math.ceil(wait / 60_000)} min para uma nova sincronização manual. A coleta automática continua a cada 10 min.`), { status: 429 });
+    throw Object.assign(new Error(tr("Aguarde {0} min para uma nova sincronização manual. A coleta automática continua a cada 10 min.", [Math.ceil(wait / 60_000)])), { status: 429 });
   }
   await env.DB.prepare(
     "INSERT INTO sync_state (zone_id, kind, last_run) VALUES (?, 'manual', ?) ON CONFLICT(zone_id, kind) DO UPDATE SET last_run = excluded.last_run",

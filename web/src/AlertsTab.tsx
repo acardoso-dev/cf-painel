@@ -5,25 +5,26 @@ import { Badge, Banner, Button, Input, LayerCard, Select, Switch, Text, useKumoT
 import { InfoIcon, PaperPlaneTiltIcon } from "@phosphor-icons/react";
 import { api, fmtDt, markFresh } from "./lib";
 import { ErrorBanner, Loading, Mono, useApi } from "./ui";
+import { tr } from "./i18n";
 
 interface AlertsData {
   email: { to: string[]; from: string; bindingPresent: boolean };
   teams: { configured: boolean; masked: string; fromSecret: boolean };
   slack: { configured: boolean; masked: string; fromSecret: boolean };
-  events: string[]; allEvents: string[]; minSeverity: string; severities: string[]; panelUrl: string; maxPerHour: number;
+  events: string[]; allEvents: string[]; minSeverity: string; severities: string[]; panelUrl: string; maxPerHour: number; lang: "pt" | "en";
   log: { at: string; type: string; title: string; channels: string | null; result: string }[];
 }
 
 const EVENT_PT: Record<string, [string, string]> = {
-  incident: ["Incidente novo", "Só incidentes da severidade mínima para cima."],
-  write: ["Alteração feita pelo painel", "Regras, DNS, configurações, acessos e a própria configuração de alertas."],
-  token: ["Token da Cloudflare", "Expira em até 14 dias ou ficou inativo."],
-  ingest: ["Coleta parada", "Uma zona ficou mais de 90 min sem coletar eventos, ou com erro."],
-  drift: ["Mudança feita fora do painel", "DNS, regras ou configurações alteradas direto na Cloudflare (deriva de configuração)."],
-  exposure: ["Exposição grave", "IP de origem vazando, CNAME órfão ou outro achado de severidade alta (varredura diária)."],
-  ct: ["Certificado para nome desconhecido", "Certificate Transparency: certificado novo para um subdomínio sem registro DNS."],
-  noc: ["NOC e login", "Pico de tráfego, 5xx alto, credential stuffing ou força bruta."],
-  cfaudit: ["Ação sensível na conta Cloudflare", "Tokens, membros, MFA, cobrança, exclusões (log de auditoria da conta)."],
+  incident: [tr("Incidente novo"), tr("Só incidentes da severidade mínima para cima.")],
+  write: [tr("Alteração feita pelo painel"), tr("Regras, DNS, configurações, acessos e a própria configuração de alertas.")],
+  token: [tr("Token da Cloudflare"), tr("Expira em até 14 dias ou ficou inativo.")],
+  ingest: [tr("Coleta parada"), tr("Uma zona ficou mais de 90 min sem coletar eventos, ou com erro.")],
+  drift: [tr("Mudança feita fora do painel"), tr("DNS, regras ou configurações alteradas direto na Cloudflare (deriva de configuração).")],
+  exposure: [tr("Exposição grave"), tr("IP de origem vazando, CNAME órfão ou outro achado de severidade alta (varredura diária).")],
+  ct: [tr("Certificado para nome desconhecido"), tr("Certificate Transparency: certificado novo para um subdomínio sem registro DNS.")],
+  noc: ["NOC e login", tr("Pico de tráfego, 5xx alto, credential stuffing ou força bruta.")],
+  cfaudit: [tr("Ação sensível na conta Cloudflare"), tr("Tokens, membros, MFA, cobrança, exclusões (log de auditoria da conta).")],
 };
 
 async function send(path: string, method: "PUT" | "POST", body: unknown) {
@@ -60,10 +61,10 @@ export function AlertsTab({ canEdit }: { canEdit: boolean }) {
   const act = async (key: string, fn: () => Promise<unknown>, ok: string) => {
     setBusy(key);
     try { await fn(); toasts.add({ title: ok }); setReload((n) => n + 1); }
-    catch (e) { toasts.add({ title: "Não aplicado", description: (e as Error).message, variant: "error" }); }
+    catch (e) { toasts.add({ title: tr("Não aplicado"), description: (e as Error).message, variant: "error" }); }
     finally { setBusy(""); }
   };
-  const save = (key: string, body: unknown, ok = "Salvo") => act(key, () => send("/api/alerts", "PUT", body), ok);
+  const save = (key: string, body: unknown, ok = tr("Salvo")) => act(key, () => send("/api/alerts", "PUT", body), ok);
   const test = (channel: string) => act("test-" + channel, async () => {
     const r = await send("/api/alerts/test", "POST", { channel });
     const bad = Object.entries(r.results || {}).filter(([, v]) => v !== "ok");
@@ -72,23 +73,23 @@ export function AlertsTab({ canEdit }: { canEdit: boolean }) {
   const dot = (ok: boolean, label: string) => <Badge variant={ok ? "success" : "neutral"} appearance="dot">{label}</Badge>;
   const emailOn = data.email.to.length > 0 && !!data.email.from && data.email.bindingPresent;
   const toggleEvent = (e: string, on: boolean) =>
-    save("ev", { events: on ? [...new Set([...data.events, e])] : data.events.filter((x) => x !== e) }, "Tipos de alerta atualizados");
+    save("ev", { events: on ? [...new Set([...data.events, e])] : data.events.filter((x) => x !== e) }, tr("Tipos de alerta atualizados"));
 
   return (
     <div className="flex flex-col gap-4">
-      {!canEdit && <Text variant="secondary" size="xs">Somente leitura: só quem vê todas as zonas altera os alertas.</Text>}
+      {!canEdit && <Text variant="secondary" size="xs">{tr("Somente leitura: só quem vê todas as zonas altera os alertas.")}</Text>}
 
-      <Channel title="E-mail" status={dot(emailOn, emailOn ? "configurado" : "desligado")}>
+      <Channel title={tr("E-mail")} status={dot(emailOn, emailOn ? tr("configurado") : tr("desligado"))}>
         {!data.email.bindingPresent && (
-          <Banner variant="alert" icon={<InfoIcon weight="fill" />} title="Binding de e-mail ausente"
-            description="Descomente o bloco [[send_email]] no wrangler.toml e faça o deploy. O envio usa o Cloudflare Email Service: o domínio do remetente precisa estar configurado lá, e no plano Free só vai para endereços verificados no Email Routing." />
+          <Banner variant="alert" icon={<InfoIcon weight="fill" />} title={tr("Binding de e-mail ausente")}
+            description={tr("Descomente o bloco [[send_email]] no wrangler.toml e faça o deploy. O envio usa o Cloudflare Email Service: o domínio do remetente precisa estar configurado lá, e no plano Free só vai para endereços verificados no Email Routing.")} />
         )}
-        <Input label="Destinatários (até 5, separados por vírgula)" value={to} disabled={!canEdit} placeholder="soc@exemplo.com, csirt@exemplo.com" onChange={(e) => setTo(e.target.value)} />
-        <Input label="Remetente" value={from} disabled={!canEdit} placeholder="alertas@seudominio.com" onChange={(e) => setFrom(e.target.value)} />
+        <Input label={tr("Destinatários (até 5, separados por vírgula)")} value={to} disabled={!canEdit} placeholder={tr("soc@exemplo.com, csirt@exemplo.com")} onChange={(e) => setTo(e.target.value)} />
+        <Input label={tr("Remetente")} value={from} disabled={!canEdit} placeholder={tr("alertas@seudominio.com")} onChange={(e) => setFrom(e.target.value)} />
         {canEdit && (
           <div className="flex gap-2">
-            <Button variant="primary" loading={busy === "email"} onClick={() => save("email", { email_to: to, email_from: from })}>Salvar e-mail</Button>
-            <Button icon={<PaperPlaneTiltIcon />} disabled={!emailOn} loading={busy === "test-email"} onClick={() => test("email")}>Enviar teste</Button>
+            <Button variant="primary" loading={busy === "email"} onClick={() => save("email", { email_to: to, email_from: from })}>{tr("Salvar e-mail")}</Button>
+            <Button icon={<PaperPlaneTiltIcon />} disabled={!emailOn} loading={busy === "test-email"} onClick={() => test("email")}>{tr("Enviar teste")}</Button>
           </div>
         )}
       </Channel>
@@ -96,24 +97,24 @@ export function AlertsTab({ canEdit }: { canEdit: boolean }) {
       {(["teams", "slack"] as const).map((k) => {
         const c = data[k]; const v = k === "teams" ? teams : slack; const setV = k === "teams" ? setTeams : setSlack;
         return (
-          <Channel key={k} title={k === "teams" ? "Microsoft Teams" : "Slack"} status={dot(c.configured, c.configured ? "configurado" : "desligado")}>
+          <Channel key={k} title={k === "teams" ? "Microsoft Teams" : "Slack"} status={dot(c.configured, c.configured ? tr("configurado") : tr("desligado"))}>
             {k === "teams" && (
               <Text variant="secondary" size="sm">
-                Use o webhook do <b>Workflows</b>: no canal, ••• → Workflows → "Post to a channel when a webhook request is received". Os conectores antigos do Office 365 foram desativados e não funcionam.
+                {tr("Use o webhook do")} <b>{tr("Workflows")}</b>{tr(": no canal, ••• → Workflows → \"Post to a channel when a webhook request is received\". Os conectores antigos do Office 365 foram desativados e não funcionam.")}
               </Text>
             )}
-            {k === "slack" && <Text variant="secondary" size="sm">Crie um Incoming Webhook no seu app do Slack (api.slack.com/apps → Incoming Webhooks) e cole a URL.</Text>}
-            {c.configured && <Text size="sm">Atual: <Mono>{c.masked}</Mono>{c.fromSecret && " (definido por segredo do Worker; não editável aqui)"}</Text>}
+            {k === "slack" && <Text variant="secondary" size="sm">{tr("Crie um Incoming Webhook no seu app do Slack (api.slack.com/apps → Incoming Webhooks) e cole a URL.")}</Text>}
+            {c.configured && <Text size="sm">{tr("Atual:")} <Mono>{c.masked}</Mono>{c.fromSecret && tr(" (definido por segredo do Worker; não editável aqui)")}</Text>}
             {canEdit && !c.fromSecret && (
-              <Input label={c.configured ? "Trocar URL do webhook" : "URL do webhook"} type="password" autoComplete="off" value={v}
+              <Input label={c.configured ? tr("Trocar URL do webhook") : tr("URL do webhook")} type="password" autoComplete="off" value={v}
                 placeholder={k === "teams" ? "https://prod-00.westus.logic.azure.com/workflows/…" : "https://hooks.slack.com/services/T…/B…/…"}
                 onChange={(e) => setV(e.target.value)} />
             )}
             {canEdit && (
               <div className="flex flex-wrap gap-2">
-                {!c.fromSecret && <Button variant="primary" disabled={!v.trim()} loading={busy === k} onClick={() => save(k, { [`${k}_url`]: v.trim() }, "Webhook salvo").then(() => setV(""))}>Salvar</Button>}
-                <Button icon={<PaperPlaneTiltIcon />} disabled={!c.configured} loading={busy === "test-" + k} onClick={() => test(k)}>Enviar teste</Button>
-                {c.configured && !c.fromSecret && <Button variant="secondary-destructive" loading={busy === "rm-" + k} onClick={() => act("rm-" + k, () => send("/api/alerts", "PUT", { [`${k}_url`]: "" }), "Canal removido")}>Remover</Button>}
+                {!c.fromSecret && <Button variant="primary" disabled={!v.trim()} loading={busy === k} onClick={() => save(k, { [`${k}_url`]: v.trim() }, tr("Webhook salvo")).then(() => setV(""))}>{tr("Salvar")}</Button>}
+                <Button icon={<PaperPlaneTiltIcon />} disabled={!c.configured} loading={busy === "test-" + k} onClick={() => test(k)}>{tr("Enviar teste")}</Button>
+                {c.configured && !c.fromSecret && <Button variant="secondary-destructive" loading={busy === "rm-" + k} onClick={() => act("rm-" + k, () => send("/api/alerts", "PUT", { [`${k}_url`]: "" }), tr("Canal removido"))}>{tr("Remover")}</Button>}
               </div>
             )}
           </Channel>
@@ -121,7 +122,7 @@ export function AlertsTab({ canEdit }: { canEdit: boolean }) {
       })}
 
       <LayerCard>
-        <LayerCard.Secondary>O que dispara alerta</LayerCard.Secondary>
+        <LayerCard.Secondary>{tr("O que dispara alerta")}</LayerCard.Secondary>
         <LayerCard.Primary className="flex flex-col gap-3">
           {data.allEvents.map((e) => (
             <div key={e} className="flex items-start justify-between gap-4">
@@ -131,19 +132,21 @@ export function AlertsTab({ canEdit }: { canEdit: boolean }) {
             </div>
           ))}
           <div className="grid max-w-sm grid-cols-1 gap-3 pt-1">
-            <Select label="Severidade mínima de incidente" value={data.minSeverity} disabled={!canEdit}
-              items={Object.fromEntries(data.severities.map((s) => [s, s]))} onValueChange={(v) => save("sev", { min_severity: String(v) }, "Severidade atualizada")} />
-            <Input label="Endereço do painel (vira botão nos alertas)" value={panelUrl} disabled={!canEdit} placeholder="https://waf.seudominio.com"
-              onChange={(e) => setPanelUrl(e.target.value)} onBlur={() => panelUrl !== data.panelUrl && save("url", { panel_url: panelUrl }, "Endereço salvo")} />
+            <Select label={tr("Severidade mínima de incidente")} value={data.minSeverity} disabled={!canEdit}
+              items={Object.fromEntries(data.severities.map((s) => [s, s]))} onValueChange={(v) => save("sev", { min_severity: String(v) }, tr("Severidade atualizada"))} />
+            <Select label={tr("Idioma dos alertas")} value={data.lang} disabled={!canEdit}
+              items={{ pt: "Português", en: "English" }} onValueChange={(v) => save("lang", { lang: String(v) }, tr("Idioma atualizado"))} />
+            <Input label={tr("Endereço do painel (vira botão nos alertas)")} value={panelUrl} disabled={!canEdit} placeholder={tr("https://waf.seudominio.com")}
+              onChange={(e) => setPanelUrl(e.target.value)} onBlur={() => panelUrl !== data.panelUrl && save("url", { panel_url: panelUrl }, tr("Endereço salvo"))} />
           </div>
-          <Text variant="secondary" size="xs">No máximo {data.maxPerHour} alertas por hora; o mesmo incidente ou zona não se repete. Mudar canais avisa os canais antigos antes.</Text>
+          <Text variant="secondary" size="xs">{tr("No máximo")} {data.maxPerHour} {tr("alertas por hora; o mesmo incidente ou zona não se repete. Mudar canais avisa os canais antigos antes.")}</Text>
         </LayerCard.Primary>
       </LayerCard>
 
       <LayerCard>
-        <LayerCard.Secondary>Últimos envios</LayerCard.Secondary>
+        <LayerCard.Secondary>{tr("Últimos envios")}</LayerCard.Secondary>
         <LayerCard.Primary className="flex flex-col divide-y divide-kumo-hairline">
-          {data.log.length === 0 ? <Text variant="secondary">Nenhum alerta enviado ainda.</Text> : data.log.map((l, i) => (
+          {data.log.length === 0 ? <Text variant="secondary">{tr("Nenhum alerta enviado ainda.")}</Text> : data.log.map((l, i) => (
             <div key={i} className="grid grid-cols-[9rem_minmax(0,1fr)] gap-3 py-2 first:pt-0 last:pb-0">
               <Text variant="mono-secondary">{fmtDt(l.at)}</Text>
               <div className="min-w-0">

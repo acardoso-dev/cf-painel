@@ -139,7 +139,7 @@ export async function saveConfig(env: Env, who: Principal, key: string, value: u
       .bind(now, who.email, "config.update", key, JSON.stringify(before), JSON.stringify(v), "ok"),
   ]);
   cache = null;
-  await notifyAudit(env, who.email, null, "config.update", key, "ok");
+  await notifyAudit(env, who.email, null, "config.update", key, "ok", { before, after: v });
   return { ok: true, value: v };
 }
 
@@ -155,6 +155,6 @@ export async function resetConfig(env: Env, who: Principal, key: string) {
       .bind(now, who.email, "config.reset", key, JSON.stringify(before), JSON.stringify(null), "ok"),
   ]);
   cache = null;
-  await notifyAudit(env, who.email, null, "config.reset", key, "ok");
+  await notifyAudit(env, who.email, null, "config.reset", key, "ok", { before, after: null });
   return { ok: true };
 }

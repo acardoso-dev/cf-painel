@@ -304,6 +304,12 @@ Proteções: só analistas e nas zonas liberadas; confirmação com antes → de
 | Origem e desempenho | consulta **ao vivo** (`httpRequestsAdaptiveGroups`): status HTTP, erros 52x por host, paths lentos, cache, TLS, protocolo, hosts e países — depende do plano da zona |
 | Saúde da ingestão | estado da coleta por domínio, eventos por hora, erros, configuração |
 
+### Explorador de eventos
+
+Aba **Explorador de eventos**: consultas no estilo KQL sobre os eventos coletados, por exemplo `action == block and country in (CN, RU) and path contains ".env"`. Operadores: `== != contains !contains startswith endswith in !in > >= < <=`, `has` (técnica MITRE e sinais de hunting), `and`, `or`, `not` e parênteses. Há consultas prontas (passes com origem 2xx, Attack Score baixo que passou, Tor, web shells...), resumo por campo (contagem, IPs distintos, % mitigado), histograma, colunas escolhíveis, filtro por clique na tabela, exportação CSV e consultas salvas por zona (analistas). Banco criado antes desta versão: `npx wrangler d1 execute cf-waf-panel --remote --file=migrations/0010_saved_queries.sql`.
+
+Proteção contra injeção de SQL (`src/explorer.ts`): o texto digitado nunca vira SQL. Um tokenizador e um parser próprios o transformam em árvore; nomes de campo e operadores vêm de um catálogo fechado; todo valor segue como parâmetro vinculado; `by` e `sort` só aceitam nomes do catálogo; há limites de tamanho, condições, valores em listas e aninhamento; `LIKE` escapa `%`, `_` e `\`.
+
 O motor de hunting (`src/hunting.ts`) classifica cada evento na coleta (colunas `hunt_flags`, `mitre`, `hunt_match`) com duas fontes de sinal: listas de padrões sobre caminho, query e user-agent, e os sinais calculados pelo próprio WAF da Cloudflare (WAF Attack Score geral/SQLi/XSS/RCE, Bot Score, JA4, classe do IP, credenciais vazadas e o produto que gerou o evento). Cada detecção vira uma técnica do MITRE ATT&CK, mostrada em uma matriz por tática. IPs conhecidos podem ser excluídos com `HUNT_ALLOWLIST` no `wrangler.toml`.
 
 Técnicas cobertas (só as que um WAF consegue observar em HTTP): T1595.001/.002/.003, T1592.002, T1190, T1133, T1078, T1059 (.001/.003/.004/.007), T1105, T1505.003, T1027, T1090.003, T1110 (.001/.003/.004), T1552.001/.005, T1499 e T1499.002.

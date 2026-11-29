@@ -148,6 +148,14 @@ Capturas com dados fictícios (domínio `exemplo.com.br`). Os módulos ficam na 
 
 ![Tema claro](docs/img/tema-claro.png)
 
+## Intel e Radar (enriquecimento de IP e ASN)
+
+Na aba Investigação, o card "Intel e Radar da Cloudflare" consulta sob demanda (botão Enriquecer) o tipo de risco, país, organização e usuários estimados do IP e do ASN. Usa a API Intel (por conta) e a API Radar. Cada fonte falha sozinha, sem derrubar a outra, e o resultado fica 24 h em cache no D1.
+
+- Token: leitura em Intel e Radar (Análise e registros).
+- Migração: `npx wrangler d1 execute cf-waf-panel --remote --file=migrations/0008_intel_cache.sql`.
+- Rotas: `GET /api/intel/ip/:ip` e `GET /api/intel/asn/:asn` (`?refresh=1` força nova consulta). Exigem perfil de analista.
+
 ## 1. Token a pedir aos administradores
 
 **My Profile → API Tokens → Create Custom Token**. Todas as permissões são de leitura:

@@ -6,6 +6,7 @@ import { api, fmtDt, fmtN, qs, labelHours } from "./lib";
 import { ActionBadge, BarList, DataTable, ErrorBanner, IpLink, Kpi, Loading, Mono, Section, pct, useApi } from "./ui";
 import { ActionTimeline } from "./charts";
 import { Timeline } from "./Timeline";
+import { IntelCard } from "./IntelCard";
 
 interface IpData {
   ip: string; hours: number; bucket: "hour" | "day"; allowlisted: boolean;
@@ -90,6 +91,8 @@ function IpView({ ip, hours, dark, onInvestigate, zoneId, zoneName }: { ip: stri
           </div>
         </LayerCard.Primary>
       </LayerCard>
+
+      <IntelCard ip={ip} knownAsn={s.asn} />
 
       {!s.events ? (
         <Banner variant="secondary" icon={<ShieldWarningIcon weight="fill" />} title="Sem eventos de segurança"

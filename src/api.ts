@@ -19,7 +19,8 @@ import { fetchAudit } from "./cfaudit";
 import { alertsView, saveAlertCfg, testAlert } from "./alerts";
 import { auditLog, createIpRule, createWafRule, previewWafRule, deleteIpRule, deleteWafRule, updateDns, updateSetting, updateWafRule, writeCatalog } from "./write";
 import { correlateAll, incidentDetail, listIncidents, sankeyReport, setVerdict, updateIncident } from "./incidents";
-import { tr } from "./i18n";
+import { tr, getLang } from "./i18n";
+import { buildReportModel, buildReportPdf, reportRateLimit, reportsView, saveReportCfg } from "./reports";
 
 // TTL do cache de respostas (s). A coleta roda a cada 10 min, então 5 min não esconde nada relevante.
 const TTL = { report: 300, list: 60, live: 300 };
@@ -73,7 +74,7 @@ function eventFilter(zoneId: string, p: URLSearchParams) {
 
 export async function handleApi(req: Request, env: Env, ctx: ExecutionContext, who: Principal): Promise<Response> {
   const path = new URL(req.url).pathname;
-  const ttl = /^\/api\/(incidents|config|audit|write|alerts|cf-audit|intel)/.test(path) || path.includes("/write/") || path.includes("/explore/saved") ? 0
+  const ttl = /^\/api\/(incidents|config|audit|write|alerts|cf-audit|intel|reports)/.test(path) || path.includes("/write/") || path.includes("/explore/saved") ? 0
     : /\/(summary|hunting|actions|sankey|advanced|events\.csv|explore|explore\.csv|posture|noc|auth-abuse|timeline|graph|geo)$/.test(path) || path.startsWith("/api/ip/") ? TTL.report
     : path.endsWith("/traffic") ? TTL.live
     : path === "/api/me" || req.method !== "GET" ? 0 : TTL.list;
@@ -193,6 +194,30 @@ async function route(req: Request, env: Env, ctx: ExecutionContext, who: Princip
     if (!allZones) throw new Forbidden(tr("Só quem vê todas as zonas pode alterar os alertas."));
     if (parts.length === 1 && req.method === "PUT") return json(await saveAlertCfg(env, who.email, await readJson()));
     if (parts[1] === "test" && req.method === "POST") return json(await testAlert(env, who.email, String((await readJson()).channel || "all")));
+    return json({ error: tr("rota não encontrada") }, 404);
+  }
+  if (parts[0] === "reports") {
+    // /api/reports/config (GET|PUT) · /api/reports/preview · /api/reports/pdf?kind=weekly|monthly&zone=<id|all>&mode=closed|rolling&end=YYYY-MM-DD
+    if (parts[1] === "config") {
+      requireAnalyst(who);
+      if (req.method === "GET") return json(await reportsView(env));
+      if (!allZones) throw new Forbidden(tr("Só quem vê todas as zonas pode alterar os relatórios agendados."));
+      if (req.method === "PUT") return json(await saveReportCfg(env, who.email, await readJson()));
+      return json({ error: tr("rota não encontrada") }, 404);
+    }
+    if ((parts[1] === "pdf" || parts[1] === "preview") && req.method === "GET") {
+      const q = url.searchParams;
+      const kind = q.get("kind") === "monthly" ? "monthly" : "weekly";
+      const zone = q.get("zone") || "all";
+      if (zone !== "all" && (!/^[a-f0-9]{32}$/.test(zone) || !canSeeZone(allowed, zone))) return json({ error: tr("zona não encontrada ou fora do escopo") }, 404);
+      await reportRateLimit(env, who);
+      const o = { kind, mode: q.get("mode") === "rolling" ? "rolling" : "closed", end: q.get("end"), zones: zone === "all" ? "all" : [zone], allowed, lang: getLang() } as const;
+      if (parts[1] === "preview") return json(await buildReportModel(env, o));
+      const r = await buildReportPdf(env, o);
+      return new Response(r.bytes, {
+        headers: { "Content-Type": "application/pdf", "Content-Disposition": `attachment; filename="${r.filename}"`, "Cache-Control": "no-store", "X-Content-Type-Options": "nosniff" },
+      });
+    }
     return json({ error: tr("rota não encontrada") }, 404);
   }
   if (parts[0] === "token" && req.method === "GET") {

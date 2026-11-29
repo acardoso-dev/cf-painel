@@ -11,6 +11,7 @@ import { expireIpRules } from "./write";
 import { handleApi } from "./api";
 import { syncAllConfig, syncAllEvents } from "./sync";
 import { correlateAll } from "./incidents";
+import { runScheduledReports } from "./reports";
 import { enforceStorage, flushUsage, getBudget, limits, Meter, meteredDb } from "./usage";
 
 const SECURITY_HEADERS: Record<string, string> = {
@@ -89,6 +90,11 @@ export default {
         } else {
           const r = await syncAllEvents(env, budget);
           console.log("events", JSON.stringify({ ...r, subrequests: meter.subrequests, written: meter.rowsWritten }));
+          // Janela 20-29: relatórios agendados (semanal na segunda, mensal no 1º dia útil), uma tentativa por hora entre 08h e 12h locais.
+          if (minute >= 20 && minute < 30) {
+            const rep = await runScheduledReports(env, event.scheduledTime, alertLang).catch((e) => tr("erro: {0}", [(e as Error).message]));
+            if (rep !== "off" && rep !== "fora da janela") console.log("reports", rep);
+          }
           // Janela 30-39: verificações de NOC/login e auditoria da conta (1x/h) e, às 07h UTC, varredura de exposição/CT (1x/dia).
           if (minute >= 30 && minute < 40) {
             await runNocChecks(env).catch((e) => console.error("noc:", (e as Error).message));

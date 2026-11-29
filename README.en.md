@@ -233,6 +233,7 @@ The Worker **validates the Access JWT signature** on every request, including HT
 | `ANALYSTS` | Who can make changes: emails, `@domain.com` or `group:<IdP group>`, comma-separated. Empty = every Access user is an analyst |
 | `ZONE_ACL` | JSON with the zones per user or group, e.g. `{"group:soc":["*"],"ana@company.com":["example.com"]}`. Empty = everyone sees all. Invalid JSON closes everything |
 | `BACKFILL_HOURS` | How far back to fetch on the first collection |
+| `REPORT_UTC_OFFSET` | Time zone (hours from UTC) for the PDF reports and their schedule; default `-3` |
 | `CF_API_TOKEN` | **secret** (`wrangler secret put`) |
 
 ## Panel settings
@@ -258,6 +259,19 @@ Under **Panel settings → Alerts**. Types: new incident (configurable minimum s
 - **Email:** Cloudflare Email Service. Uncomment `[[send_email]]` in `wrangler.toml`; on the Free plan it only sends to addresses verified in Email Routing.
 - Webhook URLs are credentials: the panel only shows the host and the end. Prefer setting them as secrets (`wrangler secret put ALERT_TEAMS_WEBHOOK` and `ALERT_SLACK_WEBHOOK`), which take priority and do not sit in D1.
 - Apply the migration: `npx wrangler d1 execute cf-waf-panel --remote --file=migrations/0006_alerts.sql`.
+
+## Weekly and monthly reports (PDF)
+
+**Reports** tab (Monitoring menu). The PDF is generated inside the Worker (pdf-lib) from a JSON model, in the language selected in the panel.
+
+- **Part 1, Executive Summary (1 page):** events analyzed, mitigated, monitored (Log) and suspicious-not-blocked, with change against the previous period of the same length; automatic protection efficacy index; 3 to 5 top open risks with business impact; action plan by deadline (short term: WAF/edge; medium term: code/infrastructure) with owners (SecOps, Dev, Infra).
+- **Part 2, Technical Topics (starts on a new page):** distribution by category (SQLi, XSS, RCE, Path Traversal, SSRF, bots/scraping, brute force, API anomalies/rate limit), routes, countries, ASNs and daily trend; diagnosis of what was not mitigated, by reason (rule in Log, exception, solved challenge, false negative/evasion, outside WAF scope, exposed origin); sanitized evidence; recommendations by layer (WAF/edge and application/infrastructure); a Severity × Exposure × Effort prioritization table with a validation criterion.
+- **Header and footer:** title (Weekly/Monthly), exact period, generation date and "Page X of Y". Tokens, passwords, cookies, emails and document numbers are masked; routes are normalized (ids become markers) and query strings show parameter names only.
+- **Period:** closed (previous Monday-to-Sunday week; previous calendar month) or rolling (7/30 days up to now), in the `REPORT_UTC_OFFSET` time zone (default `-3`).
+- **On demand:** `GET /api/reports/pdf?kind=weekly|monthly&zone=<id|all>&mode=closed|rolling[&end=YYYY-MM-DD]` (PDF) and `GET /api/reports/preview` (JSON). One report every 30 s per user; it respects the zone ACL and the D1 quota guard.
+- **Scheduled:** the existing cron sends the weekly report on Monday and the monthly report on the 1st business day (Monday to Friday, no holiday calendar), from 08:00 local, as a PDF attachment covering all zones. Switch it on or off in the tab (only users who see all zones can change it); it uses the `EMAIL` binding and the sender from the Alerts tab; without its own recipients it uses the alert recipients. Each delivery goes into the alert log and is not repeated.
+- Numbers are **security events sampled by the WAF**, not total requests. Direct origin exposure comes from unproxied DNS records, and BOLA/IDOR shows up only as an indication to confirm by testing.
+- Email delivery with an attachment needs Email Sending (Workers Paid plan); the message is capped at 5 MiB. No new migration.
 
 ## Posture, exposure, NOC and account audit
 
@@ -404,6 +418,7 @@ src/access.ts     Cloudflare Access JWT validation (RS256 / JWKS)
 src/cf.ts         REST v4 + GraphQL client
 src/sync.ts       collection: zones, DNS, rulesets, IP rules, settings, events
 src/api.ts        /api/* routes (D1 queries, CSV)
+src/reports/      PDF reports: aggregate (D1), analyze (findings), pdf (pdf-lib), index (schedule and email)
 web/              panel code (React + Kumo) → built into public/
 web/src/i18n.ts   UI language (PT/EN), formatters and country names
 public/           build output (do not edit by hand)

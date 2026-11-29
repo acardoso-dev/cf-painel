@@ -32,6 +32,7 @@
     "@phosphor-icons/react": "^2.1.10",
     "d3-geo": "^3.1.2",
     "echarts": "^6.0.0",
+    "pdf-lib": "^1.17.1",
     "react": "^19.0.0",
     "react-dom": "^19.0.0",
     "topojson-client": "^3.1.0",

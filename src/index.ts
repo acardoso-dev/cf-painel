@@ -1,3 +1,4 @@
+import { runIocChecks, runSlaChecks } from "./soc";
 import { runWithLang, parseLang, tr } from "./i18n";
 import { runAlertChecks, loadAlertCfg } from "./alerts";
 import { runNocChecks } from "./noc";
@@ -99,6 +100,8 @@ export default {
           if (minute >= 30 && minute < 40) {
             await runNocChecks(env).catch((e) => console.error("noc:", (e as Error).message));
             await runCfAuditChecks(env);
+            await runIocChecks(env).catch((e) => console.error("ioc:", (e as Error).message));
+            await runSlaChecks(env).catch((e) => console.error("sla:", (e as Error).message));
             if (new Date(event.scheduledTime).getUTCHours() === 7) {
               const ex = await scanAllZones(env).catch((e) => tr("erro: {0}", [(e as Error).message]));
               console.log("exposure", ex);

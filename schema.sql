@@ -343,3 +343,70 @@ CREATE TABLE IF NOT EXISTS report_files (
 CREATE INDEX IF NOT EXISTS idx_rf_kind_at ON report_files(kind, created_at);
 CREATE INDEX IF NOT EXISTS idx_rf_zone_at ON report_files(zone_id, created_at);
 CREATE INDEX IF NOT EXISTS idx_rf_parent ON report_files(parent_id);
+
+-- ===== Detecção, resposta e SOC =====
+
+-- Watchlist de IOCs (IP, CIDR, ASN, JA4, user-agent, caminho).
+CREATE TABLE IF NOT EXISTS iocs (
+  id         INTEGER PRIMARY KEY AUTOINCREMENT,
+  type       TEXT NOT NULL,            -- ip | asn | ja4 | ua | path
+  value      TEXT NOT NULL,
+  note       TEXT,
+  source     TEXT,                     -- manual | csv | stix
+  created_at TEXT NOT NULL,
+  created_by TEXT NOT NULL,
+  expires_at TEXT,
+  UNIQUE (type, value)
+);
+CREATE TABLE IF NOT EXISTS ioc_hits (
+  ioc_id     INTEGER NOT NULL,
+  zone_id    TEXT NOT NULL,
+  hits       INTEGER NOT NULL DEFAULT 0,
+  first_seen TEXT,
+  last_seen  TEXT,
+  PRIMARY KEY (ioc_id, zone_id)
+);
+
+-- Playbooks: progresso do checklist por incidente.
+CREATE TABLE IF NOT EXISTS playbook_progress (
+  incident_id INTEGER NOT NULL,
+  step_id     TEXT NOT NULL,
+  done_by     TEXT,
+  done_at     TEXT,
+  PRIMARY KEY (incident_id, step_id)
+);
+
+-- Aprovação de duas pessoas para ações de risco.
+CREATE TABLE IF NOT EXISTS approvals (
+  id           INTEGER PRIMARY KEY AUTOINCREMENT,
+  zone_id      TEXT,
+  action       TEXT NOT NULL,
+  summary      TEXT NOT NULL,
+  payload      TEXT NOT NULL,          -- JSON da ação a executar
+  status       TEXT NOT NULL DEFAULT 'pending',  -- pending | approved | rejected | expired
+  requested_by TEXT NOT NULL,
+  requested_at TEXT NOT NULL,
+  decided_by   TEXT,
+  decided_at   TEXT
+);
+CREATE INDEX IF NOT EXISTS idx_appr_status ON approvals(status, requested_at);
+
+-- Teste de fumaça do WAF.
+CREATE TABLE IF NOT EXISTS probe_results (
+  id        INTEGER PRIMARY KEY AUTOINCREMENT,
+  at        TEXT NOT NULL,
+  zone_id   TEXT NOT NULL,
+  host      TEXT NOT NULL,
+  probe     TEXT NOT NULL,
+  status    INTEGER,
+  verdict   TEXT NOT NULL,            -- bloqueado | desafio | passou | erro
+  run_by    TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_probe_zone ON probe_results(zone_id, at);
+
+-- Estado de verificações (anomalias, regras novas do WAF, Page Shield etc.).
+CREATE TABLE IF NOT EXISTS detect_state (
+  key        TEXT PRIMARY KEY,
+  value      TEXT NOT NULL,
+  updated_at TEXT NOT NULL
+);

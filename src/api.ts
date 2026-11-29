@@ -19,6 +19,8 @@ import { fetchAudit } from "./cfaudit";
 import { alertsView, saveAlertCfg, testAlert } from "./alerts";
 import { auditLog, createIpRule, createWafRule, previewWafRule, deleteIpRule, deleteWafRule, updateDns, updateSetting, updateWafRule, writeCatalog } from "./write";
 import { correlateAll, incidentDetail, listIncidents, sankeyReport, setVerdict, updateIncident } from "./incidents";
+import { addIocs, deleteIoc, listIocs, mitreHeatmap, navigatorLayer, parseIocText, playbook, retroHunt, simulateImpact, socMetrics, togglePlaybookStep } from "./soc";
+import { decodeAll } from "./decoder";
 import { tr, getLang } from "./i18n";
 import { buildReportModel, buildReportPdf, persistReport, reportRateLimit, reportsView, saveReportCfg } from "./reports";
 import { brandingView, logoRow, MAX_LOGO_BYTES, removeLogo, setFont, uploadLogo } from "./branding";
@@ -164,6 +166,35 @@ async function route(req: Request, env: Env, ctx: ExecutionContext, who: Princip
     if (t.length > 25_000) throw Object.assign(new Error("corpo grande demais"), { status: 413 });
     try { return JSON.parse(t || "{}"); } catch { throw Object.assign(new Error(tr("JSON inválido")), { status: 400 }); }
   };
+  // SOC: IOCs, MITRE, simulação, métricas, playbooks e decodificador
+  if (parts[0] === "soc") {
+    const sub = parts[1];
+    const days = clampInt(url.searchParams.get("days"), 7, 1, 90);
+    if (sub === "decode" && req.method === "POST") return json(decodeAll(String((await readJson()).input || "")));
+    if (sub === "mitre" && req.method === "GET") return json(await mitreHeatmap(env, allowed, days));
+    if (sub === "mitre.layer" && req.method === "GET") {
+      return new Response(JSON.stringify(await navigatorLayer(env, allowed, days)), { headers: { "Content-Type": "application/json", "Content-Disposition": 'attachment; filename="waf-attack-layer.json"', "Cache-Control": "no-store", "X-Content-Type-Options": "nosniff" } });
+    }
+    if (sub === "metrics" && req.method === "GET") return json(await socMetrics(env, allowed, days));
+    requireAnalyst(who);
+    if (sub === "simulate" && req.method === "POST") { const b = await readJson(); return json(await simulateImpact(env, allowed, String(b.zone_id || ""), b)); }
+    if (sub === "iocs") {
+      if (!allZones) throw new Forbidden(tr("A watchlist de IOCs é global: exige acesso a todas as zonas."));
+      if (req.method === "GET") return json({ items: await listIocs(env) });
+      if (req.method === "POST" && parts[2] === "import") { const b = await readJson(); return json(await addIocs(env, who.email, parseIocText(String(b.text || "")), /stix|pattern/.test(String(b.text || "")) ? "stix" : "csv")); }
+      if (req.method === "POST" && parts[2] === "hunt") { await manualRateLimit(env, who); return json(await retroHunt(env, allowed)); }
+      if (req.method === "POST") { const b = await readJson(); return json(await addIocs(env, who.email, [{ type: String(b.type), value: String(b.value), note: b.note }], "manual")); }
+      if (req.method === "DELETE" && Number(parts[2]) > 0) { await deleteIoc(env, Number(parts[2])); return json({ ok: true }); }
+    }
+    if (sub === "playbook" && Number(parts[2]) > 0) {
+      const id = Number(parts[2]);
+      const o = await db.prepare("SELECT zone_id FROM incidents WHERE id = ?").bind(id).first<{ zone_id: string }>();
+      if (!o || !canSeeZone(allowed, o.zone_id)) return json({ error: tr("incidente não encontrado") }, 404);
+      if (req.method === "GET") return json(await playbook(env, id));
+      if (req.method === "POST") { const b = await readJson(); return json(await togglePlaybookStep(env, who.email, id, String(b.step || ""), !!b.done)); }
+    }
+    return json({ error: tr("rota não encontrada") }, 404);
+  }
   if (parts[0] === "config") {
     requireAnalyst(who);
     if (parts.length === 1 && req.method === "GET") {

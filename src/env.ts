@@ -46,6 +46,16 @@ export interface Env {
   REPORT_RETENTION_DAYS?: string;
   /** Fuso dos relatórios em horas em relação a UTC (padrão -3, horário de Brasília). */
   REPORT_UTC_OFFSET?: string;
+  /** minutos para reconhecer incidentes Crítica/Alta antes do escalonamento (padrão 30) */
+  SLA_ACK_MINUTES?: string;
+  /** Workers AI (opcional): habilita o resumo por IA */
+  AI?: { run(model: string, input: unknown): Promise<unknown> };
+  AI_MODEL?: string;
+  /** token opcional com permissão de leitura de Access/Page Shield e id da conta */
+  CF_API_TOKEN_ACCESS?: string;
+  CF_ACCOUNT_ID?: string;
+  /** habilita o teste de fumaça do WAF (true) */
+  ALLOW_PROBES?: string;
   /** Só tem efeito em localhost (wrangler dev). Nunca vale em produção. */
   DEV_BYPASS_ACCESS?: string;
 }

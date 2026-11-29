@@ -21,6 +21,8 @@ import { auditLog, createIpRule, createWafRule, previewWafRule, deleteIpRule, de
 import { correlateAll, incidentDetail, listIncidents, sankeyReport, setVerdict, updateIncident } from "./incidents";
 import { addIocs, deleteIoc, listIocs, mitreHeatmap, navigatorLayer, parseIocText, playbook, retroHunt, simulateImpact, socMetrics, togglePlaybookStep } from "./soc";
 import { decodeAll } from "./decoder";
+import { accessLogins, aiSummary, anomalies, pageShield, probeHistory, runProbes, wafCoverage } from "./detect";
+import { buildIncidentPdf, listIncidentFiles, snapshotEvidence } from "./respond";
 import { tr, getLang } from "./i18n";
 import { buildReportModel, buildReportPdf, persistReport, reportRateLimit, reportsView, saveReportCfg } from "./reports";
 import { brandingView, logoRow, MAX_LOGO_BYTES, removeLogo, setFont, uploadLogo } from "./branding";
@@ -156,6 +158,9 @@ async function route(req: Request, env: Env, ctx: ExecutionContext, who: Princip
     }
     if (req.method !== "GET") requireAnalyst(who);
     if (parts.length === 2 && req.method === "PATCH") return updateIncident(env, id, who.email, await readBody());
+    if (parts[2] === "files" && req.method === "GET") return json({ items: await listIncidentFiles(env, id) });
+    if (parts[2] === "evidence" && req.method === "POST") { requireStorage(env); const f = await snapshotEvidence(env, id, who.email); await auditAccess(env, who.email, "report.generate", f); return json({ ok: true, file: f }); }
+    if (parts[2] === "report" && req.method === "POST") { requireStorage(env); const f = await buildIncidentPdf(env, id, who.email); await auditAccess(env, who.email, "report.generate", f); return json({ ok: true, file: f }); }
     if (parts[2] === "verdict" && req.method === "POST") return setVerdict(env, id, who.email, await readBody());
     return json({ error: tr("rota não encontrada") }, 404);
   }
@@ -185,6 +190,21 @@ async function route(req: Request, env: Env, ctx: ExecutionContext, who: Princip
       if (req.method === "POST" && parts[2] === "hunt") { await manualRateLimit(env, who); return json(await retroHunt(env, allowed)); }
       if (req.method === "POST") { const b = await readJson(); return json(await addIocs(env, who.email, [{ type: String(b.type), value: String(b.value), note: b.note }], "manual")); }
       if (req.method === "DELETE" && Number(parts[2]) > 0) { await deleteIoc(env, Number(parts[2])); return json({ ok: true }); }
+    }
+    if (sub === "waf-coverage" && req.method === "GET") return json(await wafCoverage(env, allowed));
+    if (sub === "pageshield" && req.method === "GET") return json(await pageShield(env, allowed, String(url.searchParams.get("zone_id") || "")));
+    if (sub === "access" && req.method === "GET") return json(await accessLogins(env, allowed));
+    if (sub === "anomalies" && req.method === "GET") return json(await anomalies(env, allowed));
+    if (sub === "probe" && req.method === "GET") return json(await probeHistory(env, allowed, String(url.searchParams.get("zone_id") || "")));
+    if (sub === "probe" && req.method === "POST") { return json(await runProbes(env, allowed, String((await readJson()).zone_id || ""), who.email)); }
+    if (sub === "ai" && req.method === "POST") {
+      const id = Number((await readJson()).incident_id);
+      const o = await db.prepare("SELECT zone_id FROM incidents WHERE id = ?").bind(id).first<{ zone_id: string }>();
+      if (!o || !canSeeZone(allowed, o.zone_id)) return json({ error: tr("incidente não encontrado") }, 404);
+      const d: any = await incidentDetail(env, id);
+      const i = d.incident;
+      const txt = `Incidente ${i.severity}: ${i.title}\nJanela: ${i.first_seen} a ${i.last_seen}\nEventos: ${i.events}, mitigados ${i.mitigated}, expostos(2xx) ${i.exposed}\nTécnicas: ${i.techniques.join(", ")}\nHosts: ${i.hosts.slice(0, 8).join(", ")}\nIPs: ${i.ips.slice(0, 8).join(", ")}\nURIs: ${d.evidence.uris.slice(0, 8).map((u: any) => u.value).join(" | ")}\nUser-agents: ${d.evidence.uas.slice(0, 4).map((u: any) => u.value).join(" | ")}`;
+      return json(await aiSummary(env, txt));
     }
     if (sub === "playbook" && Number(parts[2]) > 0) {
       const id = Number(parts[2]);
@@ -228,6 +248,14 @@ async function route(req: Request, env: Env, ctx: ExecutionContext, who: Princip
     if (parts.length === 1 && req.method === "PUT") return json(await saveAlertCfg(env, who.email, await readJson()));
     if (parts[1] === "test" && req.method === "POST") return json(await testAlert(env, who.email, String((await readJson()).channel || "all")));
     return json({ error: tr("rota não encontrada") }, 404);
+  }
+  if (parts[0] === "files" && parts[1] && parts[2] === "download" && req.method === "GET") {
+    const row = await getRow(env, parts[1]);
+    if (!row || (row.kind !== "evidence" && row.kind !== "incident") || !visibleTo(allowed, row.zone_id)) return json({ error: tr("arquivo não encontrado") }, 404);
+    requireAnalyst(who);
+    const res = await streamFile(env, row);
+    if (res.ok) await auditAccess(env, who.email, "report.download", row);
+    return res;
   }
   if (parts[0] === "artifacts" && parts[1] && parts[2] === "download" && req.method === "GET") {
     const row = await getRow(env, parts[1]);

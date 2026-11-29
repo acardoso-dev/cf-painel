@@ -1,3 +1,4 @@
+import { DecodeInline } from "./Soc";
 import { useEffect, useState } from "react";
 import { Badge, Button, Dialog, Empty, InlineCopyText, Input, LayerCard, Pagination, Select, Table, Text } from "@cloudflare/kumo";
 import { DownloadSimpleIcon, FunnelIcon, MagnifyingGlassIcon, ShieldCheckIcon, XIcon } from "@phosphor-icons/react";
@@ -172,6 +173,7 @@ function EventDetails({ e, onFilter, onInvestigate }: { e: SecEvent; onFilter: (
           </div>
         ))}
       </dl>
+      <DecodeInline parts={[["Path", e.path], ["Query", e.query], ["User-Agent", e.user_agent]]} />
       <div className="flex flex-wrap gap-2">
         {e.client_ip && <Button size="sm" variant="primary" onClick={() => onInvestigate(e.client_ip!)}>{tr("Investigar IP")}</Button>}
         {e.client_ip && <Button size="sm" variant="secondary" onClick={() => onFilter({ ip: e.client_ip! })}>{tr("Todos os eventos deste IP")}</Button>}

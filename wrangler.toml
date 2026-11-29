@@ -63,3 +63,7 @@ BACKFILL_HOURS = "72"
 
 [observability]
 enabled = true
+
+# Resumo por IA (opcional, Workers AI). Sem isto o recurso mostra "Recurso ausente".
+# [ai]
+# binding = "AI"

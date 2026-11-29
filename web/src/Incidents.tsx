@@ -1,4 +1,5 @@
 // Fila e página de incidentes, no espírito do Microsoft Defender XDR.
+import { IncidentExtras } from "./Soc";
 import { useMemo, useState } from "react";
 import {
   Badge, Banner, Button, ClipboardText, Empty, Grid, Input, LayerCard, Select, Tabs, Text, useKumoToastManager,
@@ -339,6 +340,7 @@ function IncidentPage({ id, dark, onBack, onOpen, onInvestigate, onFilter }: {
               { key: "ips", label: tr("IPs"), num: true },
             ]} />
           </Section>
+          <IncidentExtras incidentId={inc.id} zoneId={inc.zone_id} ips={inc.ips} />
         </>
       )}
 

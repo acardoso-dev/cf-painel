@@ -432,6 +432,11 @@ export async function updateIncident(env: Env, id: number, actor: string, body: 
   if (sets.length) stmts.push(db.prepare(`UPDATE incidents SET ${sets.join(", ")}, updated_at = ? WHERE id = ?`).bind(...args, now, id));
   stmts.push(...acts);
   await db.batch(stmts);
+  // Ao resolver, preserva as evidências no R2 (melhor esforço).
+  if (body.status === "resolved" && inc.status !== "resolved" && env.REPORTS) {
+    const { snapshotEvidence } = await import("./respond");
+    await snapshotEvidence(env, id, actor, "resolução").catch((e) => console.error("evidências:", (e as Error).message));
+  }
   return json({ ok: true, changed: true });
 }
 

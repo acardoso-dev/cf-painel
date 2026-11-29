@@ -26,11 +26,12 @@ import { PanelSettings } from "./PanelSettings";
 import { ApiDocs } from "./ApiDocs";
 import { Posture } from "./Posture";
 import { Reports } from "./Reports";
+import { SocPage } from "./Soc";
 import { Noc } from "./Noc";
 import { Explorer } from "./Explorer";
 import { tr, getLang, setLang } from "./i18n";
 
-type Tab = "reports" | "overview" | "incidents" | "advanced" | "events" | "timeline" | "map" | "graph" | "actions" | "hunting" | "explorer" | "ip" | "traffic" | "rules" | "dns" | "settings" | "posture" | "noc" | "health";
+type Tab = "soc" | "reports" | "overview" | "incidents" | "advanced" | "events" | "timeline" | "map" | "graph" | "actions" | "hunting" | "explorer" | "ip" | "traffic" | "rules" | "dns" | "settings" | "posture" | "noc" | "health";
 type Mod = { value: Tab; label: string; icon: React.ElementType };
 const MODULE_GROUPS: { label: string; items: Mod[] }[] = [
   { label: tr("Monitoramento"), items: [
@@ -41,6 +42,9 @@ const MODULE_GROUPS: { label: string; items: Mod[] }[] = [
     { value: "map", label: tr("Mapa-múndi"), icon: GlobeIcon },
     { value: "graph", label: tr("Grafo de ataque"), icon: GraphIcon },
     { value: "reports", label: tr("Relatórios"), icon: FilePdfIcon },
+  ] },
+  { label: tr("Detecção e resposta"), items: [
+    { value: "soc", label: tr("SOC e detecção"), icon: SirenIcon },
   ] },
   { label: tr("Investigação"), items: [
     { value: "actions", label: tr("Ações e regras"), icon: CrosshairIcon },
@@ -350,6 +354,7 @@ function Panel() {
                 {tab === "timeline" && <Timeline zoneId={zone.id} hours={hours} onInvestigate={investigate} />}
                 {tab === "map" && <WorldMap zoneId={zone.id} hours={hours} onInvestigate={investigate} onFilter={goEvents} />}
                 {tab === "graph" && <AttackGraph zoneId={zone.id} hours={hours} dark={dark} onInvestigate={investigate} />}
+                {tab === "soc" && <SocPage zoneId={zone.id} />}
                 {tab === "reports" && <Reports zoneId={zone.id} zoneName={zone.name} />}
                 {tab === "traffic" && <Traffic zoneId={zone.id} hours={hours} dark={dark} />}
                 {tab === "health" && analyst && <Health dark={dark} />}

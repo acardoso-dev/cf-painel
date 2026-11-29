@@ -174,7 +174,7 @@ export async function saveAlertCfg(env: Env, actor: string, body: any) {
   // Quem remove ou troca um canal avisa os canais antigos antes (impede silenciar o alerta sem ninguém ver).
   await notify(env, {
     type: "write", title: "Configuração de alertas alterada",
-    lines: [["Quem", actor], ["O que", changed.join(", ")]],
+    lines: [["O que foi feito", `Alterou a configuração dos alertas: ${changed.join(", ")}`], ["Quem", actor], ["Quando", agora()]],
   }, { cfg: old, force: true });
 
   const now = new Date().toISOString();
@@ -212,7 +212,7 @@ function teamsCard(m: AlertMsg, panelUrl: string) {
         $schema: "http://adaptivecards.io/schemas/adaptive-card.json", type: "AdaptiveCard", version: "1.4",
         body: [
           { type: "TextBlock", text: clean(m.title, 200), weight: "Bolder", size: "Medium", wrap: true },
-          { type: "FactSet", facts: m.lines.slice(0, 10).map(([title, value]) => ({ title: clean(title, 60), value: clean(value) })) },
+          { type: "FactSet", facts: m.lines.slice(0, 20).map(([title, value]) => ({ title: clean(title, 60), value: clean(value, 700) })) },
         ],
         ...(panelUrl ? { actions: [{ type: "Action.OpenUrl", title: "Abrir o painel", url: panelUrl }] } : {}),
       },
@@ -220,13 +220,15 @@ function teamsCard(m: AlertMsg, panelUrl: string) {
   };
 }
 
+const chunk = <T,>(a: T[], n: number): T[][] => { const o: T[][] = []; for (let i = 0; i < a.length; i += n) o.push(a.slice(i, i + n)); return o; };
+
 function slackBody(m: AlertMsg, panelUrl: string) {
   const sx = (s: string) => s.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
   return {
     text: clean(m.title, 200),
     blocks: [
       { type: "header", text: { type: "plain_text", text: clean(m.title, 150) } },
-      { type: "section", fields: m.lines.slice(0, 10).map(([k, v]) => ({ type: "mrkdwn", text: `*${sx(clean(k, 60))}*\n${sx(clean(v, 300))}` })) },
+      ...chunk(m.lines.slice(0, 20), 10).map((part) => ({ type: "section", fields: part.map(([k, v]) => ({ type: "mrkdwn", text: `*${sx(clean(k, 60))}*\n${sx(clean(v, 700))}` })) })),
       ...(panelUrl ? [{ type: "actions", elements: [{ type: "button", text: { type: "plain_text", text: "Abrir o painel" }, url: panelUrl }] }] : []),
     ],
   };
@@ -235,9 +237,9 @@ function slackBody(m: AlertMsg, panelUrl: string) {
 async function sendEmail(env: Env, cfg: AlertCfg, m: AlertMsg) {
   const mail = env.EMAIL;
   if (!mail) throw new Error("binding EMAIL não configurado no wrangler.toml");
-  const text = `${clean(m.title, 200)}\n\n${m.lines.map(([k, v]) => `${clean(k, 60)}: ${clean(v)}`).join("\n")}${cfg.panelUrl ? `\n\n${cfg.panelUrl}` : ""}\n`;
+  const text = `${clean(m.title, 200)}\n\n${m.lines.map(([k, v]) => `${clean(k, 60)}: ${clean(v, 700)}`).join("\n")}${cfg.panelUrl ? `\n\n${cfg.panelUrl}` : ""}\n`;
   const html = `<div style="font-family:Arial,sans-serif;font-size:14px"><h3 style="margin:0 0 12px">${esc(clean(m.title, 200))}</h3>`
-    + `<table cellpadding="4">${m.lines.map(([k, v]) => `<tr><td style="color:#666">${esc(clean(k, 60))}</td><td>${esc(clean(v))}</td></tr>`).join("")}</table>`
+    + `<table cellpadding="4">${m.lines.map(([k, v]) => `<tr><td style="color:#666">${esc(clean(k, 60))}</td><td>${esc(clean(v, 700))}</td></tr>`).join("")}</table>`
     + `${cfg.panelUrl ? `<p><a href="${esc(cfg.panelUrl)}">Abrir o painel</a></p>` : ""}</div>`;
   const results = await Promise.allSettled(cfg.emailTo.map((to) =>
     mail.send({ to, from: { email: cfg.emailFrom, name: "Painel WAF" }, subject: `[Painel WAF] ${clean(m.title, 150)}`, text, html })));
@@ -320,17 +322,89 @@ const ACTION_PT: Record<string, string> = {
   "alerts.update": "Configuração de alertas alterada",
 };
 
+const MODE_PT: Record<string, string> = {
+  block: "Bloqueio", challenge: "Desafio", js_challenge: "Desafio JS", managed_challenge: "Desafio gerenciado", whitelist: "Liberação (allowlist)",
+};
+const TARGET_PT: Record<string, string> = { ip: "IP", ip_range: "Faixa de IPs", ip6: "IPv6", asn: "ASN", country: "País" };
+
+const val = (v: unknown, n = 400): string => {
+  if (v === null || v === undefined || v === "") return "(vazio)";
+  if (typeof v === "boolean") return v ? "ligado" : "desligado";
+  const t = typeof v === "string" ? v : JSON.stringify(v);
+  return t.length > n ? `${t.slice(0, n)}…` : t;
+};
+const agora = () => `${new Date().toLocaleString("pt-BR", { timeZone: "America/Sao_Paulo" })} (horário de Brasília)`;
+const dif = (before: any, after: any): [string, string][] => {
+  const out: [string, string][] = [];
+  for (const k of Object.keys(after ?? {})) {
+    const b = before?.[k], a = after[k];
+    if (JSON.stringify(b) !== JSON.stringify(a)) out.push([`Campo ${k}`, `${val(b, 200)} → ${val(a, 200)}`]);
+  }
+  return out;
+};
+
+export interface AuditDetail { before?: unknown; after?: unknown; incidentId?: number | null }
+
+/** Monta o resumo e os detalhes do que foi feito, conforme a ação. */
+function auditLines(action: string, target: string, d: AuditDetail): { resumo: string; lines: [string, string][] } {
+  const b: any = d.before ?? null, a: any = d.after ?? null;
+  const L: [string, string][] = [];
+  switch (action) {
+    case "ip_rule.create": {
+      const t = TARGET_PT[a?.target] || a?.target;
+      L.push(["Regra", `${MODE_PT[a?.mode] || a?.mode} em ${t} ${a?.value}`], ["Validade", a?.expires_hours ? `${a.expires_hours} h (a regra é removida sozinha depois)` : "sem validade"]);
+      const note = String(a?.notes ?? "").replace(/^\[painel [^\]]+\]\s*/, "");
+      if (note) L.push(["Motivo informado", note]);
+      return { resumo: `Criou uma regra de ${(MODE_PT[a?.mode] || a?.mode || "").toLowerCase()} para ${t} ${a?.value}`, lines: L };
+    }
+    case "ip_rule.delete":
+      L.push(["Regra removida", `${MODE_PT[b?.mode] || b?.mode} em ${TARGET_PT[b?.target] || b?.target} ${b?.value}`]);
+      if (b?.notes) L.push(["Motivo original", String(b.notes).replace(/^\[painel [^\]]+\]\s*/, "")]);
+      return { resumo: `Removeu a regra de ${(MODE_PT[b?.mode] || b?.mode || "").toLowerCase()} de ${b?.value}`, lines: L };
+    case "waf_rule.create":
+      L.push(["Nome", val(a?.description, 200)], ["Ação", val(a?.action)], ["Expressão", val(a?.expression, 500)], ["Ligada", val(a?.enabled)], ["Posição", val(a?.position)]);
+      return { resumo: `Criou a regra do WAF "${val(a?.description, 80)}" (${val(a?.action)})`, lines: L };
+    case "waf_rule.update":
+      L.push(["Regra", target], ...dif(b, a));
+      return { resumo: `Alterou a regra do WAF "${target}"`, lines: L };
+    case "waf_rule.delete":
+      L.push(["Regra removida", val(b?.description, 200)], ["Ação que tinha", val(b?.action)], ["Expressão que tinha", val(b?.expression, 500)], ["Estava ligada", val(b?.enabled)]);
+      return { resumo: `Removeu a regra do WAF "${val(b?.description, 80)}"`, lines: L };
+    case "setting.update":
+      L.push(["Configuração", target], ["Valor anterior", val(b)], ["Novo valor", val(a)]);
+      return { resumo: `Mudou a configuração ${target} da zona`, lines: L };
+    case "dns.update":
+      L.push(["Registro", target], ...dif(b, a));
+      return { resumo: `Alterou o registro DNS ${target}`, lines: L };
+    case "config.update":
+    case "config.reset":
+      L.push(["Chave", target], ["Valor anterior", val(b, 300)], [action === "config.reset" ? "Voltou ao padrão" : "Novo valor", action === "config.reset" ? "sim" : val(a, 300)]);
+      return { resumo: action === "config.reset" ? `Restaurou o padrão da configuração ${target}` : `Alterou a configuração do painel ${target}`, lines: L };
+    default:
+      L.push(["Alvo", target]);
+      return { resumo: ACTION_PT[action] || action, lines: L };
+  }
+}
+
 /** Alteração feita pelo painel (já gravada na auditoria). */
-export async function notifyAudit(env: Env, actor: string, zoneId: string | null, action: string, target: string, result: string) {
+export async function notifyAudit(env: Env, actor: string, zoneId: string | null, action: string, target: string, result: string, detail: AuditDetail = {}) {
   if (actor.startsWith("sistema") || action === "ip_rule.expire") return;
   try {
     let zone = "";
     if (zoneId) zone = (await env.DB.prepare("SELECT name FROM zones WHERE id = ?").bind(zoneId).first<{ name: string }>())?.name ?? "";
     const failed = result.startsWith("erro");
+    const { resumo, lines } = auditLines(action, target, detail);
     await notify(env, {
       type: "write",
-      title: `${failed ? "Tentativa falhou: " : ""}${ACTION_PT[action] || action}`,
-      lines: [["Quem", actor], ...(zone ? [["Zona", zone] as [string, string]] : []), ["Alvo", target], ["Resultado", failed ? result : "ok"]],
+      title: `${failed ? "Tentativa falhou: " : ""}${ACTION_PT[action] || action}${zone ? ` em ${zone}` : ""}`,
+      lines: [
+        ["O que foi feito", `${failed ? "Tentou: " : ""}${resumo}`],
+        ["Quem", actor], ...(zone ? [["Zona", zone] as [string, string]] : []),
+        ...lines,
+        ["Resultado", failed ? result : "Aplicado na Cloudflare com sucesso"],
+        ...(detail.incidentId ? [["Incidente ligado", `#${detail.incidentId}`] as [string, string]] : []),
+        ["Quando", agora()],
+      ],
     });
   } catch (e) { console.error("alerta de auditoria:", (e as Error).message); }
 }

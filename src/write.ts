@@ -75,7 +75,7 @@ async function audit(env: Env, who: Principal | string, zoneId: string | null, a
       .bind(incidentId, at, actor, "response", `${action} ${target}: ${result}`.slice(0, 2000)));
   }
   await env.DB.batch(stmts);
-  await notifyAudit(env, actor, zoneId, action, target, result);
+  await notifyAudit(env, actor, zoneId, action, target, result, { before, after, incidentId });
 }
 
 /** Executa a alteração, registra o resultado e atualiza a cópia local da configuração. */

@@ -1,5 +1,4 @@
-// Rotas analíticas inspiradas no workbook "WB Cloudflare WAF - Hunting & Security" e no
-// documento "Hunting - Cloudflare_CL": ações/regras, hunting MITRE, investigação de IP,
+// Rotas analíticas: ações/regras, hunting MITRE ATT&CK, investigação de IP,
 // tráfego/origem (GraphQL ao vivo) e saúde da ingestão.
 
 import type { Env } from "./env";
@@ -7,7 +6,7 @@ import { graphql } from "./cf";
 import { getBudget } from "./usage";
 import {
   BLOCK_ACTIONS, CHALLENGE_FAILED, CHALLENGE_ISSUED, CHALLENGE_SOLVED, FLAG, MITIGATION_ACTIONS, PASS_ACTIONS,
-  TECHNIQUES, sqlList, uaTool,
+  TECHNIQUES, THREAT_MASK, TACTICS, sqlList, uaTool,
 } from "./hunting";
 
 const MIT = `e.action IN (${sqlList(MITIGATION_ACTIONS)})`;
@@ -16,7 +15,7 @@ const CHI = `e.action IN (${sqlList(CHALLENGE_ISSUED)})`;
 const CHS = `e.action IN (${sqlList(CHALLENGE_SOLVED)})`;
 const CHF = `e.action IN (${sqlList(CHALLENGE_FAILED)})`;
 const PASS = `e.action IN (${sqlList(PASS_ACTIONS)})`;
-const SUSP = `(COALESCE(e.hunt_flags,0) & ${FLAG.TRAVERSAL | FLAG.SENSITIVE | FLAG.PAYLOAD | FLAG.SCANNER_UA}) > 0`;
+const SUSP = `(COALESCE(e.hunt_flags,0) & ${THREAT_MASK}) > 0`;
 const ORIGIN_OK = "(e.origin_status BETWEEN 200 AND 299)";
 
 export const clampInt = (v: string | null, def: number, min: number, max: number) => {
@@ -87,6 +86,19 @@ export async function actionsReport(env: Env, zoneId: string, hours: number) {
 
 type Sev = "Crítica" | "Alta" | "Média" | "Baixa";
 
+/** Técnicas decididas por agregação (volume e vários hosts), não por evento isolado. */
+const AGGREGATED = new Set(["T1110", "T1110.001", "T1110.003", "T1499", "T1595.001"]);
+
+/** Produtos do WAF que geram eventos, em português. */
+const SOURCE_PT: Record<string, string> = {
+  waf: "Regras gerenciadas (WAF)", firewallmanaged: "Regras gerenciadas (WAF)", firewallcustom: "Regras personalizadas",
+  ratelimit: "Rate limiting", l7ddos: "Proteção DDoS HTTP", bic: "Verificação de integridade do navegador",
+  hot: "Proteção contra hotlink", securitylevel: "Nível de segurança", uablock: "Bloqueio de user-agent",
+  zonelockdown: "Bloqueio de zona", ipaccessrule: "Regras de acesso por IP", iprange: "Intervalo de IPs",
+  asn: "Regra por ASN", country: "Regra por país", botfight: "Bot Fight Mode", botmanagement: "Bot Management",
+  apishield: "API Shield", dlp: "Prevenção de perda de dados",
+};
+
 export async function huntingReport(env: Env, zoneId: string, p: URLSearchParams) {
   const db = env.DB;
   const hours = clampInt(p.get("hours"), 24, 1, 24 * 365);
@@ -96,41 +108,50 @@ export async function huntingReport(env: Env, zoneId: string, p: URLSearchParams
   const b = base(env, zoneId, hours);
 
   const F = (f: number) => `(COALESCE(e.hunt_flags,0) & ${f}) > 0`;
-  const techSql = (cond: string) => db.prepare(
-    `SELECT COUNT(*) AS events, COUNT(DISTINCT e.client_ip) AS ips, SUM(${MIT}) AS mitigated,
-            SUM(NOT ${MIT}) AS not_mitigated, SUM(${ORIGIN_OK}) AS origin_2xx
-     FROM security_events e WHERE ${b.sql} AND ${cond}`).bind(...b.args);
-
   const binExpr = `CAST(strftime('%s', e.datetime) AS INTEGER) / ${windowMin * 60}`;
 
-  const [t1190, t15953, t15952, triage, probes, uaRows, brute, bursts, samples, pending] = await db.batch([
-    techSql(F(FLAG.PAYLOAD | FLAG.TRAVERSAL)),
-    techSql(F(FLAG.SENSITIVE)),
-    techSql(F(FLAG.SCANNER_UA)),
+  // Uma varredura só calcula todas as técnicas guardadas por evento (coluna `mitre`).
+  const eventTechs = Object.keys(TECHNIQUES).filter((id) => !AGGREGATED.has(id));
+  const techCols = eventTechs.map((id, i) => {
+    const c = `instr(',' || COALESCE(e.mitre,'') || ',', ',${id},') > 0`;
+    return `SUM(${c}) AS e${i}, COUNT(DISTINCT CASE WHEN ${c} THEN e.client_ip END) AS i${i},
+            SUM(${c} AND ${MIT}) AS m${i}, SUM(${c} AND ${ORIGIN_OK}) AS o${i}`;
+  }).join(",\n            ");
+
+  const THREAT_ROW = `(COALESCE(e.hunt_flags,0) & ${THREAT_MASK}) > 0`;
+  const CRIT_FLAGS = FLAG.PAYLOAD | FLAG.TRAVERSAL | FLAG.ATTACK_SCORE | FLAG.CMD_EXEC | FLAG.WEBSHELL | FLAG.XSS;
+  const EXPOSE_FLAGS = FLAG.SENSITIVE | FLAG.PAYLOAD | FLAG.TRAVERSAL | FLAG.SECRETS | FLAG.CLOUD_META | FLAG.WEBSHELL | FLAG.CMD_EXEC;
+
+  const [techRow, triage, probes, uaRows, brute, bursts, samples, pending, coverage, scoreRows, botRows, ja4Rows, leakedRows, sourceRows] = await db.batch([
+    db.prepare(`SELECT COUNT(*) AS total, ${techCols} FROM security_events e WHERE ${b.sql}`).bind(...b.args),
     db.prepare(`SELECT e.client_ip AS ip, MAX(e.country) AS country, MAX(e.client_asn) AS asn, MAX(e.client_asn_desc) AS asn_desc,
                   COUNT(*) AS events, SUM(${MIT}) AS mitigated, SUM(NOT ${MIT}) AS not_mitigated,
-                  SUM(${F(FLAG.PAYLOAD | FLAG.TRAVERSAL)}) AS payload, SUM(${F(FLAG.SENSITIVE)}) AS sensitive,
-                  SUM(${F(FLAG.SCANNER_UA)}) AS scanner, SUM(${F(FLAG.LOGIN)}) AS login,
-                  SUM(${F(FLAG.SENSITIVE | FLAG.PAYLOAD | FLAG.TRAVERSAL)} AND ${ORIGIN_OK}) AS exposed,
+                  SUM(${F(FLAG.PAYLOAD | FLAG.TRAVERSAL)}) AS payload, SUM(${F(FLAG.SENSITIVE | FLAG.SECRETS | FLAG.CLOUD_META)}) AS sensitive,
+                  SUM(${F(FLAG.SCANNER_UA | FLAG.IP_SCAN)}) AS scanner, SUM(${F(FLAG.LOGIN)}) AS login,
+                  SUM(${F(EXPOSE_FLAGS)} AND ${ORIGIN_OK}) AS exposed,
+                  SUM(${F(FLAG.ATTACK_SCORE)}) AS attack, SUM(${F(FLAG.CMD_EXEC | FLAG.XSS | FLAG.WEBSHELL)}) AS exec,
+                  SUM(${F(FLAG.LEAKED_CRED)}) AS leaked, SUM(${F(FLAG.TOR)}) AS tor, SUM(${F(FLAG.BOT_LOW)}) AS bot,
+                  SUM(${F(CRIT_FLAGS)} AND NOT ${MIT}) AS crit_pass, SUM(${THREAT_ROW}) AS threat,
                   COUNT(DISTINCT e.host) AS hosts, GROUP_CONCAT(DISTINCT e.host) AS host_list,
                   GROUP_CONCAT(DISTINCT e.mitre) AS mitre, MIN(e.datetime) AS first, MAX(e.datetime) AS last
                 FROM security_events e WHERE ${b.sql} AND e.client_ip IS NOT NULL
                 GROUP BY e.client_ip
-                HAVING payload > 0 OR sensitive > 0 OR scanner > 0 OR mitigated > 0
+                HAVING threat > 0 OR bot > 0 OR mitigated > 0
                 ORDER BY events DESC LIMIT 500`).bind(...b.args),
     db.prepare(`SELECT e.host, e.path, COUNT(*) AS events, COUNT(DISTINCT e.client_ip) AS ips, SUM(${MIT}) AS mitigated,
                   SUM(${ORIGIN_OK}) AS origin_2xx, MAX(e.hunt_match) AS matched, MAX(e.datetime) AS last
-                FROM security_events e WHERE ${b.sql} AND ${F(FLAG.SENSITIVE | FLAG.TRAVERSAL)}
+                FROM security_events e WHERE ${b.sql} AND ${F(FLAG.SENSITIVE | FLAG.TRAVERSAL | FLAG.SECRETS | FLAG.WEBSHELL | FLAG.REMOTE_SVC | FLAG.FINGERPRINT)}
                 GROUP BY e.host, e.path ORDER BY origin_2xx DESC, events DESC LIMIT 100`).bind(...b.args),
     db.prepare(`SELECT e.user_agent AS ua, COUNT(*) AS events, COUNT(DISTINCT e.client_ip) AS ips, SUM(${MIT}) AS mitigated,
                   SUM(${ORIGIN_OK}) AS origin_2xx
                 FROM security_events e WHERE ${b.sql} AND ${F(FLAG.SCANNER_UA | FLAG.GENERIC_UA)}
                 GROUP BY e.user_agent ORDER BY events DESC LIMIT 1000`).bind(...b.args),
     db.prepare(`SELECT ip, SUM(n) AS attempts, MAX(n) AS peak, COUNT(*) AS windows, MAX(paths) AS paths,
-                  SUM(mitigated) AS mitigated, MAX(hosts) AS hosts, MAX(last) AS last
+                  SUM(mitigated) AS mitigated, GROUP_CONCAT(hosts) AS hosts, MAX(last) AS last, MAX(leaked) AS leaked
                 FROM (SELECT e.client_ip AS ip, ${binExpr} AS bin, COUNT(*) AS n, COUNT(DISTINCT e.path) AS paths,
-                        SUM(${MIT}) AS mitigated, GROUP_CONCAT(DISTINCT e.host) AS hosts, MAX(e.datetime) AS last
-                      FROM security_events e WHERE ${b.sql} AND ${F(FLAG.LOGIN)} AND e.client_ip IS NOT NULL
+                        SUM(${MIT}) AS mitigated, GROUP_CONCAT(DISTINCT e.host) AS hosts, MAX(e.datetime) AS last,
+                        SUM(${F(FLAG.LEAKED_CRED)}) AS leaked
+                      FROM security_events e WHERE ${b.sql} AND ${F(FLAG.LOGIN | FLAG.LEAKED_CRED)} AND e.client_ip IS NOT NULL
                       GROUP BY 1, 2)
                 GROUP BY ip HAVING attempts >= ? ORDER BY attempts DESC LIMIT 50`).bind(...b.args, loginMin),
     db.prepare(`SELECT e.client_ip AS ip, ${binExpr} AS bin, COUNT(*) AS n, COUNT(DISTINCT e.path) AS paths,
@@ -139,24 +160,59 @@ export async function huntingReport(env: Env, zoneId: string, p: URLSearchParams
                 GROUP BY 1, 2 HAVING n >= ? ORDER BY n DESC LIMIT 50`).bind(...b.args, burst),
     db.prepare(`SELECT e.datetime, e.client_ip, e.country, e.host, e.method, e.path, e.query, e.user_agent, e.action,
                   e.source, e.rule_id, e.hunt_match, e.edge_status, e.origin_status, e.ray_name
-                FROM security_events e WHERE ${b.sql} AND ${F(FLAG.PAYLOAD | FLAG.TRAVERSAL)}
+                FROM security_events e WHERE ${b.sql} AND ${F(FLAG.PAYLOAD | FLAG.TRAVERSAL | FLAG.CMD_EXEC | FLAG.XSS | FLAG.DOWNLOAD | FLAG.OBFUSCATION)}
                 ORDER BY (NOT ${MIT}) DESC, e.datetime DESC LIMIT 50`).bind(...b.args),
     db.prepare(`SELECT COUNT(*) AS n FROM security_events WHERE zone_id = ? AND hunt_flags IS NULL`).bind(zoneId),
+    // Quantos eventos trazem cada sinal do WAF (depende do plano da zona).
+    db.prepare(`SELECT COUNT(*) AS total, SUM(e.attack_score IS NOT NULL) AS attack, SUM(e.bot_score IS NOT NULL) AS bot,
+                  SUM(e.ja4 IS NOT NULL) AS ja4, SUM(e.ip_class IS NOT NULL) AS ip_class, SUM(e.leaked_cred IS NOT NULL) AS leaked
+                FROM security_events e WHERE ${b.sql}`).bind(...b.args),
+    // Ataques apontados pelo Attack Score (1–50): os que passaram primeiro, do mais provável ao menos.
+    db.prepare(`SELECT e.datetime, e.client_ip, e.country, e.host, e.method, e.path, e.query, e.action, e.source, e.attack_score,
+                  e.sqli_score, e.xss_score, e.rce_score, e.bot_score, e.origin_status, e.description
+                FROM security_events e WHERE ${b.sql} AND ${F(FLAG.ATTACK_SCORE | FLAG.LIKELY_ATTACK)}
+                ORDER BY (NOT ${MIT}) DESC, COALESCE(e.attack_score, 99) ASC, e.datetime DESC LIMIT 50`).bind(...b.args),
+    db.prepare(`SELECT e.client_ip AS ip, MAX(e.country) AS country, COUNT(*) AS events, MIN(e.bot_score) AS min_score,
+                  COUNT(DISTINCT e.user_agent) AS uas, COUNT(DISTINCT e.ja4) AS ja4s, SUM(${MIT}) AS mitigated,
+                  COUNT(DISTINCT e.host) AS hosts, MAX(e.datetime) AS last
+                FROM security_events e WHERE ${b.sql} AND ${F(FLAG.BOT_LOW)} AND e.client_ip IS NOT NULL
+                GROUP BY e.client_ip ORDER BY events DESC LIMIT 50`).bind(...b.args),
+    db.prepare(`SELECT e.ja4 AS ja4, COUNT(DISTINCT e.client_ip) AS ips, COUNT(*) AS events, COUNT(DISTINCT e.user_agent) AS uas,
+                  SUM(${MIT}) AS mitigated, MIN(e.bot_score) AS min_score, SUM(${THREAT_ROW}) AS threat,
+                  MAX(e.user_agent) AS ua, MAX(e.datetime) AS last
+                FROM security_events e WHERE ${b.sql} AND e.ja4 IS NOT NULL AND e.ja4 != ''
+                GROUP BY e.ja4 HAVING threat > 0 OR ips >= 3 ORDER BY ips DESC, events DESC LIMIT 50`).bind(...b.args),
+    db.prepare(`SELECT e.host, e.client_ip AS ip, COUNT(*) AS events, GROUP_CONCAT(DISTINCT e.leaked_cred) AS result,
+                  SUM(${MIT}) AS mitigated, MAX(e.datetime) AS last
+                FROM security_events e WHERE ${b.sql} AND ${F(FLAG.LEAKED_CRED)}
+                GROUP BY e.host, e.client_ip ORDER BY events DESC LIMIT 50`).bind(...b.args),
+    db.prepare(`SELECT e.source, COUNT(*) AS events, COUNT(DISTINCT e.client_ip) AS ips, SUM(${MIT}) AS mitigated,
+                  SUM(${ORIGIN_OK}) AS origin_2xx
+                FROM security_events e WHERE ${b.sql} GROUP BY e.source ORDER BY events DESC`).bind(...b.args),
   ]);
 
-  // Triagem por IP com a mesma lógica de severidade do documento de hunting.
+  // Triagem por IP: severidade combina o conteúdo da requisição com os sinais do WAF.
   const sevOrder: Record<Sev, number> = { "Crítica": 1, "Alta": 2, "Média": 3, "Baixa": 4 };
   const triageRows = (triage.results as any[]).map((r) => {
     let severity: Sev = "Baixa";
     let reason = "Somente eventos mitigados";
-    if (r.not_mitigated > 0 && r.payload > 0) { severity = "Crítica"; reason = "Payload de exploração não mitigado"; }
-    else if (r.exposed > 0) { severity = "Crítica"; reason = "Arquivo sensível/payload respondido com 2xx pela origem"; }
+    if (r.crit_pass > 0) {
+      severity = "Crítica";
+      reason = r.attack > 0 ? "Ataque apontado pelo WAF Attack Score não mitigado"
+        : r.exec > 0 ? "Injeção de comando ou web shell não mitigada" : "Payload de exploração não mitigado";
+    }
+    else if (r.exposed > 0) { severity = "Crítica"; reason = "Arquivo sensível ou payload respondido com 2xx pela origem"; }
+    else if (r.leaked > 0 && r.not_mitigated > 0) { severity = "Alta"; reason = "Login com credencial vazada não mitigado"; }
     else if (r.not_mitigated > 0 && r.sensitive > 0) { severity = "Alta"; reason = "Sondagem de arquivos sensíveis não mitigada"; }
+    else if (r.tor > 0 && r.not_mitigated > 0 && r.threat > 0) { severity = "Alta"; reason = "Origem Tor com sinal de ataque não mitigado"; }
     else if (r.scanner > 0) { severity = "Média"; reason = "Ferramenta de varredura identificada"; }
-    else if (r.sensitive > 0 || r.payload > 0) { severity = "Média"; reason = "Sondagem/payload, porém mitigado"; }
+    else if (r.bot > 0) { severity = "Média"; reason = "Bot Score indica tráfego automatizado"; }
+    else if (r.threat > 0) { severity = "Média"; reason = "Sinal de ataque, porém mitigado"; }
+    const mitre = new Set(String(r.mitre || "").split(",").filter(Boolean));
+    if (r.hosts >= 3 && r.threat > 0) mitre.add("T1595.001");
     return {
       ...r, severity, reason, priority: sevOrder[severity],
-      mitre: [...new Set(String(r.mitre || "").split(",").filter(Boolean))],
+      mitre: [...mitre],
       host_list: String(r.host_list || "").split(",").filter(Boolean).slice(0, 10),
     };
   }).sort((a, b2) => a.priority - b2.priority || b2.events - a.events).slice(0, 200);
@@ -171,36 +227,61 @@ export async function huntingReport(env: Env, zoneId: string, p: URLSearchParams
     tools.set(tool, t);
   }
 
-  const bruteRows = (brute.results as any[]).map((r) => ({ ...r, hosts: String(r.hosts || "").split(",").filter(Boolean) }));
+  const bruteRows = (brute.results as any[]).map((r) => ({ ...r, hosts: [...new Set(String(r.hosts || "").split(",").filter(Boolean))] }));
   const burstRows = (bursts.results as any[]).map((r) => ({
     ...r, start: new Date(r.bin * windowMin * 60_000).toISOString(), hosts: String(r.hosts || "").split(",").filter(Boolean),
   }));
 
-  const tech = (id: string, d: any, extra = {}) => ({ ...TECHNIQUES[id], ...d, ...extra });
+  // Técnicas guardadas por evento.
+  const tr = (techRow.results[0] ?? {}) as Record<string, number>;
+  const stat = (events: number, ips: number, mitigated: number, origin: number | null) =>
+    ({ events: events || 0, ips: ips || 0, mitigated: mitigated || 0, not_mitigated: (events || 0) - (mitigated || 0), origin_2xx: origin });
+  const results = new Map<string, ReturnType<typeof stat>>();
+  eventTechs.forEach((id, i) => results.set(id, stat(tr[`e${i}`], tr[`i${i}`], tr[`m${i}`], tr[`o${i}`] || 0)));
+
+  // Técnicas decididas por agregação.
+  const sumOf = (rows: any[], ev: (r: any) => number, mit: (r: any) => number) => {
+    const events = rows.reduce((s, r) => s + ev(r), 0);
+    const mitigated = rows.reduce((s, r) => s + mit(r), 0);
+    return stat(events, rows.length, mitigated, null);
+  };
+  const single = bruteRows.filter((r) => r.hosts.length <= 1);
+  const spray = bruteRows.filter((r) => r.hosts.length >= 2);
+  results.set("T1110", sumOf(bruteRows, (r) => r.attempts, (r) => r.mitigated));
+  results.set("T1110.001", sumOf(single, (r) => r.attempts, (r) => r.mitigated));
+  results.set("T1110.003", sumOf(spray, (r) => r.attempts, (r) => r.mitigated));
+  const burstIps = new Set(burstRows.map((r) => r.ip));
+  results.set("T1499", {
+    ...sumOf(burstRows, (r) => r.n, (r) => r.mitigated), ips: burstIps.size,
+  });
+  const multiHost = triageRows.filter((r) => r.hosts >= 3 && r.threat > 0);
+  results.set("T1595.001", sumOf(multiHost, (r) => r.events, (r) => r.mitigated));
+
+  const cov = (coverage.results[0] ?? {}) as Record<string, number>;
+  const total = cov.total || 0;
+  const sources = (sourceRows.results as any[]).map((r) => ({
+    source: r.source || "(desconhecido)",
+    label: SOURCE_PT[String(r.source || "").toLowerCase()] || r.source || "(desconhecido)",
+    events: r.events, ips: r.ips, mitigated: r.mitigated, origin_2xx: r.origin_2xx,
+  }));
+
   return {
     params: { hours, burst, windowMin, loginMin, allowlist: allowlist(env).length },
     pendingClassification: (pending.results[0] as any)?.n ?? 0,
-    techniques: [
-      tech("T1190", t1190.results[0]),
-      tech("T1595.003", t15953.results[0]),
-      tech("T1595.002", t15952.results[0]),
-      tech("T1110", {
-        events: bruteRows.reduce((s, r) => s + r.attempts, 0), ips: bruteRows.length,
-        mitigated: bruteRows.reduce((s, r) => s + r.mitigated, 0),
-        not_mitigated: bruteRows.reduce((s, r) => s + r.attempts - r.mitigated, 0), origin_2xx: null,
-      }),
-      tech("T1499", {
-        events: burstRows.reduce((s, r) => s + r.n, 0), ips: new Set(burstRows.map((r) => r.ip)).size,
-        mitigated: burstRows.reduce((s, r) => s + r.mitigated, 0),
-        not_mitigated: burstRows.reduce((s, r) => s + r.n - r.mitigated, 0), origin_2xx: null,
-      }),
-    ],
+    tactics: TACTICS,
+    techniques: Object.keys(TECHNIQUES).map((id) => ({ ...TECHNIQUES[id], ...results.get(id)! })),
+    signalCoverage: { total, attack: cov.attack || 0, bot: cov.bot || 0, ja4: cov.ja4 || 0, ipClass: cov.ip_class || 0, leaked: cov.leaked || 0 },
     triage: triageRows,
     probes: probes.results,
     scanners: [...tools.values()].sort((a, b2) => b2.events - a.events),
     bruteForce: bruteRows,
     bursts: burstRows,
     payloadSamples: samples.results,
+    attackScore: scoreRows.results,
+    bots: botRows.results,
+    ja4: ja4Rows.results,
+    leaked: leakedRows.results,
+    sources,
   };
 }
 

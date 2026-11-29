@@ -5,7 +5,11 @@ import { api, fmtDt, fmtN, qs } from "./lib";
 import { FlowSection } from "./Flows";
 import { ActionBadge, DataTable, ErrorBanner, Heat, IpLink, Loading, Mono, Section, SeverityBadge, pct, useApi } from "./ui";
 
-interface Tech { id: string; name: string; tactic: string; description: string; events: number; ips: number; mitigated: number; not_mitigated: number; origin_2xx: number | null }
+interface Tech {
+  id: string; name: string; tactic: string; description: string; detect: string; feature: string;
+  events: number; ips: number; mitigated: number; not_mitigated: number; origin_2xx: number | null;
+}
+interface ScoreRow { datetime: string; client_ip: string; country: string; host: string; method: string; path: string; query: string; action: string; source: string; attack_score: number | null; sqli_score: number | null; xss_score: number | null; rce_score: number | null; bot_score: number | null; origin_status: number | null }
 interface Triage {
   ip: string; country: string; asn: string; asn_desc: string; events: number; mitigated: number; not_mitigated: number;
   payload: number; sensitive: number; scanner: number; login: number; exposed: number; hosts: number; host_list: string[];
@@ -14,7 +18,14 @@ interface Triage {
 interface HuntData {
   params: { hours: number; burst: number; windowMin: number; loginMin: number; allowlist: number };
   pendingClassification: number;
+  tactics: string[];
   techniques: Tech[];
+  signalCoverage: { total: number; attack: number; bot: number; ja4: number; ipClass: number; leaked: number };
+  attackScore: ScoreRow[];
+  bots: { ip: string; country: string; events: number; min_score: number; uas: number; ja4s: number; mitigated: number; hosts: number; last: string }[];
+  ja4: { ja4: string; ips: number; events: number; uas: number; mitigated: number; min_score: number | null; threat: number; ua: string; last: string }[];
+  leaked: { host: string; ip: string; events: number; result: string; mitigated: number; last: string }[];
+  sources: { source: string; label: string; events: number; ips: number; mitigated: number; origin_2xx: number }[];
   triage: Triage[];
   probes: { host: string; path: string; events: number; ips: number; mitigated: number; origin_2xx: number; matched: string; last: string }[];
   scanners: { tool: string; events: number; ips: number; mitigated: number; origin_2xx: number; examples: string[] }[];
@@ -24,6 +35,94 @@ interface HuntData {
 }
 
 const SEVS = ["Crítica", "Alta", "Média", "Baixa"];
+
+const TACTIC_PT: Record<string, string> = {
+  Reconnaissance: "Reconhecimento", "Initial Access": "Acesso inicial", Execution: "Execução", Persistence: "Persistência",
+  "Defense Evasion": "Evasão de defesa", "Credential Access": "Acesso a credenciais", Collection: "Coleta", Impact: "Impacto",
+};
+
+/** Link da técnica no site do MITRE (subtécnica: T1110.003 → T1110/003). */
+const mitreUrl = (id: string) => `https://attack.mitre.org/techniques/${id.replace(".", "/")}/`;
+
+/** Cor do WAF Attack Score: 1–20 ataque, 21–50 provável ataque, acima disso tráfego limpo. */
+function ScoreBadge({ n }: { n: number | null }) {
+  if (n == null) return <span className="text-kumo-subtle">—</span>;
+  return <Badge variant={n <= 20 ? "red" : n <= 50 ? "orange" : "neutral"}>{n}</Badge>;
+}
+
+function SignalCoverage({ c }: { c: HuntData["signalCoverage"] }) {
+  const items: [string, number][] = [
+    ["WAF Attack Score", c.attack], ["Bot Score", c.bot], ["JA4", c.ja4], ["Classe do IP", c.ipClass], ["Credenciais vazadas", c.leaked],
+  ];
+  return (
+    <div className="flex flex-wrap items-center gap-2 text-xs">
+      <Text variant="secondary" size="xs">Sinais do WAF presentes nos eventos coletados ({fmtN(c.total)}):</Text>
+      {items.map(([k, n]) => (
+        <Badge key={k} variant={n > 0 ? "success" : "outline"}>{k}: {c.total ? pct(n, c.total) : "—"}</Badge>
+      ))}
+      <Text variant="secondary" size="xs">Sinal ausente = campo indisponível no plano da zona ou evento coletado antes desta versão.</Text>
+    </div>
+  );
+}
+
+function MitreMatrix({ techniques, tactics }: { techniques: Tech[]; tactics: string[] }) {
+  const [onlyHits, setOnlyHits] = useState(false);
+  const cols = tactics
+    .map((tactic) => ({
+      tactic,
+      list: techniques.filter((t) => t.tactic === tactic && (!onlyHits || t.events > 0)).sort((a, b) => a.id.localeCompare(b.id)),
+      all: techniques.filter((t) => t.tactic === tactic),
+    }))
+    .filter((c) => c.all.length > 0);
+  const hit = techniques.filter((t) => t.events > 0).length;
+  return (
+    <Section
+      title="Matriz MITRE ATT&CK"
+      description={`${hit} de ${techniques.length} técnicas com eventos no período. Só entram técnicas que um WAF consegue observar em requisições HTTP.`}
+      right={
+        <button type="button" className="cursor-pointer" onClick={() => setOnlyHits(!onlyHits)}>
+          <Badge variant={onlyHits ? "primary" : "outline"}>Só com eventos</Badge>
+        </button>
+      }
+    >
+      <div className="grid grid-cols-1 gap-3 md:grid-cols-2 xl:grid-cols-4">
+        {cols.map((c) => (
+          <div key={c.tactic} className="flex flex-col gap-2">
+            <div className="flex items-center justify-between border-b border-kumo-hairline pb-1">
+              <Text bold size="sm">{TACTIC_PT[c.tactic] ?? c.tactic}</Text>
+              <Text variant="secondary" size="xs">{c.tactic}</Text>
+            </div>
+            {c.list.length === 0 && <Text variant="secondary" size="xs">Nenhuma técnica com eventos.</Text>}
+            {c.list.map((t) => (
+              <div key={t.id} className={`rounded-md border border-kumo-hairline p-2 ${t.id.includes(".") ? "ml-3" : ""} ${t.events > 0 ? "" : "opacity-60"}`}>
+                <div className="flex items-start justify-between gap-2">
+                  <div className="min-w-0">
+                    <a href={mitreUrl(t.id)} target="_blank" rel="noreferrer" className="hover:underline"><Mono>{t.id}</Mono></a>
+                    <div className="text-sm font-medium leading-tight">{t.name}</div>
+                  </div>
+                  <span className="text-xl font-semibold tabular-nums">{fmtN(t.events)}</span>
+                </div>
+                {t.events > 0 && (
+                  <div className="mt-1 flex flex-wrap items-center gap-2 text-xs">
+                    <span className="text-kumo-subtle">{fmtN(t.ips)} IPs · mitigados {pct(t.mitigated, t.events)}</span>
+                    {t.not_mitigated > 0 && <Badge variant="red">{fmtN(t.not_mitigated)} passaram</Badge>}
+                    {!!t.origin_2xx && <Badge variant="red">{fmtN(t.origin_2xx)} origem 2xx</Badge>}
+                  </div>
+                )}
+                <div className="mt-1"><Text variant="secondary" size="xs">{t.description}</Text></div>
+                <details className="mt-1 text-xs text-kumo-subtle">
+                  <summary className="cursor-pointer">Como detecta</summary>
+                  <div className="mt-1">{t.detect}</div>
+                  <div className="mt-1"><b>Recurso:</b> {t.feature}</div>
+                </details>
+              </div>
+            ))}
+          </div>
+        ))}
+      </div>
+    </Section>
+  );
+}
 
 export function Hunting({ zoneId, hours, dark, onInvestigate }: { zoneId: string; hours: number; dark: boolean; onInvestigate: (ip: string) => void }) {
   const [burst, setBurst] = useState("100");
@@ -43,8 +142,9 @@ export function Hunting({ zoneId, hours, dark, onInvestigate }: { zoneId: string
   return (
     <div className="flex flex-col gap-4">
       <Text variant="secondary" size="sm">
-        Cada consulta é mapeada para MITRE ATT&CK. O foco são os <b>passes</b>: requisições suspeitas que não foram mitigadas
-        ou que a origem respondeu com 2xx. As listas de caminhos, payloads e user-agents vêm do documento de hunting da tabela <Mono>Cloudflare_CL</Mono>.
+        Cada detecção é mapeada para MITRE ATT&CK. O foco são os <b>passes</b>: requisições suspeitas que não foram mitigadas
+        ou que a origem respondeu com 2xx. Além do conteúdo da requisição, o painel usa os sinais calculados pelo WAF da
+        Cloudflare: Attack Score, Bot Score, credenciais vazadas, classe do IP e o produto que gerou o evento.
         {data.params.allowlist > 0 && <> {data.params.allowlist} IP(s) da allowlist estão excluídos.</>}
       </Text>
 
@@ -53,35 +153,15 @@ export function Hunting({ zoneId, hours, dark, onInvestigate }: { zoneId: string
           description={`${fmtN(data.pendingClassification)} eventos antigos ainda serão classificados pelo motor de hunting no próximo ciclo de coleta.`} />
       )}
 
-      <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 xl:grid-cols-5">
-        {data.techniques.map((t) => (
-          <LayerCard key={t.id}>
-            <LayerCard.Secondary className="flex items-center justify-between gap-2">
-              <Mono>{t.id}</Mono>
-              <Badge variant="outline">{t.tactic}</Badge>
-            </LayerCard.Secondary>
-            <LayerCard.Primary>
-              <Text bold>{t.name}</Text>
-              <div className="mt-1 flex items-baseline gap-2">
-                <span className="text-2xl font-semibold tabular-nums">{fmtN(t.events)}</span>
-                <Text variant="secondary" size="sm">eventos · {fmtN(t.ips)} IPs</Text>
-              </div>
-              <div className="mt-1 flex flex-wrap gap-2 text-xs">
-                <span className="text-kumo-subtle">mitigados {pct(t.mitigated, t.events)}</span>
-                {t.not_mitigated > 0 && <Badge variant="red">{fmtN(t.not_mitigated)} passaram</Badge>}
-                {!!t.origin_2xx && <Badge variant="red">{fmtN(t.origin_2xx)} origem 2xx</Badge>}
-              </div>
-              <div className="mt-2"><Text variant="secondary" size="xs">{t.description}</Text></div>
-            </LayerCard.Primary>
-          </LayerCard>
-        ))}
-      </div>
+      <MitreMatrix techniques={data.techniques} tactics={data.tactics} />
+
+      <SignalCoverage c={data.signalCoverage} />
 
       <FlowSection zoneId={zoneId} hours={hours} dark={dark} kind="technique" />
 
       <Section
         title="Triagem de IPs (severidade e prioridade)"
-        description="Crítica: payload não mitigado ou arquivo sensível respondido com 2xx · Alta: sondagem sensível não mitigada · Média: scanner identificado ou sondagem mitigada · Baixa: apenas eventos mitigados."
+        description="Crítica: ataque, payload, comando ou web shell não mitigado, ou arquivo sensível respondido com 2xx · Alta: credencial vazada, sondagem sensível ou origem Tor não mitigadas · Média: scanner, bot ou sinal já mitigado · Baixa: apenas eventos mitigados."
         right={
           <div className="flex flex-wrap gap-1">
             {SEVS.map((s) => (
@@ -113,7 +193,7 @@ export function Hunting({ zoneId, hours, dark, onInvestigate }: { zoneId: string
         />
       </Section>
 
-      <Section title="T1190 | Payloads de exploração e path traversal" description="Ordenado com os não mitigados primeiro." flush>
+      <Section title="T1190 · T1059 · T1105 · T1027 | Payloads, comandos e evasão" description="Payloads de exploração, injeção de comando, XSS, downloads e ofuscação na URI. Ordenado com os não mitigados primeiro." flush>
         <DataTable
           rows={data.payloadSamples}
           empty="Nenhum payload de exploração no período."
@@ -129,7 +209,7 @@ export function Hunting({ zoneId, hours, dark, onInvestigate }: { zoneId: string
       </Section>
 
       <Grid variant="2up" gap="sm">
-        <Section title="T1595.003 | Sondagem de arquivos sensíveis" flush>
+        <Section title="T1595.003 · T1552 · T1505.003 · T1133 · T1592.002 | Sondagem de arquivos e serviços" flush>
           <DataTable
             search
             rows={data.probes}
@@ -160,7 +240,7 @@ export function Hunting({ zoneId, hours, dark, onInvestigate }: { zoneId: string
       </Grid>
 
       <Grid variant="2up" gap="sm">
-        <Section title="T1110 | Força bruta em caminhos de login"
+        <Section title="T1110 | Força bruta (T1110.001 palpite, T1110.003 spraying)"
           description={`IPs com ${data.params.loginMin}+ eventos de segurança em endpoints de autenticação no período.`} flush>
           <DataTable
             rows={data.bruteForce}
@@ -198,6 +278,92 @@ export function Hunting({ zoneId, hours, dark, onInvestigate }: { zoneId: string
               { key: "paths", label: "Paths", num: true },
               { key: "mitigated", label: "% mitigado", num: true, render: (r) => pct(r.mitigated, r.n) },
               { key: "country", label: "País" },
+            ]}
+          />
+        </Section>
+      </Grid>
+
+      <Section
+        title="WAF Attack Score: ataques apontados pelo WAF"
+        description="Score de 1 a 20 = ataque, 21 a 50 = provável ataque. O WAF analisa também o corpo da requisição, então pega o que a URI não mostra. Passes primeiro: bom ponto de partida para criar regras."
+        flush
+      >
+        <DataTable
+          search
+          rows={data.attackScore}
+          empty="Nenhum evento com Attack Score baixo. O sinal depende do plano da zona; veja a cobertura acima."
+          onRow={(r) => onInvestigate(r.client_ip)}
+          cols={[
+            { key: "datetime", label: "Quando", render: (r) => <span className="whitespace-nowrap">{fmtDt(r.datetime)}</span> },
+            { key: "client_ip", label: "IP", render: (r) => <IpLink ip={r.client_ip} onInvestigate={onInvestigate} /> },
+            { key: "action", label: "Ação", render: (r) => <ActionBadge action={r.action} /> },
+            { key: "uri", label: "Requisição", className: "max-w-[24rem] truncate", render: (r) => <Mono><span className="text-kumo-subtle">{r.method} </span>{r.host}{r.path}{r.query}</Mono>, text: (r) => `${r.host}${r.path}${r.query}` },
+            { key: "attack_score", label: "Geral", render: (r) => <ScoreBadge n={r.attack_score} /> },
+            { key: "sqli_score", label: "SQLi", render: (r) => <ScoreBadge n={r.sqli_score} /> },
+            { key: "xss_score", label: "XSS", render: (r) => <ScoreBadge n={r.xss_score} /> },
+            { key: "rce_score", label: "RCE", render: (r) => <ScoreBadge n={r.rce_score} /> },
+            { key: "origin_status", label: "Origem", num: true, render: (r) => r.origin_status ? <Badge variant={r.origin_status < 300 ? "red" : "neutral"}>{r.origin_status}</Badge> : "—" },
+          ]}
+        />
+      </Section>
+
+      <Grid variant="2up" gap="sm">
+        <Section title="Bot Score baixo | tráfego automatizado" description="Score de 1 a 29 indica automação. Vários user-agents ou JA4 diferentes no mesmo IP sugerem troca de identidade." flush>
+          <DataTable
+            rows={data.bots}
+            empty="Nenhum evento com Bot Score baixo. Exige Bot Management na zona."
+            cols={[
+              { key: "ip", label: "IP", render: (r) => <IpLink ip={r.ip} onInvestigate={onInvestigate} /> },
+              { key: "country", label: "País" },
+              { key: "events", label: "Eventos", num: true, render: (r) => fmtN(r.events) },
+              { key: "min_score", label: "Menor score", render: (r) => <ScoreBadge n={r.min_score} /> },
+              { key: "uas", label: "User-agents", num: true },
+              { key: "mitigated", label: "% mitigado", num: true, render: (r) => pct(r.mitigated, r.events) },
+            ]}
+          />
+        </Section>
+
+        <Section title="Impressões JA4 (TLS)" description="A mesma impressão vinda de vários IPs indica a mesma ferramenta ou botnet, mesmo trocando user-agent." flush>
+          <DataTable
+            rows={data.ja4}
+            empty="Nenhuma impressão JA4 relevante. O sinal depende do plano da zona."
+            cols={[
+              { key: "ja4", label: "JA4", className: "max-w-56 truncate", render: (r) => <span title={r.ja4}><Mono>{r.ja4}</Mono></span> },
+              { key: "ips", label: "IPs", num: true },
+              { key: "events", label: "Eventos", num: true, render: (r) => fmtN(r.events) },
+              { key: "uas", label: "User-agents", num: true },
+              { key: "mitigated", label: "% mitigado", num: true, render: (r) => pct(r.mitigated, r.events) },
+              { key: "min_score", label: "Bot score", render: (r) => <ScoreBadge n={r.min_score} /> },
+            ]}
+          />
+        </Section>
+      </Grid>
+
+      <Grid variant="2up" gap="sm">
+        <Section title="T1078 · T1110.004 | Credenciais vazadas" description="Logins cuja credencial consta em vazamentos conhecidos (Leaked Credentials Detection)." flush>
+          <DataTable
+            rows={data.leaked}
+            empty="Nenhum login com credencial vazada. Requer a detecção ativa e uma regra que a use."
+            cols={[
+              { key: "host", label: "Host", className: "max-w-56 truncate" },
+              { key: "ip", label: "IP", render: (r) => <IpLink ip={r.ip} onInvestigate={onInvestigate} /> },
+              { key: "events", label: "Eventos", num: true },
+              { key: "result", label: "Resultado", className: "max-w-56 truncate", render: (r) => <Mono>{r.result}</Mono> },
+              { key: "mitigated", label: "% mitigado", num: true, render: (r) => pct(r.mitigated, r.events) },
+            ]}
+          />
+        </Section>
+
+        <Section title="Cobertura por recurso do WAF" description="Qual produto gerou cada evento e quanto ele realmente mitigou." flush>
+          <DataTable
+            rows={data.sources}
+            empty="Sem eventos no período."
+            cols={[
+              { key: "label", label: "Recurso", render: (r) => <span title={r.source}>{r.label}</span> },
+              { key: "events", label: "Eventos", num: true, render: (r) => fmtN(r.events) },
+              { key: "ips", label: "IPs", num: true },
+              { key: "mitigated", label: "% mitigado", num: true, render: (r) => pct(r.mitigated, r.events) },
+              { key: "origin_2xx", label: "Origem 2xx", num: true, render: (r) => <Heat n={r.origin_2xx} max={r.events} /> },
             ]}
           />
         </Section>

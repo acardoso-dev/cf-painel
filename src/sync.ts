@@ -9,7 +9,7 @@
 //    em 85%+, pausa a gravação de eventos até 00:00 UTC.
 
 import { type Env, nowIso } from "./env";
-import { classify, FLAG, MITIGATION_ACTIONS } from "./hunting";
+import { classify, MITIGATION_ACTIONS, THREAT_MASK, type Signals } from "./hunting";
 import {
   getAll, getOne, graphql,
   type Zone, type DnsRecord, type RulesetMeta, type Rule, type IpAccessRule, type ZoneSetting,
@@ -19,7 +19,7 @@ import { dnsKey, dnsSummary, iarSummary, oldItems, recordDrift, ruleKey, ruleSum
 
 // Lotes maiores = menos subrequests (cada batch conta 1 dos 50 permitidos por invocação no plano gratuito).
 const BATCH = 250;
-const SUSPICIOUS = FLAG.TRAVERSAL | FLAG.SENSITIVE | FLAG.PAYLOAD | FLAG.SCANNER_UA;
+const SUSPICIOUS = THREAT_MASK;
 
 async function runBatches(db: D1Database, stmts: D1PreparedStatement[]) {
   for (let i = 0; i < stmts.length; i += BATCH) await db.batch(stmts.slice(i, i + BATCH));
@@ -215,7 +215,16 @@ const EXTENDED_FIELDS = `${CORE_FIELDS}
   rulesetId description kind matchIndex clientASNDescription
   clientRequestHTTPHost clientRequestHTTPMethodName edgeResponseStatus originResponseStatus sampleInterval`;
 
-let useExtended = true;
+/**
+ * Sinais do WAF por evento. Cada campo depende do plano e dos produtos ativos na zona; o painel pede
+ * todos e, se a API recusar algum, remove só aquele e tenta de novo (o resultado fica em memória).
+ */
+const SIGNAL_FIELDS = [
+  "wafAttackScore", "wafSqliAttackScore", "wafXssAttackScore", "wafRceAttackScore",
+  "botScore", "ja4", "clientIPClass", "leakedCredentialCheckResult",
+];
+let extendedOk = true;
+const droppedSignals = new Set<string>();
 
 interface GqlLimits { maxDuration: number; maxPageSize: number; notOlderThan: number }
 const DEFAULT_LIMITS: GqlLimits = { maxDuration: 86400, maxPageSize: 10000, notOlderThan: 2678400 };
@@ -242,28 +251,50 @@ async function queryEvents(env: Env, zoneId: string, from: string, to: string, l
          firewallEventsAdaptive(filter: $f, limit: ${Math.floor(limit)}, orderBy: [datetime_ASC]) { ${fields} }
        } } }`,
     { z: zoneId, f: { datetime_geq: from, datetime_leq: to } });
+  const unknownField = (msg: string) =>
+    msg.includes("unknown field") || msg.includes("cannot query field") || msg.includes("not defined") || msg.includes("does not exist");
+
   let d: any;
-  if (useExtended) {
-    try { d = await run(EXTENDED_FIELDS); }
-    catch (e) {
-      if (e instanceof BudgetExceeded) throw e;
-      const msg = (e as Error).message.toLowerCase();
-      if (msg.includes("unknown field") || msg.includes("cannot query field") || msg.includes("not defined") || msg.includes("does not exist")) {
-        console.warn("Campos estendidos indisponíveis, usando conjunto básico:", msg);
-        useExtended = false;
-        d = await run(CORE_FIELDS);
-      } else throw e;
+  if (extendedOk) {
+    // Remove, uma a uma, as colunas de sinal que a API não reconhece.
+    for (let attempt = 0; attempt <= SIGNAL_FIELDS.length; attempt++) {
+      const signals = SIGNAL_FIELDS.filter((f) => !droppedSignals.has(f));
+      try { d = await run(`${EXTENDED_FIELDS} ${signals.join(" ")}`); break; }
+      catch (e) {
+        if (e instanceof BudgetExceeded) throw e;
+        const msg = (e as Error).message;
+        const low = msg.toLowerCase();
+        if (!unknownField(low)) throw e;
+        const bad = signals.find((f) => msg.includes(f));
+        if (bad) { droppedSignals.add(bad); console.warn(`Campo de sinal indisponível nesta conta/plano: ${bad}`); continue; }
+        // O erro não aponta um campo de sinal: o problema está no conjunto estendido.
+        console.warn("Campos estendidos indisponíveis, usando conjunto básico:", low);
+        extendedOk = false;
+        break;
+      }
     }
+    if (d === undefined && !extendedOk) d = await run(CORE_FIELDS);
   } else d = await run(CORE_FIELDS);
   return d?.viewer?.zones?.[0]?.firewallEventsAdaptive ?? [];
+}
+
+/** Sinais do WAF de um evento, no formato do motor de hunting. */
+function signalsOf(e: any): Signals {
+  const n = (v: unknown) => (typeof v === "number" ? v : v == null || v === "" ? null : Number(v));
+  return {
+    source: e.source, attack: n(e.wafAttackScore), sqli: n(e.wafSqliAttackScore), xss: n(e.wafXssAttackScore),
+    rce: n(e.wafRceAttackScore), bot: n(e.botScore), leaked: e.leakedCredentialCheckResult ?? null,
+    ipClass: e.clientIPClass ?? null, country: e.clientCountryName ?? null,
+  };
 }
 
 function eventStmt(db: D1Database, zoneId: string, e: any, c: ReturnType<typeof classify>): D1PreparedStatement {
   return db.prepare(
     `INSERT OR IGNORE INTO security_events (zone_id, datetime, ray_name, action, source, rule_id, ruleset_id,
        description, kind, match_index, client_ip, client_asn, client_asn_desc, country, host, method, path, query,
-       user_agent, edge_status, origin_status, sample_interval, hunt_flags, mitre, hunt_match)
-     VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`,
+       user_agent, edge_status, origin_status, sample_interval, hunt_flags, mitre, hunt_match,
+       attack_score, sqli_score, xss_score, rce_score, bot_score, ja4, ip_class, leaked_cred)
+     VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`,
   ).bind(
     zoneId, e.datetime, e.rayName ?? "", e.action ?? null, e.source ?? null, e.ruleId ?? "",
     e.rulesetId ?? null, e.description || null, e.kind ?? null, e.matchIndex ?? 0,
@@ -272,17 +303,22 @@ function eventStmt(db: D1Database, zoneId: string, e: any, c: ReturnType<typeof 
     e.clientRequestPath ?? null, e.clientRequestQuery || null, e.userAgent ?? null,
     e.edgeResponseStatus ?? null, e.originResponseStatus ?? null, e.sampleInterval ?? null,
     c.flags, c.techniques.join(",") || null, c.matches.join(",") || null,
+    e.wafAttackScore ?? null, e.wafSqliAttackScore ?? null, e.wafXssAttackScore ?? null, e.wafRceAttackScore ?? null,
+    e.botScore ?? null, e.ja4 || null, e.clientIPClass || null, e.leakedCredentialCheckResult || null,
   );
 }
 
 /** Classifica eventos antigos ainda sem hunt_flags (usa o índice parcial: custo ~zero quando não há pendentes). */
 export async function backfillHunting(env: Env, limit = 500): Promise<number> {
   const rows = await env.DB.prepare(
-    "SELECT rowid AS rid, path, query, user_agent FROM security_events WHERE hunt_flags IS NULL LIMIT ?",
-  ).bind(limit).all<{ rid: number; path: string | null; query: string | null; user_agent: string | null }>();
+    "SELECT rowid AS rid, path, query, user_agent, source, country, attack_score, sqli_score, xss_score, rce_score, bot_score, ip_class, leaked_cred FROM security_events WHERE hunt_flags IS NULL LIMIT ?",
+  ).bind(limit).all<any>();
   if (!rows.results.length) return 0;
   const stmts = rows.results.map((r) => {
-    const c = classify(r.path, r.query, r.user_agent);
+    const c = classify(r.path, r.query, r.user_agent, {
+      source: r.source, country: r.country, attack: r.attack_score, sqli: r.sqli_score, xss: r.xss_score, rce: r.rce_score,
+      bot: r.bot_score, ipClass: r.ip_class, leaked: r.leaked_cred,
+    });
     return env.DB.prepare("UPDATE security_events SET hunt_flags = ?, mitre = ?, hunt_match = ? WHERE rowid = ?")
       .bind(c.flags, c.techniques.join(",") || null, c.matches.join(",") || null, r.rid);
   });
@@ -342,7 +378,7 @@ async function syncZoneEvents(
     const perDay = new Map<string, number>();
     let kept = 0;
     for (const e of rows) {
-      const c = classify(e.clientRequestPath, e.clientRequestQuery, e.userAgent);
+      const c = classify(e.clientRequestPath, e.clientRequestQuery, e.userAgent, signalsOf(e));
       // Modo econômico: guarda só o que importa para segurança (mitigado ou com sinal de ataque).
       if (budget.ingest === "economy" && !MITIGATION_ACTIONS.includes(e.action) && !(c.flags & SUSPICIOUS)) {
         if (m) m.eventsSkipped++;

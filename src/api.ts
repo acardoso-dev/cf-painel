@@ -1,5 +1,6 @@
 // Rotas /api/* do painel. Tudo lido do D1 e sempre filtrado por zone_id.
 
+import { intelIp, intelAsn } from "./intel";
 import type { Env } from "./env";
 import { allowedZoneIds, cacheScope, canSeeZone, Forbidden, manualRateLimit, requireAnalyst, type Principal } from "./authz";
 import { syncAllConfig, syncAllEvents, syncOneZone } from "./sync";
@@ -69,7 +70,7 @@ function eventFilter(zoneId: string, p: URLSearchParams) {
 
 export async function handleApi(req: Request, env: Env, ctx: ExecutionContext, who: Principal): Promise<Response> {
   const path = new URL(req.url).pathname;
-  const ttl = /^\/api\/(incidents|config|audit|write|alerts|cf-audit)/.test(path) || path.includes("/write/") ? 0
+  const ttl = /^\/api\/(incidents|config|audit|write|alerts|cf-audit|intel)/.test(path) || path.includes("/write/") ? 0
     : /\/(summary|hunting|actions|sankey|advanced|events\.csv|posture|noc|auth-abuse|timeline|graph|geo)$/.test(path) || path.startsWith("/api/ip/") ? TTL.report
     : path.endsWith("/traffic") ? TTL.live
     : path === "/api/me" || req.method !== "GET" ? 0 : TTL.list;
@@ -168,6 +169,15 @@ async function route(req: Request, env: Env, ctx: ExecutionContext, who: Princip
   }
   if (parts[0] === "audit" && req.method === "GET") { requireAnalyst(who); return json(await auditLog(env, allowed, url.searchParams)); }
   if (parts[0] === "write" && parts[1] === "catalog") return json(writeCatalog(env));
+  // GET /api/intel/ip/:ip  |  /api/intel/asn/:asn  (Intel + Radar da Cloudflare, cache de 24 h no D1; ?refresh=1 força nova consulta)
+  if (parts[0] === "intel" && (parts[1] === "ip" || parts[1] === "asn") && parts[2] && req.method === "GET") {
+    requireAnalyst(who);
+    const refresh = url.searchParams.get("refresh") === "1";
+    try {
+      const v = decodeURIComponent(parts[2]);
+      return json(parts[1] === "ip" ? await intelIp(env, v, refresh) : await intelAsn(env, v, refresh));
+    } catch (e) { return json({ error: (e as Error).message }, (e as { status?: number }).status ?? 502); }
+  }
   if (parts[0] === "cf-audit") {
     requireAnalyst(who);
     if ((await allowedZoneIds(env, who)) !== null) throw new Forbidden("O log da conta só está disponível para quem vê todas as zonas.");

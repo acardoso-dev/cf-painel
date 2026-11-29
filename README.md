@@ -299,12 +299,16 @@ Proteções: só analistas e nas zonas liberadas; confirmação com antes → de
 | Aba | O que mostra |
 |---|---|
 | Ações e regras | ações por produto, regras mais acionadas, regras em **log** candidatas a promoção, **exceções** (skip/allow) que deixaram passar sinal de ataque, eficácia dos challenges por host |
-| Hunting | técnicas MITRE (T1190, T1595.003, T1595.002, T1110, T1499), **triagem de IPs por severidade** (Crítica/Alta/Média/Baixa), payloads, sondagem de arquivos sensíveis, ferramentas por user-agent, força bruta e picos de volume |
+| Hunting | **matriz MITRE ATT&CK** (24 técnicas por tática), sinais do WAF (Attack Score, Bot Score, JA4, credenciais vazadas), **triagem de IPs por severidade** (Crítica/Alta/Média/Baixa), payloads, sondagem de arquivos sensíveis, ferramentas por user-agent, força bruta e picos de volume |
 | Investigação de IP | cruza todos os domínios: linha do tempo, ações, paths, regras, UAs, técnicas, IPs do mesmo ASN e links para AbuseIPDB/VirusTotal/GreyNoise/Shodan/Radar |
 | Origem e desempenho | consulta **ao vivo** (`httpRequestsAdaptiveGroups`): status HTTP, erros 52x por host, paths lentos, cache, TLS, protocolo, hosts e países — depende do plano da zona |
 | Saúde da ingestão | estado da coleta por domínio, eventos por hora, erros, configuração |
 
-O motor de hunting (`src/hunting.ts`) usa as listas do documento de hunting da `Cloudflare_CL` (caminhos sensíveis, payloads, scanners) e classifica cada evento na coleta (colunas `hunt_flags`, `mitre`, `hunt_match`). IPs conhecidos podem ser excluídos com `HUNT_ALLOWLIST` no `wrangler.toml`.
+O motor de hunting (`src/hunting.ts`) classifica cada evento na coleta (colunas `hunt_flags`, `mitre`, `hunt_match`) com duas fontes de sinal: listas de padrões sobre caminho, query e user-agent, e os sinais calculados pelo próprio WAF da Cloudflare (WAF Attack Score geral/SQLi/XSS/RCE, Bot Score, JA4, classe do IP, credenciais vazadas e o produto que gerou o evento). Cada detecção vira uma técnica do MITRE ATT&CK, mostrada em uma matriz por tática. IPs conhecidos podem ser excluídos com `HUNT_ALLOWLIST` no `wrangler.toml`.
+
+Técnicas cobertas (só as que um WAF consegue observar em HTTP): T1595.001/.002/.003, T1592.002, T1190, T1133, T1078, T1059 (.001/.003/.004/.007), T1105, T1505.003, T1027, T1090.003, T1110 (.001/.003/.004), T1552.001/.005, T1499 e T1499.002.
+
+Os sinais do WAF dependem do plano da zona. A coleta pede todos os campos e, se a API recusar algum, ignora só aquele; a aba Hunting mostra a cobertura de cada sinal. Banco criado antes desta versão: `npx wrangler d1 execute cf-waf-panel --remote --file=migrations/0009_waf_signals.sql` (também reclassifica o histórico).
 
 > Limitação: os eventos vêm da GraphQL (`firewallEventsAdaptive`), ou seja, só requisições que **acionaram** algum produto de segurança. Attack Score, Bot Score e JA4 por requisição exigem o Logpush `http_requests` (Enterprise).
 

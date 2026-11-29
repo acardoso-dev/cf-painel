@@ -104,6 +104,14 @@ CREATE TABLE IF NOT EXISTS security_events (
   hunt_flags    INTEGER,        -- bitmask do motor de hunting (src/hunting.ts); NULL = ainda não classificado
   mitre         TEXT,           -- técnicas MITRE separadas por vírgula
   hunt_match    TEXT,           -- o que casou (ex.: "path:.env,ua:nuclei")
+  attack_score  INTEGER,        -- sinais do WAF (dependem do plano; nulos quando indisponíveis)
+  sqli_score    INTEGER,
+  xss_score     INTEGER,
+  rce_score     INTEGER,
+  bot_score     INTEGER,
+  ja4           TEXT,
+  ip_class      TEXT,
+  leaked_cred   TEXT,
   UNIQUE (zone_id, datetime, ray_name, rule_id, source, match_index)
 );
 CREATE INDEX IF NOT EXISTS idx_ev_zone_dt ON security_events(zone_id, datetime);

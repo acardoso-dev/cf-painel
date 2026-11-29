@@ -3,7 +3,7 @@ import {
   Badge, Banner, Button, Dialog, Empty, Input, Select, Sidebar, Text, Toasty, TooltipProvider, useKumoToastManager, useSidebar,
 } from "@cloudflare/kumo";
 import {
-  ArrowsClockwiseIcon, ChartBarIcon, ClockCounterClockwiseIcon, CodeIcon, CrosshairIcon, DatabaseIcon, GearSixIcon, GraphIcon, HeartbeatIcon, ListMagnifyingGlassIcon, ListChecksIcon, MagnifyingGlassIcon, PulseIcon, ShieldWarningIcon, SirenIcon, SparkleIcon, TreeStructureIcon, UserFocusIcon, GaugeIcon, ShieldCheckeredIcon, SlidersHorizontalIcon, TableIcon, GlobeHemisphereWestIcon, GlobeIcon, LockKeyIcon, MoonIcon, ShieldCheckIcon, SignOutIcon, SunIcon, WarningCircleIcon,
+  ArrowsClockwiseIcon, ChartBarIcon, FilePdfIcon, ClockCounterClockwiseIcon, CodeIcon, CrosshairIcon, DatabaseIcon, GearSixIcon, GraphIcon, HeartbeatIcon, ListMagnifyingGlassIcon, ListChecksIcon, MagnifyingGlassIcon, PulseIcon, ShieldWarningIcon, SirenIcon, SparkleIcon, TreeStructureIcon, UserFocusIcon, GaugeIcon, ShieldCheckeredIcon, SlidersHorizontalIcon, TableIcon, GlobeHemisphereWestIcon, GlobeIcon, LockKeyIcon, MoonIcon, ShieldCheckIcon, SignOutIcon, SunIcon, WarningCircleIcon,
 } from "@phosphor-icons/react";
 import { ago, api, fmtN, logout, markFresh, setMe as setMeStore, type Filters, type Me, type Zone } from "./lib";
 import { Overview } from "./Overview";
@@ -25,11 +25,12 @@ import { ErrorBanner } from "./ui";
 import { PanelSettings } from "./PanelSettings";
 import { ApiDocs } from "./ApiDocs";
 import { Posture } from "./Posture";
+import { Reports } from "./Reports";
 import { Noc } from "./Noc";
 import { Explorer } from "./Explorer";
 import { tr, getLang, setLang } from "./i18n";
 
-type Tab = "overview" | "incidents" | "advanced" | "events" | "timeline" | "map" | "graph" | "actions" | "hunting" | "explorer" | "ip" | "traffic" | "rules" | "dns" | "settings" | "posture" | "noc" | "health";
+type Tab = "reports" | "overview" | "incidents" | "advanced" | "events" | "timeline" | "map" | "graph" | "actions" | "hunting" | "explorer" | "ip" | "traffic" | "rules" | "dns" | "settings" | "posture" | "noc" | "health";
 type Mod = { value: Tab; label: string; icon: React.ElementType };
 const MODULE_GROUPS: { label: string; items: Mod[] }[] = [
   { label: tr("Monitoramento"), items: [
@@ -39,6 +40,7 @@ const MODULE_GROUPS: { label: string; items: Mod[] }[] = [
     { value: "timeline", label: tr("Linha do tempo"), icon: ClockCounterClockwiseIcon },
     { value: "map", label: tr("Mapa-múndi"), icon: GlobeIcon },
     { value: "graph", label: tr("Grafo de ataque"), icon: GraphIcon },
+    { value: "reports", label: tr("Relatórios"), icon: FilePdfIcon },
   ] },
   { label: tr("Investigação"), items: [
     { value: "actions", label: tr("Ações e regras"), icon: CrosshairIcon },
@@ -348,6 +350,7 @@ function Panel() {
                 {tab === "timeline" && <Timeline zoneId={zone.id} hours={hours} onInvestigate={investigate} />}
                 {tab === "map" && <WorldMap zoneId={zone.id} hours={hours} onInvestigate={investigate} onFilter={goEvents} />}
                 {tab === "graph" && <AttackGraph zoneId={zone.id} hours={hours} dark={dark} onInvestigate={investigate} />}
+                {tab === "reports" && <Reports zoneId={zone.id} zoneName={zone.name} />}
                 {tab === "traffic" && <Traffic zoneId={zone.id} hours={hours} dark={dark} />}
                 {tab === "health" && analyst && <Health dark={dark} />}
                 {tab === "advanced" && <Advanced zoneId={zone.id} hours={hours} plan={zone.plan} />}

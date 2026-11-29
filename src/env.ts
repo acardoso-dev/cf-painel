@@ -40,6 +40,8 @@ export interface Env {
   CERTSPOTTER_API_KEY?: string;
   /** Medidor da invocação atual (injetado em runtime, não é variável de ambiente). */
   METER?: import("./usage").Meter;
+  /** Fuso dos relatórios em horas em relação a UTC (padrão -3, horário de Brasília). */
+  REPORT_UTC_OFFSET?: string;
   /** Só tem efeito em localhost (wrangler dev). Nunca vale em produção. */
   DEV_BYPASS_ACCESS?: string;
 }

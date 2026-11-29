@@ -232,6 +232,7 @@ O Worker **valida a assinatura do JWT do Access** em toda requisição, inclusiv
 | `ANALYSTS` | Quem pode alterar: e-mails, `@dominio.com` ou `group:<grupo do IdP>`, separados por vírgula. Vazio = todos os usuários do Access são analistas |
 | `ZONE_ACL` | JSON com as zonas por usuário ou grupo, ex.: `{"group:soc":["*"],"ana@empresa.com":["exemplo.com"]}`. Vazio = todos veem todas. JSON inválido fecha tudo |
 | `BACKFILL_HOURS` | Quanto buscar para trás na primeira coleta |
+| `REPORT_UTC_OFFSET` | Fuso (horas em relação a UTC) dos relatórios PDF e do agendamento; padrão `-3` |
 | `CF_API_TOKEN` | **secret** (`wrangler secret put`) |
 
 ## Configurações do painel
@@ -257,6 +258,19 @@ Em **Configurações do painel → Alertas**. Tipos: incidente novo (severidade 
 - **E-mail:** Cloudflare Email Service. Descomente `[[send_email]]` no `wrangler.toml`; no plano Free só envia para endereços verificados no Email Routing.
 - As URLs dos webhooks são credenciais: o painel só mostra o host e o fim. Prefira defini-las como secrets (`wrangler secret put ALERT_TEAMS_WEBHOOK` e `ALERT_SLACK_WEBHOOK`), que têm prioridade e não ficam no D1.
 - Aplique a migração: `npx wrangler d1 execute cf-waf-panel --remote --file=migrations/0006_alerts.sql`.
+
+## Relatórios semanal e mensal (PDF)
+
+Aba **Relatórios** (menu Monitoramento). O PDF é gerado no próprio Worker (pdf-lib), a partir de um modelo JSON; o idioma segue o seletor do painel.
+
+- **Parte 1, Resumo Executivo (1 página):** eventos analisados, mitigados, monitorados (Log) e suspeitos sem bloqueio, com variação contra o período anterior de mesma duração; índice de eficácia da proteção automática; 3 a 5 principais riscos abertos com impacto no negócio; plano de ação por prazo (curto: WAF/borda; médio: código/infraestrutura) com responsável (SecOps, Dev, Infra).
+- **Parte 2, Assuntos Técnicos (começa em nova página):** distribuição por categoria (SQLi, XSS, RCE, Path Traversal, SSRF, bots/scraping, força bruta, anomalias de API/rate limit), rotas, países, ASNs e tendência diária; diagnóstico do que não foi mitigado por motivo (regra em Log, exceção, desafio resolvido, falso negativo/evasão, fora do escopo do WAF, origem exposta); evidências sanitizadas; recomendações por camada (WAF/borda e aplicação/infraestrutura); tabela de priorização Severidade × Exposição × Esforço com critério de validação.
+- **Cabeçalho e rodapé:** título (Semanal/Mensal), período exato, data de geração e "Página X de Y". Tokens, senhas, cookies, e-mails e documentos saem mascarados; as rotas são normalizadas (ids viram marcadores) e as query strings mostram só os nomes dos parâmetros.
+- **Período:** fechado (semana anterior de segunda a domingo; mês civil anterior) ou móvel (7/30 dias até agora), no fuso `REPORT_UTC_OFFSET` (padrão `-3`).
+- **Sob demanda:** `GET /api/reports/pdf?kind=weekly|monthly&zone=<id|all>&mode=closed|rolling[&end=AAAA-MM-DD]` (PDF) e `GET /api/reports/preview` (JSON). Um relatório a cada 30 s por usuário; respeita a ACL de zonas e a proteção da cota do D1.
+- **Agendado:** o cron já existente envia o semanal na segunda-feira e o mensal no 1º dia útil (segunda a sexta, sem calendário de feriados), a partir das 08h locais, em PDF anexo, com todas as zonas. Liga e desliga na própria aba (só quem vê todas as zonas altera); usa o binding `EMAIL` e o remetente da aba Alertas; sem destinatários próprios, usa os dos alertas. Cada envio entra no log de alertas e não se repete.
+- Os números são **eventos de segurança amostrados pelo WAF**, não o total de requisições. A exposição direta da origem vem dos registros DNS sem proxy, e BOLA/IDOR aparece só como indício a validar por teste.
+- O envio por e-mail com anexo exige o Email Sending (plano Workers Paid); a mensagem fica limitada a 5 MiB. Não há migração nova.
 
 ## Postura, exposição, NOC e auditoria da conta
 
@@ -403,6 +417,7 @@ src/access.ts     validação do JWT do Cloudflare Access (RS256 / JWKS)
 src/cf.ts         cliente REST v4 + GraphQL
 src/sync.ts       coleta: zonas, DNS, rulesets, IP rules, settings, eventos
 src/api.ts        rotas /api/* (consultas no D1, CSV)
+src/reports/      relatórios PDF: aggregate (D1), analyze (achados), pdf (pdf-lib), index (agenda e e-mail)
 web/              código do painel (React + Kumo) → build em public/
 web/src/i18n.ts   idioma da interface (PT/EN), formatos e nomes de países
 public/           saída do build (não editar à mão)

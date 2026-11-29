@@ -96,7 +96,7 @@ const SOURCE_PT: Record<string, string> = {
   hot: "Proteção contra hotlink", securitylevel: "Nível de segurança", uablock: "Bloqueio de user-agent",
   zonelockdown: "Bloqueio de zona", ipaccessrule: "Regras de acesso por IP", iprange: "Intervalo de IPs",
   asn: "Regra por ASN", country: "Regra por país", botfight: "Bot Fight Mode", botmanagement: "Bot Management",
-  apishield: "API Shield", dlp: "Prevenção de perda de dados",
+  apishield: "API Shield", dlp: "Prevenção de perda de dados", linkmaze: "AI Labyrinth (link maze)",
 };
 
 export async function huntingReport(env: Env, zoneId: string, p: URLSearchParams) {
@@ -258,6 +258,11 @@ export async function huntingReport(env: Env, zoneId: string, p: URLSearchParams
   results.set("T1595.001", sumOf(multiHost, (r) => r.events, (r) => r.mitigated));
 
   const cov = (coverage.results[0] ?? {}) as Record<string, number>;
+  let signalFields: { accepted: string[]; refused: string[]; extended: boolean; checked: string | null } | null = null;
+  try {
+    const row = await db.prepare("SELECT last_ts, last_run FROM sync_state WHERE zone_id = ? AND kind = 'signals'").bind(zoneId).first<{ last_ts: string; last_run: string }>();
+    if (row?.last_ts) signalFields = { ...JSON.parse(row.last_ts), checked: row.last_run };
+  } catch { /* ainda não coletado com esta versão */ }
   const total = cov.total || 0;
   const sources = (sourceRows.results as any[]).map((r) => ({
     source: r.source || "(desconhecido)",
@@ -270,6 +275,7 @@ export async function huntingReport(env: Env, zoneId: string, p: URLSearchParams
     pendingClassification: (pending.results[0] as any)?.n ?? 0,
     tactics: TACTICS,
     techniques: Object.keys(TECHNIQUES).map((id) => ({ ...TECHNIQUES[id], ...results.get(id)! })),
+    signalFields,
     signalCoverage: { total, attack: cov.attack || 0, bot: cov.bot || 0, ja4: cov.ja4 || 0, ipClass: cov.ip_class || 0, leaked: cov.leaked || 0 },
     triage: triageRows,
     probes: probes.results,

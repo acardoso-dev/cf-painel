@@ -20,6 +20,7 @@ interface HuntData {
   pendingClassification: number;
   tactics: string[];
   techniques: Tech[];
+  signalFields: { accepted: string[]; refused: string[]; extended: boolean; checked: string | null } | null;
   signalCoverage: { total: number; attack: number; bot: number; ja4: number; ipClass: number; leaked: number };
   attackScore: ScoreRow[];
   bots: { ip: string; country: string; events: number; min_score: number; uas: number; ja4s: number; mitigated: number; hosts: number; last: string }[];
@@ -50,7 +51,7 @@ function ScoreBadge({ n }: { n: number | null }) {
   return <Badge variant={n <= 20 ? "red" : n <= 50 ? "orange" : "neutral"}>{n}</Badge>;
 }
 
-function SignalCoverage({ c }: { c: HuntData["signalCoverage"] }) {
+function SignalCoverage({ c, f }: { c: HuntData["signalCoverage"]; f: HuntData["signalFields"] }) {
   const items: [string, number][] = [
     ["WAF Attack Score", c.attack], ["Bot Score", c.bot], ["JA4", c.ja4], ["Classe do IP", c.ipClass], ["Credenciais vazadas", c.leaked],
   ];
@@ -61,6 +62,11 @@ function SignalCoverage({ c }: { c: HuntData["signalCoverage"] }) {
         <Badge key={k} variant={n > 0 ? "success" : "outline"}>{k}: {c.total ? pct(n, c.total) : "—"}</Badge>
       ))}
       <Text variant="secondary" size="xs">Sinal ausente = campo indisponível no plano da zona ou evento coletado antes desta versão.</Text>
+      {f ? (
+        <Text variant="secondary" size="xs">
+          API da Cloudflare ({fmtDt(f.checked || "")}): {f.refused.length === 0 && f.extended ? "aceitou todos os campos de sinal." : <>recusou <Mono>{f.refused.join(", ") || "o conjunto estendido"}</Mono>; aceitou <Mono>{f.accepted.join(", ") || "nenhum"}</Mono>.</>}
+        </Text>
+      ) : <Text variant="secondary" size="xs">A API ainda não foi consultada com os campos de sinal; aguarde a próxima coleta.</Text>}
     </div>
   );
 }
@@ -155,7 +161,7 @@ export function Hunting({ zoneId, hours, dark, onInvestigate }: { zoneId: string
 
       <MitreMatrix techniques={data.techniques} tactics={data.tactics} />
 
-      <SignalCoverage c={data.signalCoverage} />
+      <SignalCoverage c={data.signalCoverage} f={data.signalFields} />
 
       <FlowSection zoneId={zoneId} hours={hours} dark={dark} kind="technique" />
 

@@ -255,7 +255,8 @@ async function queryEvents(env: Env, zoneId: string, from: string, to: string, l
        } } }`,
     { z: zoneId, f: { datetime_geq: from, datetime_leq: to } });
   const unknownField = (msg: string) =>
-    msg.includes("unknown field") || msg.includes("cannot query field") || msg.includes("not defined") || msg.includes("does not exist");
+    msg.includes("unknown field") || msg.includes("cannot query field") || msg.includes("not defined") || msg.includes("does not exist")
+    || msg.includes("does not have access"); // plano sem o produto: "zone '...' does not have access to the field 'botscore'"
 
   let d: any;
   if (extendedOk) {
@@ -270,7 +271,8 @@ async function queryEvents(env: Env, zoneId: string, from: string, to: string, l
         const msg = (e as Error).message;
         const low = msg.toLowerCase();
         if (!unknownField(low)) throw e;
-        const bad = signals.find((f) => msg.includes(f));
+        // A API devolve o nome do campo em minúsculas ('botscore'): compara sem diferenciar maiúsculas.
+        const bad = signals.find((f) => low.includes(`'${f.toLowerCase()}'`) || low.includes(`"${f.toLowerCase()}"`) || low.includes(f.toLowerCase()));
         if (bad) { dropped.add(bad); console.warn(`Campo de sinal indisponível nesta zona/plano: ${bad}`); continue; }
         // O erro não aponta um campo de sinal: o problema está no conjunto estendido.
         console.warn("Campos estendidos indisponíveis, usando conjunto básico:", low);

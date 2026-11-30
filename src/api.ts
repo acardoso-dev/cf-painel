@@ -20,6 +20,7 @@ import { alertsView, saveAlertCfg, testAlert } from "./alerts";
 import { auditLog, createIpRule, createWafRule, previewWafRule, deleteIpRule, deleteWafRule, updateDns, updateSetting, updateWafRule, writeCatalog } from "./write";
 import { correlateAll, incidentDetail, listIncidents, sankeyReport, setVerdict, updateIncident } from "./incidents";
 import { addIocs, deleteIoc, listIocs, mitreHeatmap, navigatorLayer, parseIocText, playbook, retroHunt, simulateImpact, socMetrics, togglePlaybookStep } from "./soc";
+import { activityCsv, activityRows, activityUsers, logActivity } from "./activity";
 import { aiUsage } from "./aiguard";
 import { decodeAll } from "./decoder";
 import { accessLogins, aiSummary, anomalies, pageShield, probeHistory, runProbes, wafCoverage } from "./detect";
@@ -85,8 +86,10 @@ export async function handleApi(req: Request, env: Env, ctx: ExecutionContext, w
     : /\/(summary|hunting|actions|sankey|advanced|events\.csv|explore|explore\.csv|posture|noc|auth-abuse|timeline|graph|geo)$/.test(path) || path.startsWith("/api/ip/") ? TTL.report
     : path.endsWith("/traffic") ? TTL.live
     : path === "/api/me" || req.method !== "GET" ? 0 : TTL.list;
-  if (!ttl) return localize(await route(req, env, ctx, who));
-  return withCache(req, ctx, ttl, env.METER, async () => localize(await route(req, env, ctx, who)), cacheScope(who));
+  const res = !ttl ? await localize(await route(req, env, ctx, who))
+    : await withCache(req, ctx, ttl, env.METER, async () => localize(await route(req, env, ctx, who)), cacheScope(who));
+  logActivity(env, ctx, who, req, res); // depois do cache: respostas em cache também contam
+  return res;
 }
 
 async function route(req: Request, env: Env, ctx: ExecutionContext, who: Principal): Promise<Response> {
@@ -225,6 +228,16 @@ async function route(req: Request, env: Env, ctx: ExecutionContext, who: Princip
     if (parts.length === 2 && req.method === "PUT") return json(await saveConfig(env, who, parts[1], (await readJson()).value));
     if (parts.length === 2 && req.method === "DELETE") return json(await resetConfig(env, who, parts[1]));
     return json({ error: tr("rota não encontrada") }, 404);
+  }
+  if (parts[0] === "activity" || parts[0] === "activity.csv") {
+    requireAnalyst(who);
+    if (!allZones) throw new Forbidden(tr("O registro de atividade cobre todos os usuários: exige acesso a todas as zonas."));
+    const days = clampInt(url.searchParams.get("days"), 7, 1, 365);
+    if (parts[0] === "activity.csv") {
+      return new Response(await activityCsv(env, url.searchParams), { headers: { "Content-Type": "text/csv; charset=utf-8", "Content-Disposition": 'attachment; filename="atividade-usuarios.csv"', "Cache-Control": "private, no-store", "X-Content-Type-Options": "nosniff" } });
+    }
+    if (parts[1] === "users") return json({ items: await activityUsers(env, days) });
+    return json({ items: await activityRows(env, url.searchParams) });
   }
   if (parts[0] === "audit" && req.method === "GET") { requireAnalyst(who); return json(await auditLog(env, allowed, url.searchParams)); }
   if (parts[0] === "write" && parts[1] === "catalog") return json(writeCatalog(env));

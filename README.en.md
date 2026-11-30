@@ -338,6 +338,15 @@ Everything below that depends only on already-collected events works with no ext
 
 Smoke test note: subrequests from a Worker to its own zone may not go through the WAF; treat "passed" as an indication and confirm with an external test.
 
+## Team: approving users and seeing what each one did
+
+1. **Approve entry:** in Cloudflare Zero Trust, add the person (or IdP group) to the panel application's *Allow* policy. Without it they cannot reach the panel.
+2. **Set the role:** in *Panel settings → Access* (or `ANALYSTS` in `wrangler.toml`), list the analysts (email, `@domain.com` or `group:<group>`). Anyone who gets in through Access and is not on the list is a **viewer**. With an empty list everyone becomes an analyst; for a team, fill it in.
+3. **Limit domains:** `ZONE_ACL` sets each person's or group's zones.
+4. **Follow up:** in *Panel settings → User activity* (analysts with access to all zones) there is the list of users (role, last access, country, counts) and the action timeline, filterable by user, type and period, with CSV export.
+
+What is recorded (`activity_log`): panel **access** (one line per 8 h), **screens** opened, **queries** (IP investigation, event explorer), **exports** (CSV, PDF, downloads, MITRE layer), **changes** (every state-changing request, with the normalized path and no body) and **denied** (403). Source IP, country and user-agent are also kept. Request and response bodies are not stored, and screens/queries repeated within 10 min become one line. Retention is 180 days (`ACTIVITY_RETENTION_DAYS`). Changes made in Cloudflare keep their before/after in the **Audit** tab, and Access login history stays in the Zero Trust logs.
+
 ## Incident kanban
 
 In **Incidents**, the **Kanban** button shows the New / In progress / Resolved board (the choice is remembered in the browser). Drag a card to change its status (or use the card's "Move to" selector); the move is logged on the incident timeline. Dropping on *Resolved* asks for the classification and, with R2 configured, preserves the evidence. Critical/High cards unacknowledged beyond `SLA_ACK_MINUTES` show their age in red. Only analysts can move cards; resolved cards are shown for 7 days.

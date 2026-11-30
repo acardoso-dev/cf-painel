@@ -51,6 +51,8 @@ export interface Env {
   /** Workers AI (opcional): habilita o resumo por IA */
   AI?: { run(model: string, input: unknown): Promise<unknown> };
   AI_MODEL?: string;
+  /** dias de retenção do registro de atividade dos usuários (padrão 180) */
+  ACTIVITY_RETENTION_DAYS?: string;
   /** trava da IA (padrões: 8000 Neurons/dia = 80% da franquia gratuita, 100 chamadas/dia, 20 por usuário) */
   AI_DAILY_NEURONS?: string;
   AI_DAILY_CALLS?: string;

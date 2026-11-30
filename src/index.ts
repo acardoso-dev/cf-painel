@@ -1,4 +1,5 @@
 import { anomalies, wafCoverage } from "./detect";
+import { pruneActivity } from "./activity";
 import { runIocChecks, runSlaChecks } from "./soc";
 import { runWithLang, parseLang, tr } from "./i18n";
 import { runAlertChecks, loadAlertCfg } from "./alerts";
@@ -104,6 +105,7 @@ export default {
             await runIocChecks(env).catch((e) => console.error("ioc:", (e as Error).message));
             await wafCoverage(env, null, true).catch((e) => console.error("wafcov:", (e as Error).message));
             await anomalies(env, null, true).catch((e) => console.error("anom:", (e as Error).message));
+            await pruneActivity(env).catch((e) => console.error("atividade:", (e as Error).message));
             await runSlaChecks(env).catch((e) => console.error("sla:", (e as Error).message));
             if (new Date(event.scheduledTime).getUTCHours() === 7) {
               const ex = await scanAllZones(env).catch((e) => tr("erro: {0}", [(e as Error).message]));

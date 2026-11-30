@@ -337,6 +337,15 @@ Todos os recursos abaixo funcionam sem configuração extra no que depende só d
 
 Observação do teste de fumaça: subrequisições de um Worker para a própria zona podem não passar pelo WAF; trate "passou" como indício e confirme com um teste externo.
 
+## Equipe: aprovar usuários e ver o que cada um fez
+
+1. **Aprovar a entrada:** no Cloudflare Zero Trust, inclua a pessoa (ou o grupo do IdP) na política *Allow* da aplicação do painel. Sem isso ela não chega ao painel.
+2. **Definir o papel:** em *Configurações do painel → Acesso* (ou `ANALYSTS` no `wrangler.toml`), liste os analistas (e-mail, `@dominio.com` ou `group:<grupo>`). Quem entra pelo Access e não está na lista é **leitor**. Com a lista vazia, todos viram analistas; para equipe, preencha.
+3. **Limitar domínios:** `ZONE_ACL` define as zonas de cada pessoa ou grupo.
+4. **Acompanhar:** em *Configurações do painel → Atividade dos usuários* (analistas com acesso a todas as zonas) há a lista de usuários (papel, último acesso, país, contagens) e a linha do tempo de ações, filtrável por usuário, tipo e período, com exportação em CSV.
+
+O que é registrado (`activity_log`): **acesso** ao painel (uma linha por 8 h), **telas** abertas, **consultas** (investigação de IP, explorador de eventos), **exportações** (CSV, PDF, downloads, camada MITRE), **alterações** (toda requisição que muda estado, com o caminho padronizado e sem o corpo) e **negados** (403). Também ficam o IP e o país de origem e o user-agent. Corpo de requisição e de resposta não são guardados, e telas/consultas repetidas em 10 min viram uma linha. A retenção é de 180 dias (`ACTIVITY_RETENTION_DAYS`). As alterações na Cloudflare continuam com antes e depois na aba **Auditoria**, e o histórico de login do Access fica nos logs do Zero Trust.
+
 ## Kanban de incidentes
 
 Em **Incidentes**, o botão **Kanban** mostra o quadro Novo / Em andamento / Resolvido (a escolha fica salva no navegador). Arraste um cartão para mudar o status (ou use o seletor "Mover para" do cartão); o movimento entra na linha do tempo do incidente. Soltar em *Resolvido* pede a classificação e, com o R2 configurado, preserva as evidências. Cartões Crítica/Alta sem reconhecimento além de `SLA_ACK_MINUTES` aparecem com o tempo em vermelho. Só analistas movem cartões; resolvidos só aparecem por 7 dias.

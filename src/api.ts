@@ -5,6 +5,7 @@ import { intelIp, intelAsn } from "./intel";
 import type { Env } from "./env";
 import { allowedZoneIds, cacheScope, canSeeZone, Forbidden, manualRateLimit, requireAnalyst, type Principal } from "./authz";
 import { syncAllConfig, syncAllEvents, syncOneZone } from "./sync";
+import { targetsReport } from "./targets";
 import { actionsReport, healthReport, huntingReport, ipReport, trafficReport } from "./api-hunting";
 import { QueryError, deleteSaved, explore, exploreCsv, exploreOpts, listSaved, saveQuery, schemaInfo } from "./explorer";
 import { getBudget, guardReport, withCache } from "./usage";
@@ -84,7 +85,7 @@ function eventFilter(zoneId: string, p: URLSearchParams) {
 export async function handleApi(req: Request, env: Env, ctx: ExecutionContext, who: Principal): Promise<Response> {
   const path = new URL(req.url).pathname;
   const ttl = /^\/api\/(incidents|config|audit|write|alerts|cf-audit|intel|reports|settings|artifacts|trusted|activity|soc)/.test(path) || path.includes("/write/") || path.includes("/explore/saved") ? 0
-    : /\/(summary|hunting|actions|sankey|advanced|events\.csv|explore|explore\.csv|posture|noc|auth-abuse|timeline|graph|geo)$/.test(path) || path.startsWith("/api/ip/") ? TTL.report
+    : /\/(summary|hunting|targets|actions|sankey|advanced|events\.csv|explore|explore\.csv|posture|noc|auth-abuse|timeline|graph|geo)$/.test(path) || path.startsWith("/api/ip/") ? TTL.report
     : path.endsWith("/traffic") ? TTL.live
     : path === "/api/me" || req.method !== "GET" ? 0 : TTL.list;
   const res = !ttl ? await localize(await route(req, env, ctx, who))
@@ -506,6 +507,9 @@ async function route(req: Request, env: Env, ctx: ExecutionContext, who: Princip
     case "hunting":
       await guardReport(env, env.DB, [zoneId], clampInt(p.get("hours"), 24, 1, 24 * 365), 10);
       return json(await huntingReport(env, zoneId, p));
+    case "targets":
+      await guardReport(env, env.DB, [zoneId], clampInt(p.get("hours"), 24, 1, 24 * 365), 4);
+      return json(await targetsReport(env, zoneId, clampInt(p.get("hours"), 24, 1, 24 * 365)));
     case "traffic":
       return json(await trafficReport(env, zoneId, clampInt(p.get("hours"), 24, 1, 24 * 365)));
     case "dns": {

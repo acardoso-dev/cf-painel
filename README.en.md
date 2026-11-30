@@ -358,6 +358,18 @@ The **Trusted inventory** tab (*Detection and response* group) holds your own or
 
 Active entries get a green `✓ category` badge next to the IP in WAF events, Explorer, Kanban, IP investigation and incidents. The server **refuses to block or challenge** an IP, range or ASN in the inventory (the rule dialog warns first). Create, edit and delete go to the audit log. CSV import/export (`valor,categoria,nome,dono,modo,validade`); only analysts with access to all zones can change it.
 
+## Targets found
+
+![Targets found](docs/img/alvos-encontrados.png)
+
+Automated scans rarely hit a page that exists. Under **Investigation → Targets found** the panel shows attack sources whose request to a path **was answered with 2xx by the origin**, which may indicate they know the site or the infrastructure:
+
+- **Sources that hit paths:** IP, number of specific paths, hits, attempts, hit rate and accesses to protected paths (401/403). *Strong indication* = 3 or more distinct specific paths.
+- **Specific paths hit:** host and path, sorted by how many different IPs reached them.
+- **Hosts and subdomains touched:** attempts, hits, protected and non-existent (404/410).
+
+It does not burden the database: it only reads the security events the panel already stores (no new table, collection or call; 4 cached aggregate queries plus the D1 quota guard) and **does not use legitimate user traffic**. It ignores scanner-list paths (`.env`, `wp-login.php`...) and trivial pages (`/`, `robots.txt`), and leaves out Trusted inventory sources (IPs and ASNs; CIDR ranges only in the IP list). Limits: events are sampled, and if the WAF blocked before reaching the origin there is no way to know whether the path exists.
+
 ## Incident kanban
 
 In **Incidents**, the **Kanban** button shows the New / In progress / Resolved board (the choice is remembered in the browser). Drag a card to change its status (or use the card's "Move to" selector); the move is logged on the incident timeline. Dropping on *Resolved* asks for the classification and, with R2 configured, preserves the evidence. Critical/High cards unacknowledged beyond `SLA_ACK_MINUTES` show their age in red. Only analysts can move cards; resolved cards are shown for 7 days.

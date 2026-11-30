@@ -357,6 +357,18 @@ Na aba **Inventário confiável** (grupo *Detecção e resposta*) você cadastra
 
 Entradas ativas ganham um selo verde `✓ categoria` ao lado do IP em Eventos WAF, Explorador, Kanban, investigação de IP e incidentes. O servidor **recusa bloquear ou desafiar** um IP, faixa ou ASN do inventário (a tela de regra avisa antes). Criar, editar e remover vão para a auditoria. Há importação e exportação em CSV (`valor,categoria,nome,dono,modo,validade`); só analistas com acesso a todas as zonas alteram.
 
+## Alvos encontrados
+
+![Alvos encontrados](docs/img/alvos-encontrados.png)
+
+Scan automatizado quase nunca acerta uma página que existe. Em **Investigação → Alvos encontrados** o painel mostra as origens de ataque cujo acesso a um caminho **foi respondido com 2xx pela origem**, o que pode indicar que conhecem o site ou a infraestrutura:
+
+- **Origens que acertaram:** IP, nº de caminhos específicos, acertos, tentativas, taxa de acerto e acessos a caminhos protegidos (401/403). *Indício forte* = 3 ou mais caminhos específicos distintos.
+- **Caminhos específicos acertados:** host e caminho, ordenados por quantos IPs diferentes chegaram neles.
+- **Hosts e subdomínios tocados:** tentativas, acertos, protegidos e inexistentes (404/410).
+
+Não onera o banco: lê só os eventos de segurança que o painel já guarda (nenhuma tabela, coleta ou chamada nova; 4 consultas agregadas com cache e a trava de cota do D1) e **não usa tráfego de usuários legítimos**. Ignora caminhos de lista de scanner (`.env`, `wp-login.php`...) e páginas triviais (`/`, `robots.txt`), e deixa de fora as origens do Inventário confiável (IPs e ASNs; faixas CIDR só na lista de IPs). Limites: os eventos são amostrados, e se o WAF bloqueou antes de chegar à origem não dá para saber se o caminho existe.
+
 ## Kanban de incidentes
 
 Em **Incidentes**, o botão **Kanban** mostra o quadro Novo / Em andamento / Resolvido (a escolha fica salva no navegador). Arraste um cartão para mudar o status (ou use o seletor "Mover para" do cartão); o movimento entra na linha do tempo do incidente. Soltar em *Resolvido* pede a classificação e, com o R2 configurado, preserva as evidências. Cartões Crítica/Alta sem reconhecimento além de `SLA_ACK_MINUTES` aparecem com o tempo em vermelho. Só analistas movem cartões; resolvidos só aparecem por 7 dias.

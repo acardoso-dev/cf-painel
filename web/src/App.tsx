@@ -3,7 +3,7 @@ import {
   Badge, Banner, Button, Dialog, Empty, Input, Select, Sidebar, Text, Toasty, TooltipProvider, useKumoToastManager, useSidebar,
 } from "@cloudflare/kumo";
 import {
-  ArrowsClockwiseIcon, ChartBarIcon, FilePdfIcon, ClockCounterClockwiseIcon, CodeIcon, CrosshairIcon, DatabaseIcon, GearSixIcon, GraphIcon, HeartbeatIcon, ListMagnifyingGlassIcon, ListChecksIcon, MagnifyingGlassIcon, PulseIcon, ShieldWarningIcon, SirenIcon, SparkleIcon, TreeStructureIcon, UserFocusIcon, GaugeIcon, ShieldCheckeredIcon, SlidersHorizontalIcon, TableIcon, GlobeHemisphereWestIcon, GlobeIcon, LockKeyIcon, MoonIcon, ShieldCheckIcon, SignOutIcon, SunIcon, WarningCircleIcon,
+  ArrowsClockwiseIcon, ChartBarIcon, FilePdfIcon, ClockCounterClockwiseIcon, CodeIcon, CrosshairIcon, TargetIcon, DatabaseIcon, GearSixIcon, GraphIcon, HeartbeatIcon, ListMagnifyingGlassIcon, ListChecksIcon, MagnifyingGlassIcon, PulseIcon, ShieldWarningIcon, SirenIcon, SparkleIcon, TreeStructureIcon, UserFocusIcon, GaugeIcon, ShieldCheckeredIcon, SlidersHorizontalIcon, TableIcon, GlobeHemisphereWestIcon, GlobeIcon, LockKeyIcon, MoonIcon, ShieldCheckIcon, SignOutIcon, SunIcon, WarningCircleIcon,
 } from "@phosphor-icons/react";
 import { ago, api, fmtN, logout, markFresh, setMe as setMeStore, type Filters, type Me, type Zone } from "./lib";
 import { Overview } from "./Overview";
@@ -15,6 +15,7 @@ import { Actions } from "./Actions";
 import { Incidents } from "./Incidents";
 import { Advanced } from "./Advanced";
 import { Hunting } from "./Hunting";
+import { Targets } from "./Targets";
 import { Investigate } from "./Investigate";
 import { Traffic } from "./Traffic";
 import { Timeline } from "./Timeline";
@@ -32,7 +33,7 @@ import { Noc } from "./Noc";
 import { Explorer } from "./Explorer";
 import { tr, getLang, setLang } from "./i18n";
 
-type Tab = "trusted" | "soc" | "reports" | "overview" | "incidents" | "advanced" | "events" | "timeline" | "map" | "graph" | "actions" | "hunting" | "explorer" | "ip" | "traffic" | "rules" | "dns" | "settings" | "posture" | "noc" | "health";
+type Tab = "targets" | "trusted" | "soc" | "reports" | "overview" | "incidents" | "advanced" | "events" | "timeline" | "map" | "graph" | "actions" | "hunting" | "explorer" | "ip" | "traffic" | "rules" | "dns" | "settings" | "posture" | "noc" | "health";
 type Mod = { value: Tab; label: string; icon: React.ElementType };
 const MODULE_GROUPS: { label: string; items: Mod[] }[] = [
   { label: tr("Monitoramento"), items: [
@@ -51,6 +52,7 @@ const MODULE_GROUPS: { label: string; items: Mod[] }[] = [
   { label: tr("Investigação"), items: [
     { value: "actions", label: tr("Ações e regras"), icon: CrosshairIcon },
     { value: "hunting", label: tr("Hunting"), icon: TreeStructureIcon },
+    { value: "targets", label: tr("Alvos encontrados"), icon: TargetIcon },
     { value: "explorer", label: tr("Explorador de eventos"), icon: MagnifyingGlassIcon },
     { value: "ip", label: tr("Investigação de IP"), icon: UserFocusIcon },
     { value: "advanced", label: tr("Recursos avançados"), icon: SparkleIcon },
@@ -351,6 +353,7 @@ function Panel() {
                 {tab === "events" && <Events zoneId={zone.id} hours={hours} filters={filters} setFilters={setFilters} onInvestigate={investigate} />}
                 {tab === "actions" && <Actions zoneId={zone.id} hours={hours} dark={dark} onFilter={(f) => goEvents(f)} />}
                 {tab === "explorer" && <Explorer zoneId={zone.id} hours={hours} dark={dark} onInvestigate={investigate} />}
+                {tab === "targets" && <Targets zoneId={zone.id} hours={hours} onInvestigate={investigate} />}
                 {tab === "hunting" && <Hunting zoneId={zone.id} hours={hours} dark={dark} onInvestigate={investigate} />}
                 {tab === "ip" && <Investigate ip={investigateIp} setIp={setInvestigateIp} hours={hours} dark={dark} zoneId={zone.id} zoneName={zone.name} />}
                 {tab === "timeline" && <Timeline zoneId={zone.id} hours={hours} onInvestigate={investigate} />}

@@ -79,6 +79,19 @@ export interface ReportModel {
     risks: Finding[];
     plan: { short: Finding[]; medium: Finding[] };
   };
+  /** Resumo em tom executivo (primeira página do PDF e aba "Resumo executivo"). */
+  summary: {
+    status: "ok" | "attention" | "critical";
+    headline: string;
+    subline: string;
+    attempts: Delta;
+    efficacy: { pct: number | null; prevPct: number | null };
+    incidents: { total: number; open: number; resolved: number };
+    response: { mttaMin: number | null; slaMin: number; breached: number };
+    attention: { level: "alert" | "warn" | "ok"; title: string; detail: string }[];
+    domains: { zone: string; status: "ok" | "attention" | "critical"; efficacy: number | null }[];
+    countries: { name: string; share: number }[];
+  };
   tech: {
     daily: { day: string; mitigated: number; monitored: number; escaped: number; other: number }[];
     categories: { id: CategoryId; label: string; events: number; mitigated: number; monitored: number; escaped: number; reached: number }[];

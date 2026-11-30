@@ -325,6 +325,87 @@ function cover(d: Doc, m: ReportModel) {
   d.y = H - 126;
 }
 
+
+/** Primeira página: resumo em tom executivo (linguagem direta, sem termos técnicos). */
+function summaryPage(d: Doc, m: ReportModel) {
+  const s = m.summary;
+  const tone = s.status === "ok" ? { c: C.green, bg: hex("#e8f6ee") } : s.status === "attention" ? { c: C.amber, bg: hex("#fdf1e3") } : { c: C.red, bg: hex("#fbe9e9") };
+  // Situação geral
+  const bh = 54, top = d.y;
+  d.page.drawRectangle({ x: M, y: top - bh, width: CW, height: bh, color: tone.bg, borderColor: tone.c, borderWidth: 0.8 });
+  d.page.drawCircle({ x: M + 28, y: top - bh / 2, size: 16, color: tone.c });
+  d.text(s.status === "ok" ? "OK" : "!", M + (s.status === "ok" ? 21 : 25.5), top - bh / 2 - 4, s.status === "ok" ? 11 : 15, d.bold, C.white);
+  d.text(s.headline, M + 54, top - 22, 13, d.bold, C.ink);
+  d.wrap(s.subline, 8.6, d.reg, CW - 66, 2).forEach((ln, i) => d.text(ln, M + 54, top - 36 - i * 10.5, 8.6, d.reg, C.muted));
+  d.y = top - bh - 12;
+
+  // Quatro números
+  const kw = (CW - 24) / 4, kh = 62, ky = d.y;
+  const slaOk = s.response.mttaMin === null ? null : s.response.mttaMin <= s.response.slaMin;
+  const at = d.deltaText(s.attempts, false);
+  const cards: { label: string; value: string; sub: string; subColor: RGB; accent: RGB }[] = [
+    { label: tr("Tentativas de ataque"), value: d.n(s.attempts.cur), sub: at.t, subColor: at.color, accent: C.navy },
+    { label: tr("Barradas automaticamente"), value: d.pct(s.efficacy.pct), sub: s.efficacy.prevPct === null ? tr("sem base de comparação") : tr("período anterior: {0}", [d.pct(s.efficacy.prevPct)]), subColor: C.muted, accent: C.green },
+    { label: tr("Incidentes para a equipe"), value: d.n(s.incidents.total), sub: tr("{0} em aberto · {1} resolvidos", [s.incidents.open, s.incidents.resolved]), subColor: C.muted, accent: C.amber },
+    { label: tr("Tempo até a primeira resposta"), value: s.response.mttaMin === null ? "—" : tr("{0} min", [s.response.mttaMin]), sub: slaOk === null ? tr("meta: {0} min", [s.response.slaMin]) : slaOk ? tr("meta {0} min: dentro", [s.response.slaMin]) : tr("meta {0} min: fora", [s.response.slaMin]), subColor: slaOk === false ? C.red : slaOk ? C.green : C.muted, accent: C.blue },
+  ];
+  cards.forEach((c, i) => {
+    const x = M + i * (kw + 8);
+    d.page.drawRectangle({ x, y: ky - kh, width: kw, height: kh, color: C.white, borderColor: C.line, borderWidth: 0.8 });
+    d.page.drawRectangle({ x, y: ky - kh, width: 3, height: kh, color: c.accent });
+    d.text(d.fit(c.label, 7.4, d.reg, kw - 16), x + 10, ky - 14, 7.4, d.reg, C.muted);
+    d.text(c.value, x + 10, ky - 37, 19, d.bold, C.ink);
+    d.text(d.fit(c.sub, 7, d.reg, kw - 16), x + 10, ky - kh + 8, 7, d.reg, c.subColor);
+  });
+  d.y = ky - kh - 14;
+
+  // Evolução
+  d.h2(tr("Evolução das tentativas de ataque"));
+  dailyChart(d, m);
+
+  // Origem e saúde por domínio, lado a lado
+  const colW = (CW - 16) / 2, y0 = d.y;
+  const head = (x: number, t: string) => { d.text(t, x, y0 - 11, 10.5, d.bold, C.navy); d.page.drawLine({ start: { x, y: y0 - 16 }, end: { x: x + colW, y: y0 - 16 }, thickness: 0.6, color: C.line }); };
+  head(M, tr("De onde vêm as tentativas"));
+  head(M + colW + 16, tr("Saúde por domínio"));
+  let yl = y0 - 28;
+  for (const c of s.countries.slice(0, 6)) {
+    d.text(d.fit(c.name, 8, d.reg, 78), M, yl - 8, 8, d.reg, C.ink);
+    const bw = colW - 78 - 34;
+    d.page.drawRectangle({ x: M + 78, y: yl - 8, width: bw, height: 7, color: C.line });
+    d.page.drawRectangle({ x: M + 78, y: yl - 8, width: Math.max(1, bw * c.share), height: 7, color: C.brand });
+    d.textRight(d.pct(c.share * 100, 0), M + colW, yl - 8, 7.6, d.reg, C.muted);
+    yl -= 15;
+  }
+  if (!s.countries.length) d.text(tr("Sem eventos no período."), M, yl - 8, 8, d.reg, C.muted);
+  let yr = y0 - 28;
+  const xr = M + colW + 16;
+  for (const z of s.domains.slice(0, 6)) {
+    d.text(d.fit(z.zone, 8, d.bold, colW - 120), xr, yr - 8, 8, d.bold, C.ink);
+    d.pill(z.status === "ok" ? tr("Protegido") : z.status === "attention" ? tr("Atenção") : tr("Crítico"), xr + colW - 112, yr - 7, z.status === "ok" ? C.green : z.status === "attention" ? C.amber : C.red, 6.8);
+    d.textRight(d.pct(z.efficacy), xr + colW, yr - 8, 7.6, d.reg, C.muted);
+    yr -= 15;
+  }
+  if (s.domains.length > 6) { d.text(tr("+ {0} domínio(s) na seção seguinte", [s.domains.length - 6]), xr, yr - 8, 7.2, d.reg, C.muted); yr -= 12; }
+  d.y = Math.min(yl, yr) - 10;
+
+  // O que merece atenção
+  d.h2(tr("O que merece atenção"));
+  for (const a of s.attention) {
+    const col = a.level === "alert" ? C.red : a.level === "warn" ? C.amber : C.green;
+    const lines = d.wrap(a.detail, 7.8, d.reg, CW - 28, 3);
+    const hh = 14 + lines.length * 10 + 6;
+    d.ensure(hh);
+    const yy = d.y;
+    d.page.drawRectangle({ x: M, y: yy - 14, width: 16, height: 16, color: col });
+    d.text(a.level === "ok" ? "ok" : "!", M + (a.level === "ok" ? 3.5 : 6.2), yy - 10.5, 8.5, d.bold, C.white);
+    d.text(d.fit(a.title, 9, d.bold, CW - 28), M + 24, yy - 9, 9, d.bold, C.ink);
+    lines.forEach((ln, i) => d.text(ln, M + 24, yy - 21 - i * 10, 7.8, d.reg, C.muted));
+    d.y -= hh;
+  }
+  d.para(tr("Resumo calculado a partir dos eventos de segurança já registrados pelo painel. A próxima seção traz o detalhamento."), { size: 7, color: C.muted, gap: 0 });
+}
+
 function executive(d: Doc, m: ReportModel) {
   const e = m.exec;
   d.section("1.", tr("Resumo Executivo"));
@@ -536,6 +617,8 @@ export async function renderPdf(model: ReportModel, brand: PdfBrand | null = nul
   await d.init();
   d.newPage();
   cover(d, model);
+  summaryPage(d, model);
+  d.newPage();
   executive(d, model);
   technical(d, model);
 

@@ -178,7 +178,7 @@ function countryName(code: string, lang: string): string {
 
 export interface PostureLite { zone: string; score: number; grade: string; checks: { status: string; weight: number; group: string; title: string; fix?: string }[] }
 
-export function buildModel(raw: Raw, per: Period, posture: PostureLite[], now = new Date()): ReportModel {
+export function buildModel(raw: Raw, per: Period, posture: PostureLite[], now = new Date()): Omit<ReportModel, "summary"> {
   const zname = new Map(raw.zones.map((z) => [z.id, z.name]));
 
   // ---- totais (período atual e anterior)
@@ -383,7 +383,7 @@ export function buildModel(raw: Raw, per: Period, posture: PostureLite[], now = 
 
   const title = per.kind === "weekly" ? tr("Relatório Semanal de Segurança do WAF") : tr("Relatório Mensal de Segurança do WAF");
   const zones = raw.zones.map((z) => z.name);
-  const model: ReportModel = {
+  const model: Omit<ReportModel, "summary"> = {
     meta: {
       kind: per.kind, title, from: per.from, to: per.to, prevFrom: per.prevFrom, prevTo: per.from, generatedAt: now.toISOString(),
       scope: zones.length === 1 ? zones[0] : tr("{0} zonas", [zones.length]), zones, lang: per.lang, utcOffsetHours: per.utcOffsetHours,

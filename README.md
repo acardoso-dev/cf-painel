@@ -280,11 +280,23 @@ Em **Configurações do painel → Alertas**. Tipos: incidente novo (severidade 
 - **E-mail:** Cloudflare Email Service. Descomente `[[send_email]]` no `wrangler.toml`; no plano Free só envia para endereços verificados no Email Routing.
 - As URLs dos webhooks são credenciais: o painel só mostra o host e o fim. Prefira defini-las como secrets (`wrangler secret put ALERT_TEAMS_WEBHOOK` e `ALERT_SLACK_WEBHOOK`), que têm prioridade e não ficam no D1.
 
+## Resumo executivo (aba e primeira página do PDF)
+
+![Resumo executivo](docs/img/resumo-executivo.png)
+
+A aba **Resumo executivo** (primeira do menu Monitoramento) traz uma visão para quem não é da área técnica, em linguagem direta: **situação geral** (sob controle, atenção ou crítica), quatro números (tentativas de ataque, % barradas automaticamente, incidentes para a equipe e tempo até a primeira resposta contra a meta `SLA_ACK_MINUTES`), evolução por dia, de onde vêm as tentativas, **"o que merece atenção"** com a ação sugerida e a saúde de cada domínio. Alterna entre 7 e 30 dias.
+
+O mesmo resumo é a **primeira página do relatório em PDF** (a seção técnica começa na página seguinte), então o envio semanal por e-mail já leva essa página:
+
+![Primeira página do relatório](docs/img/relatorio-pagina-1.png)
+
+Como é decidido: *crítica* se a proteção automática está abaixo de 85% ou há incidente crítico em aberto; *atenção* se há incidente fora da meta, tentativas suspeitas que chegaram ao site, origem acessível sem o WAF, domínio com postura abaixo de 70 ou origens que acertaram páginas reais (aba Alvos encontrados); caso contrário, *sob controle*. Não coleta nada novo: reaproveita os eventos já guardados e as métricas de incidente.
+
 ## Relatórios semanal e mensal (PDF)
 
 Aba **Relatórios** (menu Monitoramento). O PDF é gerado no próprio Worker (pdf-lib), a partir de um modelo JSON; o idioma segue o seletor do painel.
 
-- **Parte 1, Resumo Executivo (1 página):** eventos analisados, mitigados, monitorados (Log) e suspeitos sem bloqueio, com variação contra o período anterior de mesma duração; índice de eficácia da proteção automática; 3 a 5 principais riscos abertos com impacto no negócio; plano de ação por prazo (curto: WAF/borda; médio: código/infraestrutura) com responsável (SecOps, Dev, Infra).
+- **Parte 1, Resumo técnico-executivo (a partir da 2ª página):** eventos analisados, mitigados, monitorados (Log) e suspeitos sem bloqueio, com variação contra o período anterior de mesma duração; índice de eficácia da proteção automática; 3 a 5 principais riscos abertos com impacto no negócio; plano de ação por prazo (curto: WAF/borda; médio: código/infraestrutura) com responsável (SecOps, Dev, Infra).
 - **Parte 2, Assuntos Técnicos (começa em nova página):** distribuição por categoria (SQLi, XSS, RCE, Path Traversal, SSRF, bots/scraping, força bruta, anomalias de API/rate limit), rotas, países, ASNs e tendência diária; diagnóstico do que não foi mitigado por motivo (regra em Log, exceção, desafio resolvido, falso negativo/evasão, fora do escopo do WAF, origem exposta); evidências sanitizadas; recomendações por camada (WAF/borda e aplicação/infraestrutura); tabela de priorização Severidade × Exposição × Esforço com critério de validação.
 - **Cabeçalho e rodapé:** título (Semanal/Mensal), período exato, data de geração e "Página X de Y". Tokens, senhas, cookies, e-mails e documentos saem mascarados; as rotas são normalizadas (ids viram marcadores) e as query strings mostram só os nomes dos parâmetros.
 - **Período:** fechado (semana anterior de segunda a domingo; mês civil anterior) ou móvel (7/30 dias até agora), no fuso `REPORT_UTC_OFFSET` (padrão `-3`).

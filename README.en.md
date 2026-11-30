@@ -48,6 +48,10 @@ Screenshots with fictional data (domain `exemplo.com.br`), taken in the Portugue
 
 ![Incidents](docs/img/incidentes.png)
 
+**Incidents: Kanban**: New / In progress / Resolved board; drag a card to change its status.
+
+![Incidents: Kanban](docs/img/kanban.png)
+
 **Incident detail**: attack story, MITRE ATT&CK, alerts, assets, evidence and similar incidents.
 
 ![Incident detail](docs/img/incidente-detalhe.png)
@@ -68,6 +72,14 @@ Screenshots with fictional data (domain `exemplo.com.br`), taken in the Portugue
 
 ![Attack graph](docs/img/grafo.png)
 
+**Reports**: Weekly and monthly PDF reports with manual generation, history and e-mail delivery.
+
+![Reports](docs/img/relatorios.png)
+
+**SOC and detection**: Detection rules, alerts and what each one found in the collected events.
+
+![SOC and detection](docs/img/soc.png)
+
 ### Investigation
 
 **Actions and rules**: what each WAF service and rule did, with actions, passes and hits.
@@ -77,6 +89,10 @@ Screenshots with fictional data (domain `exemplo.com.br`), taken in the Portugue
 **Hunting**: MITRE techniques, bursts, login attempts, sensitive paths and scan tools.
 
 ![Hunting](docs/img/hunting.png)
+
+**Event explorer**: KQL-style queries, per-field summary, histogram, saved queries and CSV export.
+
+![Event explorer](docs/img/explorador.png)
 
 **IP investigation**: IP profile across all domains, with ASN, rules, paths, techniques and a shortcut to block.
 
@@ -150,6 +166,14 @@ Screenshots with fictional data (domain `exemplo.com.br`), taken in the Portugue
 
 ![Audit](docs/img/painel-auditoria.png)
 
+**Report appearance**: Logo, colors and font used in the PDF.
+
+![Report appearance](docs/img/painel-aparencia.png)
+
+**User activity**: Who accessed, what they did and when, with filters and CSV export.
+
+![User activity](docs/img/painel-atividade.png)
+
 **Cloudflare audit**: Cloudflare account audit log (needs Account Settings: Read).
 
 ![Cloudflare audit](docs/img/audit-cloudflare.png)
@@ -161,6 +185,8 @@ Screenshots with fictional data (domain `exemplo.com.br`), taken in the Portugue
 **Light theme**: the panel follows the light or dark theme.
 
 ![Light theme](docs/img/tema-claro.png)
+
+![Dark theme](docs/img/tema-escuro.png)
 
 ## Intel and Radar (IP and ASN enrichment)
 
@@ -403,6 +429,8 @@ The "AI summary" section shows the day's Neurons and calls, estimated spend in d
 
 ## Import SIEM logs (CSV)
 
+![CSV import: preview](docs/img/importar-csv-previa.png)
+
 For domains where you have no API credential, **Panel → Import SIEM CSV** loads the CSV exported from Microsoft Sentinel (`Cloudflare_CL` table, legacy Cloudflare connector). The browser reads the file, shows a preview (rows, domains, period, actions, ignored rows and why) and sends only the columns in use, in blocks. Pick the **time zone** the SIEM uses to show dates (default: Brasília, UTC-3).
 
 - **Where the data lives:** in the same D1 `security_events` table, so Overview, Events, Hunting, Targets, Explorer, Map and Reports work for the imported zone. Whatever depends on the Cloudflare API (DNS, rules, settings, posture, exposure, NOC, origin and performance, automatic collection and editing) is hidden and refused by the server; no Cloudflare call is ever made with an imported zone id.
@@ -411,6 +439,12 @@ For domains where you have no API credential, **Panel → Import SIEM CSV** load
 - **Privacy:** e-mails, OAuth codes, `state`, tokens and similar values in the query string are replaced by `***` before storing. Every import and removal is audited.
 - **Limits:** the CSV has one row per request, with the deciding rule (not one row per evaluated rule) and fewer signals than the API; rows without a security action are ignored unless you tick the option. Events older than `RETENTION_DAYS` are ignored, and imported ones follow retention and size pruning like any event. A large import spends the daily D1 write quota (the panel pauses and waits when it runs out). Imported zones raise no incidents or automatic alerts.
 - **Database update:** the three new tables (`import_zones`, `import_batches`, `import_rays`) are created with `npm run db:init` before deploying (idempotent).
+
+![CSV import: zones and batches](docs/img/importar-csv-lotes.png)
+
+![Imported zone](docs/img/zona-importada.png)
+
+![Imported zone: WAF events](docs/img/zona-importada-eventos.png)
 
 ## Posture, exposure, NOC and account audit
 
@@ -536,6 +570,22 @@ npm run build      # generates public/ from web/
 npm run deploy     # build + wrangler deploy
 npm run dev:web    # Vite with hot reload (use together with `npx wrangler dev`)
 ```
+
+### Development environment with fictitious data
+
+To test or redo the screenshots without touching the real account, run the panel locally with made-up data (`exemplo.com.br` domains, RFC 5737 documentation IPs):
+
+```bash
+# 1. local wrangler.toml without the remote bindings (AI, EMAIL), route or Access; .dev.vars with DEV_BYPASS_ACCESS=true and any CF_API_TOKEN
+# 2. generate and load the fictitious data into the local D1
+npx esbuild scripts/seed-demo.ts --bundle --platform=node --format=esm --outfile=/tmp/seed-demo.mjs
+node /tmp/seed-demo.mjs > /tmp/seed-demo.sql
+npx wrangler d1 execute cf-waf-panel --local --file=/tmp/seed-demo.sql
+npx wrangler dev --local --ip 127.0.0.1
+```
+
+`DEV_BYPASS_ACCESS` only works on `localhost`/`127.0.0.1`; never enable it in production. Screens that depend on the Cloudflare API (DNS, rules, origin, NOC) have no real data in this mode.
+
 
 ## Structure
 

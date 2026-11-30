@@ -170,9 +170,9 @@ function Panel() {
     return () => window.removeEventListener("panel:session-expired", onExpired);
   }, []);
 
-  const loadZones = useCallback(async () => {
+  const loadZones = useCallback(async (fresh = false) => {
     try {
-      const z = await api<Zone[]>("/api/zones");
+      const z = await api<Zone[]>(fresh ? "/api/zones?fresh=1" : "/api/zones"); // fresh: ignora o cache de 60 s (após importar ou remover zonas)
       setZones(z);
       setZonesError(undefined);
       return z;
@@ -312,7 +312,7 @@ function Panel() {
             />
           )}
 
-          {page === "settings" && analyst ? <PanelSettings /> : page === "import" && analyst ? <ImportPage onChanged={() => { loadZones().then((z) => { if (zoneId && !z.some((x) => x.id === zoneId) && z[0]) setZoneId(z[0].id); }); }} /> : page === "api" ? <ApiDocs /> : !zone ? (
+          {page === "settings" && analyst ? <PanelSettings /> : page === "import" && analyst ? <ImportPage onChanged={() => { loadZones(true).then((z) => { if (zoneId && !z.some((x) => x.id === zoneId) && z[0]) setZoneId(z[0].id); }); }} /> : page === "api" ? <ApiDocs /> : !zone ? (
             zones && (
               <Empty
                 size="lg"

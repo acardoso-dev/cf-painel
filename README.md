@@ -47,6 +47,10 @@ Capturas com dados fictícios (domínio `exemplo.com.br`). Os módulos ficam na 
 
 ![Incidentes](docs/img/incidentes.png)
 
+**Incidentes: Kanban**: Quadro Novo / Em andamento / Resolvido; arraste o cartão para mudar o status.
+
+![Incidentes: Kanban](docs/img/kanban.png)
+
 **Detalhe do incidente**: História do ataque, MITRE ATT&CK, alertas, ativos, evidências e semelhantes.
 
 ![Detalhe do incidente](docs/img/incidente-detalhe.png)
@@ -67,6 +71,14 @@ Capturas com dados fictícios (domínio `exemplo.com.br`). Os módulos ficam na 
 
 ![Grafo de ataque](docs/img/grafo.png)
 
+**Relatórios**: Relatórios semanal e mensal em PDF, com geração manual, histórico e envio por e-mail.
+
+![Relatórios](docs/img/relatorios.png)
+
+**SOC e detecção**: Regras de detecção, alertas e o que cada uma encontrou nos eventos coletados.
+
+![SOC e detecção](docs/img/soc.png)
+
 ### Investigação
 
 **Ações e regras**: O que cada serviço e regra do WAF fez, com ações, passagens e hits.
@@ -76,6 +88,10 @@ Capturas com dados fictícios (domínio `exemplo.com.br`). Os módulos ficam na 
 **Hunting**: Técnicas MITRE, rajadas, tentativas de login, caminhos sensíveis e ferramentas de scan.
 
 ![Hunting](docs/img/hunting.png)
+
+**Explorador de eventos**: Consultas no estilo KQL, resumo por campo, histograma, consultas salvas e exportação em CSV.
+
+![Explorador de eventos](docs/img/explorador.png)
 
 **Investigação de IP**: Perfil do IP em todos os domínios, com ASN, regras, caminhos, técnicas e atalho para bloquear.
 
@@ -149,6 +165,14 @@ Capturas com dados fictícios (domínio `exemplo.com.br`). Os módulos ficam na 
 
 ![Auditoria](docs/img/painel-auditoria.png)
 
+**Aparência dos relatórios**: Logo, cores e fonte usados no PDF.
+
+![Aparência dos relatórios](docs/img/painel-aparencia.png)
+
+**Atividade dos usuários**: Quem acessou, o que fez e quando, com filtros e exportação em CSV.
+
+![Atividade dos usuários](docs/img/painel-atividade.png)
+
 **Audit Cloudflare**: Log de auditoria da conta Cloudflare (precisa de Account Settings: Read).
 
 ![Audit Cloudflare](docs/img/audit-cloudflare.png)
@@ -160,6 +184,8 @@ Capturas com dados fictícios (domínio `exemplo.com.br`). Os módulos ficam na 
 **Tema claro**: O painel segue o tema claro ou escuro.
 
 ![Tema claro](docs/img/tema-claro.png)
+
+![Tema escuro](docs/img/tema-escuro.png)
 
 ## Intel e Radar (enriquecimento de IP e ASN)
 
@@ -383,6 +409,8 @@ Não onera o banco: lê só os eventos de segurança que o painel já guarda (ne
 
 ## Importar logs do SIEM (CSV)
 
+![Importar CSV: prévia](docs/img/importar-csv-previa.png)
+
 Para domínios em que você não tem credencial da API, **Painel → Importar CSV do SIEM** carrega o CSV exportado do Microsoft Sentinel (tabela `Cloudflare_CL`, conector legado da Cloudflare). O navegador lê o arquivo, mostra uma prévia (linhas, domínios, período, ações, linhas ignoradas e o motivo) e envia só as colunas usadas, em blocos. Escolha o **fuso** em que o SIEM exibe as datas (padrão: Brasília, UTC-3).
 
 - **Onde ficam os dados:** na mesma tabela `security_events` do D1, então Visão geral, Eventos, Hunting, Alvos, Explorador, Mapa e Relatórios funcionam para a zona importada. O que depende da API da Cloudflare (DNS, regras, configurações, postura, exposição, NOC, origem e desempenho, coleta automática e edição) fica oculto e é recusado pelo servidor; nenhuma chamada à Cloudflare é feita com o id de uma zona importada.
@@ -391,6 +419,12 @@ Para domínios em que você não tem credencial da API, **Painel → Importar CS
 - **Privacidade:** e-mails, códigos OAuth, `state`, tokens e valores parecidos na query string são trocados por `***` antes de gravar. Cada importação e remoção entra na auditoria.
 - **Limites:** o CSV traz uma linha por requisição, com a regra que decidiu (não uma linha por regra avaliada) e menos sinais que a API; linhas sem ação de segurança são ignoradas, a não ser que você marque a opção. Eventos mais antigos que `RETENTION_DAYS` são ignorados, e os importados seguem a retenção e a poda por tamanho como qualquer evento. Uma importação grande gasta a cota diária de escrita do D1 (o painel pausa e espera quando ela acaba). Zonas importadas não geram incidentes nem alertas automáticos.
 - **Atualização do banco:** as três tabelas novas (`import_zones`, `import_batches`, `import_rays`) entram com `npm run db:init` antes do deploy (idempotente).
+
+![Importar CSV: zonas e lotes](docs/img/importar-csv-lotes.png)
+
+![Zona importada](docs/img/zona-importada.png)
+
+![Zona importada: eventos WAF](docs/img/zona-importada-eventos.png)
 
 ## Kanban de incidentes
 
@@ -535,6 +569,22 @@ npm run build      # gera public/ a partir de web/
 npm run deploy     # build + wrangler deploy
 npm run dev:web    # Vite com hot reload (use junto com `npx wrangler dev`)
 ```
+
+### Ambiente de desenvolvimento com dados fictícios
+
+Para testar ou refazer as capturas de tela sem tocar na conta real, rode o painel localmente com dados inventados (domínios `exemplo.com.br`, IPs de documentação RFC 5737):
+
+```bash
+# 1. wrangler.toml local sem os bindings remotos (AI, EMAIL), sem rota e sem Access; .dev.vars com DEV_BYPASS_ACCESS=true e um CF_API_TOKEN qualquer
+# 2. gerar e carregar os dados fictícios no D1 local
+npx esbuild scripts/seed-demo.ts --bundle --platform=node --format=esm --outfile=/tmp/seed-demo.mjs
+node /tmp/seed-demo.mjs > /tmp/seed-demo.sql
+npx wrangler d1 execute cf-waf-panel --local --file=/tmp/seed-demo.sql
+npx wrangler dev --local --ip 127.0.0.1
+```
+
+O `DEV_BYPASS_ACCESS` só vale em `localhost`/`127.0.0.1`; nunca o ligue em produção. Telas que dependem da API da Cloudflare (DNS, regras, origem, NOC) não têm dados reais nesse modo.
+
 
 ## Estrutura
 

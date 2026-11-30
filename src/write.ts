@@ -117,7 +117,6 @@ async function incidentIn(env: Env, zoneId: string, raw: unknown): Promise<numbe
   return r ? id : null;
 }
 
-const allowlist = (env: Env) => (env.HUNT_ALLOWLIST ?? "").split(",").map((s) => s.trim()).filter(Boolean);
 
 // ------------------------------------------------------------------ IP Access Rules
 
@@ -149,9 +148,6 @@ export async function createIpRule(env: Env, who: Principal, zoneId: string, bod
   if (!IP_MODES.includes(mode as any) || !IP_TARGETS.includes(target as any)) throw bad(tr("Modo ou alvo inválido."));
   validateTarget(target, value);
   if (mode !== "whitelist") await assertNotTrusted(env, target, value);
-  if (mode !== "whitelist" && target === "ip" && allowlist(env).includes(value)) {
-    throw bad(tr("Esse IP está na allowlist do hunting. Tire-o de lá antes de bloquear."));
-  }
   const hours = body.expires_hours ? Number(body.expires_hours) : 0;
   if (hours && (!Number.isInteger(hours) || hours < 1 || hours > 24 * 90)) throw bad(tr("Validade entre 1 hora e 90 dias."));
   const notes = tr("[painel {0}] {1}", [who.email, String(body.notes || "").slice(0, 400)]).trim();
@@ -262,7 +258,7 @@ const q = (s: string) => `"${s}"`;
 const NEGATIVE = new Set(["not_in", "ne", "not_contains"]);
 
 /** Uma condição vira uma cláusula da linguagem de regras da Cloudflare. */
-function clauseOf(c: WafCondition, def: (typeof WAF_FIELDS)[string], raw: string[], action: string, protectedIps: string[]): string {
+function clauseOf(c: WafCondition, def: (typeof WAF_FIELDS)[string], raw: string[], action: string): string {
   const neg = NEGATIVE.has(c.op);
   if (def.kind === "bool") {
     const v = raw[0].toLowerCase();
@@ -281,10 +277,6 @@ function clauseOf(c: WafCondition, def: (typeof WAF_FIELDS)[string], raw: string
       case "asn": v = raw.map((x) => x.toUpperCase().replace(/^AS/, "")); if (v.some((x) => !/^\d{1,10}$/.test(x))) throw bad("ASN no formato AS12345."); f = "ip.src.asnum"; quote = false; break;
       case "ip": {
         v = raw.map(ipValue);
-        if (action !== "skip" && c.op === "in") {
-          const hit = v.find((x) => protectedIps.includes(x));
-          if (hit) throw bad(tr("O IP {0} está na allowlist do hunting. Tire-o de lá antes de bloquear.", [hit]));
-        }
         f = "ip.src"; quote = false; break;
       }
       case "host": v = raw.map((x) => x.toLowerCase()); if (v.some((x) => !HOST_RE.test(x))) throw bad(tr("Host inválido (ex.: app.exemplo.com).")); f = "http.host"; break;
@@ -333,7 +325,7 @@ function clauseOf(c: WafCondition, def: (typeof WAF_FIELDS)[string], raw: string
  * Monta a expressão a partir das condições validadas.
  * Cada condição tem "join" ("and" por padrão) em relação à anterior; "or" começa um novo grupo (E vale mais que OU, como no painel da Cloudflare).
  */
-export function buildExpression(conds: WafCondition[], action: string, protectedIps: string[]): string {
+export function buildExpression(conds: WafCondition[], action: string): string {
   if (!Array.isArray(conds) || conds.length < 1) throw bad(tr("Inclua ao menos uma condição."));
   if (conds.length > 10) throw bad(tr("No máximo 10 condições por regra."));
   const groups: { clauses: string[]; narrow: boolean; allNegative: boolean }[] = [];
@@ -344,7 +336,7 @@ export function buildExpression(conds: WafCondition[], action: string, protected
     const raw = (Array.isArray(c.values) ? c.values : []).map((v) => String(v).trim()).filter(Boolean);
     if (!raw.length) throw bad(`${def.label}: informe um valor.`);
     if (raw.length > 20) throw bad(tr("{0}: no máximo 20 valores.", [def.label]));
-    const clause = clauseOf(c, def, raw, action, protectedIps);
+    const clause = clauseOf(c, def, raw, action);
     if (i === 0 || c.join === "or") groups.push({ clauses: [], narrow: false, allNegative: true });
     const g = groups[groups.length - 1];
     g.clauses.push(clause);
@@ -399,7 +391,7 @@ function wafRuleFromBody(env: Env, body: any) {
   if (!WAF_CREATE_ACTIONS.includes(action as any)) throw bad(tr("Ação não permitida ao criar regra."));
   const description = tr("[painel] {0}", [String(body.description || "").replace(/[\r\n"]/g, " ").trim().slice(0, 120)]).trim();
   if (description.length <= 9) throw bad(tr("Dê uma descrição à regra."));
-  const expression = buildExpression(body.conditions, action, allowlist(env));
+  const expression = buildExpression(body.conditions, action);
   const first = body.position === "first";
   const enabled = body.enabled !== false;
   const rule: Record<string, unknown> = { action, expression, description, enabled };

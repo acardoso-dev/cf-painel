@@ -14,14 +14,12 @@ const MODES = ["skip", "downgrade"];
 let cache: { at: number; list: (TrustedEntry & { expires_at?: string | null })[] } | null = null;
 export const invalidateTrusted = () => { cache = null; };
 
-/** Entradas ativas (D1 + HUNT_ALLOWLIST do wrangler/config), com cache de 60 s por isolate. */
+/** Entradas ativas (D1), com cache de 60 s por isolate. */
 export async function loadTrusted(env: Env): Promise<TrustedEntry[]> {
   if (cache && Date.now() - cache.at < 60_000) return cache.list;
   const now = new Date().toISOString();
   const rows = (await env.DB.prepare("SELECT id,type,value,category,name,mode FROM trusted WHERE expires_at IS NULL OR expires_at > ?").bind(now).all<any>()).results as TrustedEntry[];
-  const cfg: TrustedEntry[] = (env.HUNT_ALLOWLIST ?? "").split(",").map((s) => s.trim()).filter(Boolean)
-    .map((v, i) => ({ id: `cfg${i}`, type: v.includes("/") ? "cidr" : "ip", value: v, category: "Allowlist", name: "HUNT_ALLOWLIST", mode: "skip", source: "config" } as TrustedEntry));
-  const list = [...rows, ...cfg];
+  const list = rows;
   cache = { at: Date.now(), list };
   return list;
 }
@@ -46,7 +44,6 @@ function clean(b: any) {
 
 export async function listTrusted(env: Env) {
   const rows = (await env.DB.prepare("SELECT * FROM trusted ORDER BY created_at DESC LIMIT 500").all<any>()).results;
-  const cfg = (await loadTrusted(env)).filter((e) => e.source === "config");
   const since = new Date(Date.now() - 7 * 86400_000).toISOString();
   const withHits = [] as any[];
   for (const r of rows) {
@@ -61,7 +58,7 @@ export async function listTrusted(env: Env) {
     }
     withHits.push({ ...r, hits, expired: !!r.expires_at && r.expires_at < new Date().toISOString() });
   }
-  return { items: withHits, config: cfg.map((e) => ({ id: e.id, type: e.type, value: e.value, category: e.category, name: e.name, mode: e.mode, source: "config" })), categories: CATEGORIES };
+  return { items: withHits, categories: CATEGORIES };
 }
 
 export async function addTrusted(env: Env, who: Principal, body: any) {

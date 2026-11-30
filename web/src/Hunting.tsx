@@ -17,7 +17,7 @@ interface Triage {
   mitre: string[]; first: string; last: string; severity: string; reason: string;
 }
 interface HuntData {
-  params: { hours: number; burst: number; windowMin: number; loginMin: number; allowlist: number };
+  params: { hours: number; burst: number; windowMin: number; loginMin: number };
   pendingClassification: number;
   tactics: string[];
   techniques: Tech[];
@@ -150,7 +150,6 @@ export function Hunting({ zoneId, hours, dark, onInvestigate }: { zoneId: string
     <div className="flex flex-col gap-4">
       <Text variant="secondary" size="sm">
         {tr("Cada detecção é mapeada para MITRE ATT&CK. O foco são os")} <b>{tr("passes")}</b>{tr(": requisições suspeitas que não foram mitigadas ou que a origem respondeu com 2xx. Além do conteúdo da requisição, o painel usa os sinais calculados pelo WAF da Cloudflare: Attack Score, Bot Score, credenciais vazadas, classe do IP e o produto que gerou o evento.")}
-        {data.params.allowlist > 0 && <> {data.params.allowlist} {tr("IP(s) da allowlist estão excluídos.")}</>}
       </Text>
 
       {data.pendingClassification > 0 && (

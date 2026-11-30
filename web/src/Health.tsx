@@ -14,7 +14,7 @@ export interface BudgetInfo {
 }
 
 interface HealthData {
-  config: { retentionDays: number; backfillHours: number; allowlist: string[]; allowedZones: string[] };
+  config: { retentionDays: number; backfillHours: number; allowedZones: string[] };
   budget: BudgetInfo;
   zones: {
     id: string; name: string; plan: string | null; events_last_run: string | null; events_last_ts: string | null; events_error: string | null;
@@ -155,8 +155,6 @@ export function Health({ dark }: { dark: boolean }) {
             <dt className="text-kumo-subtle">{tr("Atraso máximo antes de pular")}</dt><dd>{L.maxLagHours} {tr("h (MAX_LAG_HOURS) — a lacuna fica registrada")}</dd>
             <dt className="text-kumo-subtle">{tr("Cron Triggers usados")}</dt><dd>{tr("1 de 5 da conta (a cada 10 min; configuração e limpeza no início de cada hora)")}</dd>
             <dt className="text-kumo-subtle">{tr("Cache das consultas")}</dt><dd>{tr("relatórios por 5 min, listas por 1 min (não relê o D1 a cada clique)")}</dd>
-            <dt className="text-kumo-subtle">{tr("Allowlist do hunting")}</dt>
-            <dd>{data.config.allowlist.length ? <Mono>{data.config.allowlist.join(", ")}</Mono> : <span className="text-kumo-subtle">{tr("vazia (HUNT_ALLOWLIST)")}</span>}</dd>
           </dl>
         </LayerCard.Primary>
       </LayerCard>

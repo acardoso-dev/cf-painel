@@ -22,9 +22,6 @@ export interface ConfigDef {
 }
 
 export const CONFIG_DEFS: ConfigDef[] = [
-  { key: "HUNT_ALLOWLIST", group: "hunting", kind: "list-ip", def: "",
-    label: tr("Allowlist do hunting"),
-    help: tr("IPs conhecidos (saídas da empresa, monitoração, scanners autorizados) que não entram no hunting nem viram incidente. Um por linha.") },
   { key: "INCIDENT_MIN_EVENTS", group: "hunting", kind: "int", min: 5, max: 10000, def: "50",
     label: tr("Eventos mínimos para incidente por volume"),
     help: tr("Quantos eventos um IP sem sinal de ataque precisa gerar para virar incidente.") },

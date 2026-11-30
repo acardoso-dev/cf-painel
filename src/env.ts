@@ -18,7 +18,6 @@ export interface Env {
   RETENTION_DAYS?: string;
   BACKFILL_HOURS?: string;
   /** IPs conhecidos (separados por vírgula) excluídos do hunting — ex.: saídas corporativas, monitoração. */
-  HUNT_ALLOWLIST?: string;
   /** Eventos mínimos de um IP sem sinal de ataque para virar incidente por volume (padrão 50). */
   INCIDENT_MIN_EVENTS?: string;
   // Limites/cotas (padrões = plano gratuito). Ver src/usage.ts.

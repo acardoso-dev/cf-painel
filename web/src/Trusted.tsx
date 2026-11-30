@@ -15,7 +15,7 @@ const emit = () => subs.forEach((f) => f());
 export async function refreshTrusted() {
   if (loading) return;
   loading = true;
-  try { const r = await api<{ items: any[]; config: any[] }>("/api/trusted"); store = [...r.items.filter((x) => !x.expired), ...r.config] as TrustedEntry[]; loaded = true; emit(); }
+  try { const r = await api<{ items: any[] }>("/api/trusted"); store = r.items.filter((x) => !x.expired) as TrustedEntry[]; loaded = true; emit(); }
   catch { /* sem selo se falhar */ } finally { loading = false; }
 }
 export function useTrusted() {
@@ -38,7 +38,7 @@ export function TrustedBadge({ ip, asn }: { ip?: string | null; asn?: string | n
 }
 
 interface Row { id: number; type: "ip" | "cidr" | "asn"; value: string; category: string; name: string | null; owner: string | null; mode: "skip" | "downgrade"; expires_at: string | null; hits: number; expired: boolean }
-interface Resp { items: Row[]; config: { id: string; type: string; value: string; category: string; name: string | null }[]; categories: string[] }
+interface Resp { items: Row[]; categories: string[] }
 const TYPE_PT: Record<string, string> = { ip: "IP", cidr: tr("Faixa IP"), asn: "ASN" };
 const MODE_PT: Record<string, string> = { skip: tr("Não gerar incidente"), downgrade: tr("Marcar e reduzir severidade") };
 
@@ -70,7 +70,7 @@ export function TrustedPage({ canEdit }: { canEdit: boolean }) {
         <Text variant="secondary" size="sm">{tr("Origens da sua organização: SD-WAN, escritórios, VPN, scanners e monitoramento. Não geram incidente e aparecem com selo em todo o painel.")}</Text>
       </div>
       <div className="grid grid-cols-2 gap-3 sm:grid-cols-5">
-        <Kpi label={tr("Entradas ativas")} value={fmtN(rows.filter((r) => !r.expired).length + data!.config.length)} />
+        <Kpi label={tr("Entradas ativas")} value={fmtN(rows.filter((r) => !r.expired).length)} />
         <Kpi label={tr("IPs e faixas")} value={fmtN(rows.filter((r) => r.type !== "asn").length)} />
         <Kpi label="ASNs" value={fmtN(rows.filter((r) => r.type === "asn").length)} />
         <Kpi label={tr("Expiram em 30 dias")} value={fmtN(soon)} />
@@ -112,9 +112,6 @@ export function TrustedPage({ canEdit }: { canEdit: boolean }) {
           { key: "mode", label: tr("Ação ao casar"), render: (r) => MODE_PT[r.mode] },
           { key: "id", label: "", render: (r) => analyst ? <Button size="xs" variant="ghost" onClick={() => act(() => send("DELETE", `/api/trusted/${r.id}`), tr("Entrada removida"))}>{tr("Remover")}</Button> : null },
         ]} />
-        {data!.config.length > 0 && (
-          <div className="border-t border-kumo-line px-4 py-3"><Text size="xs" variant="secondary">{tr("Da configuração HUNT_ALLOWLIST (somente leitura aqui): {0}", [data!.config.map((c) => c.value).join(", ")])}</Text></div>
-        )}
       </Section>
       {!analyst && <Banner variant="default" title={tr("Somente leitura")} description={tr("Só analistas com acesso a todas as zonas alteram o inventário.")} />}
     </div>

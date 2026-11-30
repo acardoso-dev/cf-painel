@@ -102,7 +102,7 @@ export async function nocSnapshot(env: Env, zoneId: string): Promise<NocSnapshot
 
 /** Cron horário: alerta de pico, 5xx alto e ataque de login. Máx. 3 consultas por zona. */
 export async function runNocChecks(env: Env): Promise<void> {
-  const zones = (await env.DB.prepare("SELECT id, name FROM zones ORDER BY name LIMIT 6").all<{ id: string; name: string }>()).results;
+  const zones = (await env.DB.prepare("SELECT id, name FROM zones WHERE status IS NOT 'imported' ORDER BY name LIMIT 6").all<{ id: string; name: string }>()).results;
   for (const z of zones) {
     try {
       const s = await nocSnapshot(env, z.id);

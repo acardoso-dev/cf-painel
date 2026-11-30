@@ -73,14 +73,14 @@ export async function syncZones(env: Env): Promise<Zone[]> {
   );
   if (zones.length) {
     const ph = zones.map(() => "?").join(",");
-    stmts.push(env.DB.prepare(`DELETE FROM zones WHERE id NOT IN (${ph})`).bind(...zones.map((z) => z.id)));
+    stmts.push(env.DB.prepare(`DELETE FROM zones WHERE status IS NOT 'imported' AND id NOT IN (${ph})`).bind(...zones.map((z) => z.id)));
   }
   await runBatches(env.DB, stmts);
   return zones;
 }
 
 async function listZones(env: Env): Promise<{ id: string; name: string }[]> {
-  const r = await env.DB.prepare("SELECT id, name FROM zones ORDER BY name").all<{ id: string; name: string }>();
+  const r = await env.DB.prepare("SELECT id, name FROM zones WHERE status IS NOT 'imported' ORDER BY name").all<{ id: string; name: string }>();
   if (r.results.length) return r.results;
   return (await syncZones(env)).map((z) => ({ id: z.id, name: z.name }));
 }

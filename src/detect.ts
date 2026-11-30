@@ -10,7 +10,7 @@ import { unavailable, planError, type Unavailable } from "./avail";
 const bad = (m: string, status = 400) => Object.assign(new Error(m), { status });
 const inList = (ids: string[]) => ids.map(() => "?").join(",") || "''";
 const visible = async (env: Env, allowed: string[] | null) =>
-  (await env.DB.prepare("SELECT id, name, account FROM zones").all<{ id: string; name: string; account: string | null }>()).results.filter((z) => !allowed || allowed.includes(z.id));
+  (await env.DB.prepare("SELECT id, name, account FROM zones WHERE status IS NOT 'imported'").all<{ id: string; name: string; account: string | null }>()).results.filter((z) => !allowed || allowed.includes(z.id));
 
 async function getState(env: Env, key: string) { return (await env.DB.prepare("SELECT value FROM detect_state WHERE key = ?").bind(key).first<{ value: string }>())?.value ?? null; }
 async function setState(env: Env, key: string, value: string) {

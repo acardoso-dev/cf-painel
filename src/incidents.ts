@@ -200,7 +200,7 @@ export async function correlateZone(env: Env, zoneId: string, m?: Meter) {
 export async function correlateAll(env: Env, m?: Meter) {
   // Garante que eventos ainda não classificados pelo motor de hunting entrem com as marcações certas.
   await backfillHunting(env, 2000).catch(() => 0);
-  const zones = (await env.DB.prepare("SELECT id, name FROM zones").all<{ id: string; name: string }>()).results;
+  const zones = (await env.DB.prepare("SELECT id, name FROM zones WHERE status IS NOT 'imported'").all<{ id: string; name: string }>()).results;
   const out: Record<string, unknown> = {};
   for (const z of zones) {
     if (m && m.left() < 5) { out[z.name] = "adiado"; continue; }

@@ -2,6 +2,7 @@
 
 import type { Env } from "./env";
 import { tr } from "./i18n";
+import { isImportedZone } from "./imported";
 
 const API = "https://api.cloudflare.com/client/v4";
 
@@ -9,7 +10,15 @@ export class CfError extends Error {
   constructor(msg: string, public status?: number) { super(msg); }
 }
 
+/** Zona importada por CSV não existe na Cloudflare: nunca chamar a API com o id dela. */
+async function refuseImported(env: Env, zoneId: string | null | undefined) {
+  if (zoneId && /^[a-f0-9]{32}$/.test(zoneId) && (await isImportedZone(env, zoneId))) {
+    throw new CfError(tr("Zona importada por CSV: não há acesso à API da Cloudflare para ela."), 409);
+  }
+}
+
 async function call<T>(env: Env, path: string, init: RequestInit = {}): Promise<T> {
+  await refuseImported(env, path.match(/^\/zones\/([a-f0-9]{32})(?:[/?]|$)/)?.[1]);
   env.METER?.tick("api");
   const res = await fetch(API + path, {
     ...init,
@@ -127,6 +136,7 @@ export async function getOne<T>(env: Env, path: string): Promise<T> {
 }
 
 export async function graphql<T>(env: Env, query: string, variables: Record<string, unknown>): Promise<T> {
+  for (const v of Object.values(variables ?? {})) if (typeof v === "string") await refuseImported(env, v);
   env.METER?.tick("api");
   const res = await fetch(API + "/graphql", {
     method: "POST",

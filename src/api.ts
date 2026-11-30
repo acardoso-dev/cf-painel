@@ -28,6 +28,8 @@ import { decodeAll } from "./decoder";
 import { accessLogins, aiSummary, anomalies, pageShield, probeHistory, runProbes, wafCoverage } from "./detect";
 import { buildIncidentPdf, listIncidentFiles, snapshotEvidence } from "./respond";
 import { tr, getLang } from "./i18n";
+import { isImportedZone } from "./imported";
+import { addImportZone, addRows, deleteBatchStep, deleteImportZoneStep, finishBatch, importOverview, renameImportZone, startBatch } from "./import";
 import { assertPdfBytes, buildReportModel, buildReportPdf, emailReport, loadReportCfg, persistReport, reportRateLimit, reportsView, saveReportCfg } from "./reports";
 import { brandingView, logoRow, MAX_LOGO_BYTES, removeLogo, setFont, uploadLogo } from "./branding";
 import { auditAccess, deleteFile, getRow, listReports, requireStorage, storageReady, streamFile, visibleTo } from "./storage";
@@ -231,6 +233,31 @@ async function route(req: Request, env: Env, ctx: ExecutionContext, who: Princip
     if (parts.length === 2 && req.method === "DELETE") return json(await resetConfig(env, who, parts[1]));
     return json({ error: tr("rota não encontrada") }, 404);
   }
+  // Importação de logs do SIEM (CSV): /api/import/...
+  if (parts[0] === "import") {
+    if (req.method === "GET" && !parts[1]) { requireAnalyst(who); return json(await importOverview(env, allowed)); }
+    requireAnalyst(who);
+    if (!allZones) throw new Forbidden(tr("A importação de CSV exige acesso a todas as zonas."));
+    const readBig = async () => {
+      const t = await req.text();
+      if (t.length > 2_500_000) throw Object.assign(new Error(tr("corpo grande demais")), { status: 413 });
+      try { return JSON.parse(t || "{}"); } catch { throw Object.assign(new Error(tr("JSON inválido")), { status: 400 }); }
+    };
+    const id = parts[2];
+    if (parts[1] === "zones" && req.method === "POST" && !id) return json(await addImportZone(env, who, await readJson()));
+    if (parts[1] === "zones" && /^[a-f0-9]{32}$/.test(id || "")) {
+      if (req.method === "PATCH") return json(await renameImportZone(env, who, id, await readJson()));
+      if (req.method === "DELETE") return json(await deleteImportZoneStep(env, who, id));
+    }
+    if (parts[1] === "batches" && req.method === "POST" && !id) return json(await startBatch(env, who, await readJson()));
+    const bid = Number(id);
+    if (parts[1] === "batches" && bid > 0) {
+      if (req.method === "POST" && parts[3] === "rows") return json(await addRows(env, who, bid, await readBig()));
+      if (req.method === "POST" && parts[3] === "finish") return json(await finishBatch(env, who, bid));
+      if (req.method === "DELETE" && !parts[3]) return json(await deleteBatchStep(env, who, bid));
+    }
+    return json({ error: tr("rota não encontrada") }, 404);
+  }
   if (parts[0] === "trusted" || parts[0] === "trusted.csv") {
     if (req.method === "GET") return parts[0] === "trusted.csv"
       ? new Response(await trustedCsv(env), { headers: { "Content-Type": "text/csv; charset=utf-8", "Content-Disposition": 'attachment; filename="inventario-confiavel.csv"', "Cache-Control": "private, no-store", "X-Content-Type-Options": "nosniff" } })
@@ -419,6 +446,9 @@ async function route(req: Request, env: Env, ctx: ExecutionContext, who: Princip
   }
   const sub = parts[2] ?? "";
   const p = url.searchParams;
+  if (["write", "sync", "exposure", "advanced", "traffic", "posture", "noc"].includes(sub) && await isImportedZone(env, zoneId)) {
+    return json({ error: tr("Zona importada por CSV: este recurso depende da API da Cloudflare e não está disponível para ela.") }, 409);
+  }
 
   // Alterações na Cloudflare: /api/zones/:id/write/...
   if (sub === "write") {

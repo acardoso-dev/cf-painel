@@ -2144,4 +2144,5 @@ export const EN: Record<string, string> = {
   "+ {0} domínio(s) na seção seguinte": "+ {0} domain(s) in the next section",
   "Resumo calculado a partir dos eventos de segurança já registrados pelo painel. A próxima seção traz o detalhamento.": "Summary computed from the security events the panel already recorded. The next section has the details.",
   "Resumo executivo": "Executive summary",
+  "Arraste os cartões entre as colunas para mudar o status (Esc cancela). Clique para abrir.": "Drag cards between columns to change the status (Esc cancels). Click to open.",
 };

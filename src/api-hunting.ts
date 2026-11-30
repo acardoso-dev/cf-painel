@@ -26,19 +26,10 @@ export const clampInt = (v: string | null, def: number, min: number, max: number
 
 const since = (hours: number) => new Date(Date.now() - hours * 3600_000).toISOString();
 
-function allowlist(env: Env): string[] {
-  return (env.HUNT_ALLOWLIST ?? "").split(",").map((s) => s.trim()).filter(Boolean);
-}
-
-/** WHERE base: zona + período + (opcional) exclusão da allowlist de IPs conhecidos. */
-function base(env: Env, zoneId: string, hours: number, excludeAllow = true) {
+/** WHERE base: zona + período. */
+function base(env: Env, zoneId: string, hours: number, _excludeAllow = true) {
   const where = ["e.zone_id = ?", "e.datetime >= ?"];
   const args: unknown[] = [zoneId, since(hours)];
-  const allow = excludeAllow ? allowlist(env) : [];
-  if (allow.length) {
-    where.push(`COALESCE(e.client_ip,'') NOT IN (${allow.map(() => "?").join(",")})`);
-    args.push(...allow);
-  }
   return { sql: where.join(" AND "), args };
 }
 
@@ -272,7 +263,7 @@ export async function huntingReport(env: Env, zoneId: string, p: URLSearchParams
   }));
 
   return {
-    params: { hours, burst, windowMin, loginMin, allowlist: allowlist(env).length },
+    params: { hours, burst, windowMin, loginMin },
     pendingClassification: (pending.results[0] as any)?.n ?? 0,
     tactics: TACTICS,
     techniques: Object.keys(TECHNIQUES).map((id) => ({ ...TECHNIQUES[id], ...results.get(id)! })),
@@ -340,7 +331,6 @@ export async function ipReport(env: Env, ip: string, hours: number, allowed: str
   for (const r of techniques.results as any[]) for (const t of String(r.key).split(",")) tset.set(t, (tset.get(t) || 0) + r.n);
   return {
     ip, hours, bucket: bucketLen === 13 ? "hour" : "day",
-    allowlisted: allowlist(env).includes(ip),
     summary: summary.results[0], byZone: byZone.results, byAction: byAction.results, timeline: timeline.results,
     paths: paths.results, rules: rules.results, uas: uas.results, hosts: hosts.results, events: events.results,
     techniques: [...tset.entries()].map(([id, n]) => ({ ...TECHNIQUES[id], id, n })),
@@ -461,7 +451,7 @@ export async function healthReport(env: Env) {
   return {
     config: {
       retentionDays: Number(env.RETENTION_DAYS ?? 180), backfillHours: Number(env.BACKFILL_HOURS ?? 72),
-      allowlist: allowlist(env), allowedZones: (env.ALLOWED_ZONES ?? "").split(",").map((s) => s.trim()).filter(Boolean),
+      allowedZones: (env.ALLOWED_ZONES ?? "").split(",").map((s) => s.trim()).filter(Boolean),
     },
     budget,
     zones: zones.results,

@@ -225,7 +225,7 @@ console.log(me);`}
         ]} />
         <Text variant="secondary" size="xs">{tr("Os caminhos acima começam em")} <Mono>/api/zones/:id</Mono>.</Text>
         <H>{tr("IP Access Rule")}</H>
-        <P><Mono>mode</Mono>{tr(": block, managed_challenge, js_challenge, challenge ou whitelist.")} <Mono>target</Mono>{tr(": ip, ip_range (/16 e /24 em IPv4; /32, /48 e /64 em IPv6), asn (AS64500) ou country (CN, ou T1 para Tor). Com")} <Mono>expires_hours</Mono>{tr(", o painel remove a regra sozinho no prazo. IPs da allowlist do hunting não podem ser bloqueados.")}</P>
+        <P><Mono>mode</Mono>{tr(": block, managed_challenge, js_challenge, challenge ou whitelist.")} <Mono>target</Mono>{tr(": ip, ip_range (/16 e /24 em IPv4; /32, /48 e /64 em IPv6), asn (AS64500) ou country (CN, ou T1 para Tor). Com")} <Mono>expires_hours</Mono>{tr(", o painel remove a regra sozinho no prazo. IPs, faixas e ASNs do inventário confiável não podem ser bloqueados.")}</P>
         <Example
           curl={`curl -s -X POST "$PAINEL/api/zones/${ZONE}/write/ip-rules" \\
   -H "CF-Access-Client-Id: $CF_ID" -H "CF-Access-Client-Secret: $CF_SECRET" \\
@@ -249,7 +249,7 @@ print(r.status_code, r.json())`}
           py={tr("regra = {\n    \"action\": \"managed_challenge\",\n    \"description\": \"admin fora do Brasil\",\n    \"position\": \"first\",\n    \"conditions\": [\n        {\"field\": \"path\",    \"op\": \"starts_with\", \"values\": [\"/admin\", \"/wp-login.php\"]},\n        {\"field\": \"country\", \"op\": \"not_in\",      \"values\": [\"BR\"]},\n    ],\n}\nr = s.post(f\"{PAINEL}/api/zones/{ZONA}/write/waf-rules\", json=regra, timeout=60)\nr.raise_for_status()")}
           js={tr("await post(`/api/zones/${ZONA}/write/waf-rules`, \"POST\", {\n  action: \"managed_challenge\",\n  description: \"admin fora do Brasil\",\n  position: \"first\",\n  conditions: [\n    { field: \"path\", op: \"starts_with\", values: [\"/admin\", \"/wp-login.php\"] },\n    { field: \"country\", op: \"not_in\", values: [\"BR\"] },\n  ],\n});")}
         />
-        <P>{tr("O servidor recusa com 400 regras amplas demais (só método HTTP, ou só \"não está em\" com bloquear),")} <Mono>starts_with "/"</Mono>{tr(", IP da allowlist, faixa maior que /8 em IPv4 ou /16 em IPv6, e caracteres de expressão nos caminhos. A descrição ganha o prefixo")} <Mono>[painel]</Mono>{tr(". A zona Free tem poucas regras personalizadas: se acabar o limite, a Cloudflare recusa e o erro vem em")} <Mono>error</Mono>.</P>
+        <P>{tr("O servidor recusa com 400 regras amplas demais (só método HTTP, ou só \"não está em\" com bloquear),")} <Mono>starts_with "/"</Mono>{tr(", IP do inventário confiável, faixa maior que /8 em IPv4 ou /16 em IPv6, e caracteres de expressão nos caminhos. A descrição ganha o prefixo")} <Mono>[painel]</Mono>{tr(". A zona Free tem poucas regras personalizadas: se acabar o limite, a Cloudflare recusa e o erro vem em")} <Mono>error</Mono>.</P>
         <H>{tr("Configuração da zona e DNS")}</H>
         <Example
           curl={tr("# Ligar Under Attack\ncurl -s -X PATCH \"$PAINEL/api/zones/{0}/write/settings/security_level\" \\\n  -H \"CF-Access-Client-Id: $CF_ID\" -H \"CF-Access-Client-Secret: $CF_SECRET\" \\\n  -H \"X-Requested-With: panel\" -H \"Content-Type: application/json\" \\\n  -d '{\"value\":\"under_attack\"}'\n\n# Ligar o proxy de um registro DNS\ncurl -s -X PATCH \"$PAINEL/api/zones/{1}/write/dns/<id-do-registro>\" \\\n  -H \"CF-Access-Client-Id: $CF_ID\" -H \"CF-Access-Client-Secret: $CF_SECRET\" \\\n  -H \"X-Requested-With: panel\" -H \"Content-Type: application/json\" \\\n  -d '{\"proxied\":true}'", [ZONE, ZONE])}
@@ -259,7 +259,7 @@ print(r.status_code, r.json())`}
         <H>{tr("Configurações e auditoria do painel")}</H>
         <Endpoints rows={[
           ["GET", "/api/config", "analista", tr("Valores editáveis e de onde cada um vem")],
-          ["PUT", "/api/config/:chave", "analista", "Corpo: value. Chaves: HUNT_ALLOWLIST, INCIDENT_MIN_EVENTS, RETENTION_DAYS, ANALYSTS, ZONE_ACL"],
+          ["PUT", "/api/config/:chave", "analista", "Corpo: value. Chaves: INCIDENT_MIN_EVENTS, RETENTION_DAYS, ANALYSTS, ZONE_ACL"],
           ["DELETE", "/api/config/:chave", "analista", tr("Volta ao valor do wrangler.toml")],
           ["GET", "/api/audit?days=30", "analista", tr("Auditoria das alterações (até 300 linhas)")],
           ["GET", "/api/alerts", "analista", tr("Canais de alerta (URLs mascaradas), tipos ativos e últimos envios")],

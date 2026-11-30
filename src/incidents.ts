@@ -26,7 +26,6 @@ const MAX_PER_RUN = 100;
 const json = (data: unknown, status = 200) =>
   new Response(JSON.stringify(data), { status, headers: { "Content-Type": "application/json; charset=utf-8", "Cache-Control": "no-store" } });
 
-const allowlist = (env: Env) => (env.HUNT_ALLOWLIST ?? "").split(",").map((s) => s.trim()).filter(Boolean);
 const minEvents = (env: Env) => Number(env.INCIDENT_MIN_EVENTS || 50) || 50;
 const parseList = (s: string | null | undefined): string[] => { try { return JSON.parse(s || "[]"); } catch { return []; } };
 const union = (a: string[], b: string[], max: number) => [...new Set([...a, ...b])].slice(0, max);
@@ -75,8 +74,6 @@ export async function correlateZone(env: Env, zoneId: string, m?: Meter) {
   const from = state?.last_ts ?? new Date(Date.now() - 24 * 3600_000).toISOString();
   if (from >= to) return { created: 0, updated: 0 };
 
-  const allow = allowlist(env);
-  const allowSql = allow.length ? ` AND e.client_ip NOT IN (${allow.map(() => "?").join(",")})` : "";
   const allRows = (await db.prepare(
     `SELECT e.client_ip AS ip, COUNT(*) AS events, TOTAL(${MIT}) AS mitigated, TOTAL(NOT ${MIT}) AS not_mitigated,
        TOTAL(${F(FLAG.PAYLOAD | FLAG.TRAVERSAL)}) AS payload, TOTAL(${F(FLAG.SENSITIVE)}) AS sensitive,
@@ -86,9 +83,9 @@ export async function correlateZone(env: Env, zoneId: string, m?: Meter) {
        MAX(e.country) AS country, GROUP_CONCAT(DISTINCT e.host) AS hosts, GROUP_CONCAT(DISTINCT e.mitre) AS mitre,
        MAX(e.user_agent) AS ua
      FROM security_events e
-     WHERE e.zone_id = ? AND e.datetime > ? AND e.datetime <= ? AND e.client_ip IS NOT NULL${allowSql}
+     WHERE e.zone_id = ? AND e.datetime > ? AND e.datetime <= ? AND e.client_ip IS NOT NULL
      GROUP BY e.client_ip`,
-  ).bind(zoneId, from, to, ...allow).all<IpAgg>()).results;
+  ).bind(zoneId, from, to).all<IpAgg>()).results;
 
   // Inventário confiável: "skip" some da correlação; "downgrade" fica fora de campanhas e vira severidade Baixa.
   const trusted = await loadTrusted(env);

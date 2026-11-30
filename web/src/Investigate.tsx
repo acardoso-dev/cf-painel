@@ -7,10 +7,11 @@ import { ActionBadge, BarList, DataTable, ErrorBanner, IpLink, Kpi, Loading, Mon
 import { ActionTimeline } from "./charts";
 import { Timeline } from "./Timeline";
 import { IntelCard } from "./IntelCard";
+import { TrustedBadge } from "./Trusted";
 import { tr } from "./i18n";
 
 interface IpData {
-  ip: string; hours: number; bucket: "hour" | "day"; allowlisted: boolean;
+  ip: string; hours: number; bucket: "hour" | "day";
   summary: { events: number; mitigated: number; first: string | null; last: string | null; countries: string | null; asn: string | null; asn_desc: string | null; suspicious: number; exposed: number; paths: number; login_events: number };
   byZone: { key: string; n: number }[]; byAction: { key: string; n: number }[];
   timeline: { bucket: string; action: string; n: number }[];
@@ -72,7 +73,7 @@ function IpView({ ip, hours, dark, onInvestigate, zoneId, zoneName }: { ip: stri
           <div>
             <div className="flex items-center gap-2">
               <Text variant="heading" size="lg" as="h2"><Mono className="text-xl">{ip}</Mono></Text>
-              {data.allowlisted && <Badge variant="green">{tr("allowlist")}</Badge>}
+              <TrustedBadge ip={data.ip} />
               {s.exposed > 0 && <Badge variant="red">{tr("resposta 2xx a requisição suspeita")}</Badge>}
             </div>
             <Text variant="secondary" size="sm">

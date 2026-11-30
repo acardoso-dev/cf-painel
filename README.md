@@ -355,7 +355,7 @@ Na aba **Inventário confiável** (grupo *Detecção e resposta*) você cadastra
 - *Não gerar incidente*: a origem some da correlação (os eventos continuam salvos e pesquisáveis).
 - *Marcar e reduzir severidade*: o incidente continua existindo, mas fica fora de campanhas e com severidade Baixa.
 
-Entradas ativas ganham um selo verde `✓ categoria` ao lado do IP em Eventos WAF, Explorador, Kanban, investigação de IP e incidentes. O servidor **recusa bloquear ou desafiar** um IP, faixa ou ASN do inventário (a tela de regra avisa antes). Criar, editar e remover vão para a auditoria. Há importação e exportação em CSV (`valor,categoria,nome,dono,modo,validade`); só analistas com acesso a todas as zonas alteram. Os valores de `HUNT_ALLOWLIST` aparecem no inventário (somente leitura) e continuam valendo.
+Entradas ativas ganham um selo verde `✓ categoria` ao lado do IP em Eventos WAF, Explorador, Kanban, investigação de IP e incidentes. O servidor **recusa bloquear ou desafiar** um IP, faixa ou ASN do inventário (a tela de regra avisa antes). Criar, editar e remover vão para a auditoria. Há importação e exportação em CSV (`valor,categoria,nome,dono,modo,validade`); só analistas com acesso a todas as zonas alteram.
 
 ## Kanban de incidentes
 
@@ -397,12 +397,12 @@ Desligada por padrão. Para ligar:
 | Onde | Ação |
 |---|---|
 | Configuração de regras | Criar, ativar/desativar, trocar a ação e remover custom rules do WAF; criar e remover IP Access Rules |
-| Nova regra do WAF | Montada por campos (país, ASN, IP/faixa, caminho, método, host; condições unidas por AND). Sem texto livre: a expressão é gerada pelo servidor. Recusa regra ampla demais, IP da allowlist e faixa maior que /8. Ações: block, desafio gerenciado, JS, interativo |
+| Nova regra do WAF | Montada por campos (país, ASN, IP/faixa, caminho, método, host; condições unidas por AND). Sem texto livre: a expressão é gerada pelo servidor. Recusa regra ampla demais, IP do inventário confiável e faixa maior que /8. Ações: block, desafio gerenciado, JS, interativo |
 | Incidentes e Investigação de IP | Bloquear/desafiar IP ou ASN com validade; a ação entra no histórico do incidente |
 | Configurações (zona) | Nível de segurança, Under Attack, SSL, TLS mínimo, TLS 1.3, HTTPS, HSTS e outros |
 | DNS | Ligar/desligar proxy; editar conteúdo, TTL e comentário (A, AAAA, CNAME, TXT) |
 
-Proteções: só analistas e nas zonas liberadas; confirmação com antes → depois; listas fechadas de valores; IPs da allowlist não podem ser bloqueados; até 30 alterações por hora por usuário; regras de IP com validade são removidas pelo cron; tudo vai para a auditoria. Para desligar na hora: `ALLOW_WRITE = "false"` e deploy.
+Proteções: só analistas e nas zonas liberadas; confirmação com antes → depois; listas fechadas de valores; IPs do inventário confiável não podem ser bloqueados; até 30 alterações por hora por usuário; regras de IP com validade são removidas pelo cron; tudo vai para a auditoria. Para desligar na hora: `ALLOW_WRITE = "false"` e deploy.
 
 ## Segurança
 
@@ -438,7 +438,7 @@ Aba **Explorador de eventos**: consultas no estilo KQL sobre os eventos coletado
 
 Proteção contra injeção de SQL (`src/explorer.ts`): o texto digitado nunca vira SQL. Um tokenizador e um parser próprios o transformam em árvore; nomes de campo e operadores vêm de um catálogo fechado; todo valor segue como parâmetro vinculado; `by` e `sort` só aceitam nomes do catálogo; há limites de tamanho, condições, valores em listas e aninhamento; `LIKE` escapa `%`, `_` e `\`.
 
-O motor de hunting (`src/hunting.ts`) classifica cada evento na coleta (colunas `hunt_flags`, `mitre`, `hunt_match`) com duas fontes de sinal: listas de padrões sobre caminho, query e user-agent, e os sinais calculados pelo próprio WAF da Cloudflare (WAF Attack Score geral/SQLi/XSS/RCE, Bot Score, JA4, classe do IP, credenciais vazadas e o produto que gerou o evento). Cada detecção vira uma técnica do MITRE ATT&CK, mostrada em uma matriz por tática. IPs conhecidos podem ser excluídos com `HUNT_ALLOWLIST` no `wrangler.toml`.
+O motor de hunting (`src/hunting.ts`) classifica cada evento na coleta (colunas `hunt_flags`, `mitre`, `hunt_match`) com duas fontes de sinal: listas de padrões sobre caminho, query e user-agent, e os sinais calculados pelo próprio WAF da Cloudflare (WAF Attack Score geral/SQLi/XSS/RCE, Bot Score, JA4, classe do IP, credenciais vazadas e o produto que gerou o evento). Cada detecção vira uma técnica do MITRE ATT&CK, mostrada em uma matriz por tática. Origens conhecidas ficam no Inventário confiável.
 
 Técnicas cobertas (só as que um WAF consegue observar em HTTP): T1595.001/.002/.003, T1592.002, T1190, T1133, T1078, T1059 (.001/.003/.004/.007), T1105, T1505.003, T1027, T1090.003, T1110 (.001/.003/.004), T1552.001/.005, T1499 e T1499.002.
 

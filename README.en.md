@@ -281,6 +281,18 @@ Under **Panel settings → Alerts**. Types: new incident (configurable minimum s
 - **Email:** Cloudflare Email Service. Uncomment `[[send_email]]` in `wrangler.toml`; on the Free plan it only sends to addresses verified in Email Routing.
 - Webhook URLs are credentials: the panel only shows the host and the end. Prefer setting them as secrets (`wrangler secret put ALERT_TEAMS_WEBHOOK` and `ALERT_SLACK_WEBHOOK`), which take priority and do not sit in D1.
 
+## Executive summary (tab and first PDF page)
+
+![Executive summary](docs/img/resumo-executivo.png)
+
+The **Executive summary** tab (first in the Monitoring menu) is a view for non-technical readers, in plain language: **overall status** (under control, attention or critical), four numbers (attack attempts, % blocked automatically, incidents for the team and time to first response against the `SLA_ACK_MINUTES` target), a daily chart, where attempts come from, **"what deserves attention"** with the suggested action, and the health of each domain. It switches between 7 and 30 days.
+
+The same summary is the **first page of the PDF report** (the technical section starts on the next page), so the weekly e-mail already carries it:
+
+![Report first page](docs/img/relatorio-pagina-1.png)
+
+How it is decided: *critical* if automatic protection is below 85% or a critical incident is open; *attention* if there is an incident past the target, suspicious attempts that reached the site, an origin reachable without the WAF, a domain with posture below 70 or sources that hit real pages (Targets found tab); otherwise *under control*. It collects nothing new: it reuses the stored events and the incident metrics.
+
 ## Weekly and monthly reports (PDF)
 
 **Reports** tab (Monitoring menu). The PDF is generated inside the Worker (pdf-lib) from a JSON model, in the language selected in the panel.

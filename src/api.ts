@@ -85,7 +85,7 @@ function eventFilter(zoneId: string, p: URLSearchParams) {
 export async function handleApi(req: Request, env: Env, ctx: ExecutionContext, who: Principal): Promise<Response> {
   const path = new URL(req.url).pathname;
   const ttl = /^\/api\/(incidents|config|audit|write|alerts|cf-audit|intel|reports|settings|artifacts|trusted|activity|soc)/.test(path) || path.includes("/write/") || path.includes("/explore/saved") ? 0
-    : /\/(summary|hunting|targets|actions|sankey|advanced|events\.csv|explore|explore\.csv|posture|noc|auth-abuse|timeline|graph|geo)$/.test(path) || path.startsWith("/api/ip/") ? TTL.report
+    : /\/(summary|hunting|targets|executive|actions|sankey|advanced|events\.csv|explore|explore\.csv|posture|noc|auth-abuse|timeline|graph|geo)$/.test(path) || path.startsWith("/api/ip/") ? TTL.report
     : path.endsWith("/traffic") ? TTL.live
     : path === "/api/me" || req.method !== "GET" ? 0 : TTL.list;
   const res = !ttl ? await localize(await route(req, env, ctx, who))
@@ -321,6 +321,11 @@ async function route(req: Request, env: Env, ctx: ExecutionContext, who: Princip
       }
     }
     return json({ error: tr("rota não encontrada") }, 404);
+  }
+  if (parts[0] === "executive" && req.method === "GET") {
+    const kind = url.searchParams.get("kind") === "monthly" ? "monthly" : "weekly";
+    const m = await buildReportModel(env, { kind, mode: "rolling", end: null, zones: "all", allowed, lang: getLang() });
+    return json({ meta: m.meta, summary: m.summary, daily: m.tech.daily });
   }
   if (parts[0] === "reports") {
     // /api/reports/config (GET|PUT) · /api/reports/preview · /api/reports/pdf?kind=weekly|monthly&zone=<id|all>&mode=closed|rolling&end=YYYY-MM-DD

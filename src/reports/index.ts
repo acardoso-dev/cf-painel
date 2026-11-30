@@ -8,6 +8,7 @@ import { guardReport, QuotaError } from "../usage";
 import { computePosture } from "../posture";
 import { loadAlertCfg } from "../alerts";
 import { aggregate } from "./aggregate";
+import { buildSummary } from "./summary";
 import { buildModel, type Period, type PostureLite } from "./analyze";
 import { renderPdf } from "./pdf";
 import { loadBrand } from "../branding";
@@ -89,7 +90,9 @@ export async function buildReportModel(env: Env, o: BuildOpts): Promise<ReportMo
       posture.push({ zone: z.name, score: p.score, grade: p.grade, checks: p.checks });
     } catch { /* zona sem configuração sincronizada */ }
   }
-  return runWithLang(o.lang, () => buildModel(raw, { ...per, lang: o.lang }, posture));
+  const base = runWithLang(o.lang, () => buildModel(raw, { ...per, lang: o.lang }, posture));
+  const summary = await runWithLang(o.lang, () => buildSummary(env, base, ids));
+  return { ...base, summary };
 }
 
 export async function buildReportPdf(env: Env, o: BuildOpts) {

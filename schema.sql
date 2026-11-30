@@ -410,3 +410,13 @@ CREATE TABLE IF NOT EXISTS detect_state (
   value      TEXT NOT NULL,
   updated_at TEXT NOT NULL
 );
+
+-- Uso da IA (Workers AI): contador diário de chamadas e Neurons, global e por usuário.
+CREATE TABLE IF NOT EXISTS ai_usage (
+  day     TEXT NOT NULL,
+  who     TEXT NOT NULL,              -- e-mail do usuário ou '*' para o total do dia
+  calls   INTEGER NOT NULL DEFAULT 0,
+  neurons REAL NOT NULL DEFAULT 0,
+  blocked INTEGER NOT NULL DEFAULT 0,
+  PRIMARY KEY (day, who)
+);

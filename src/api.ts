@@ -20,6 +20,7 @@ import { alertsView, saveAlertCfg, testAlert } from "./alerts";
 import { auditLog, createIpRule, createWafRule, previewWafRule, deleteIpRule, deleteWafRule, updateDns, updateSetting, updateWafRule, writeCatalog } from "./write";
 import { correlateAll, incidentDetail, listIncidents, sankeyReport, setVerdict, updateIncident } from "./incidents";
 import { addIocs, deleteIoc, listIocs, mitreHeatmap, navigatorLayer, parseIocText, playbook, retroHunt, simulateImpact, socMetrics, togglePlaybookStep } from "./soc";
+import { aiUsage } from "./aiguard";
 import { decodeAll } from "./decoder";
 import { accessLogins, aiSummary, anomalies, pageShield, probeHistory, runProbes, wafCoverage } from "./detect";
 import { buildIncidentPdf, listIncidentFiles, snapshotEvidence } from "./respond";
@@ -197,6 +198,7 @@ async function route(req: Request, env: Env, ctx: ExecutionContext, who: Princip
     if (sub === "anomalies" && req.method === "GET") return json(await anomalies(env, allowed));
     if (sub === "probe" && req.method === "GET") return json(await probeHistory(env, allowed, String(url.searchParams.get("zone_id") || "")));
     if (sub === "probe" && req.method === "POST") { return json(await runProbes(env, allowed, String((await readJson()).zone_id || ""), who.email)); }
+    if (sub === "ai.usage" && req.method === "GET") return json(await aiUsage(env, who.email));
     if (sub === "ai" && req.method === "POST") {
       const id = Number((await readJson()).incident_id);
       const o = await db.prepare("SELECT zone_id FROM incidents WHERE id = ?").bind(id).first<{ zone_id: string }>();
@@ -204,7 +206,7 @@ async function route(req: Request, env: Env, ctx: ExecutionContext, who: Princip
       const d: any = await incidentDetail(env, id);
       const i = d.incident;
       const txt = `Incidente ${i.severity}: ${i.title}\nJanela: ${i.first_seen} a ${i.last_seen}\nEventos: ${i.events}, mitigados ${i.mitigated}, expostos(2xx) ${i.exposed}\nTécnicas: ${i.techniques.join(", ")}\nHosts: ${i.hosts.slice(0, 8).join(", ")}\nIPs: ${i.ips.slice(0, 8).join(", ")}\nURIs: ${d.evidence.uris.slice(0, 8).map((u: any) => u.value).join(" | ")}\nUser-agents: ${d.evidence.uas.slice(0, 4).map((u: any) => u.value).join(" | ")}`;
-      return json(await aiSummary(env, txt));
+      return json(await aiSummary(env, txt, who.email));
     }
     if (sub === "playbook" && Number(parts[2]) > 0) {
       const id = Number(parts[2]);

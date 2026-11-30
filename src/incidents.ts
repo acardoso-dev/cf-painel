@@ -307,7 +307,8 @@ export async function listIncidents(env: Env, p: URLSearchParams) {
   const days = Math.min(Math.max(Number(p.get("days") || 30), 1), 365);
   where.push("i.last_seen >= ?"); args.push(new Date(Date.now() - days * 86400_000).toISOString());
   const rows = (await env.DB.prepare(
-    `SELECT i.*, z.name AS zone_name FROM incidents i JOIN zones z ON z.id = i.zone_id
+    `SELECT i.*, z.name AS zone_name, (SELECT COUNT(*) FROM playbook_progress p WHERE p.incident_id = i.id) AS pb_done
+       FROM incidents i JOIN zones z ON z.id = i.zone_id
      WHERE ${where.join(" AND ")}
      ORDER BY CASE i.status WHEN 'resolved' THEN 1 ELSE 0 END,
        CASE i.severity WHEN 'Crítica' THEN 4 WHEN 'Alta' THEN 3 WHEN 'Média' THEN 2 ELSE 1 END DESC, i.last_seen DESC

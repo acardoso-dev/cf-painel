@@ -338,6 +338,25 @@ Everything below that depends only on already-collected events works with no ext
 
 Smoke test note: subrequests from a Worker to its own zone may not go through the WAF; treat "passed" as an indication and confirm with an external test.
 
+## Incident kanban
+
+In **Incidents**, the **Kanban** button shows the New / In progress / Resolved board (the choice is remembered in the browser). Drag a card to change its status (or use the card's "Move to" selector); the move is logged on the incident timeline. Dropping on *Resolved* asks for the classification and, with R2 configured, preserves the evidence. Critical/High cards unacknowledged beyond `SLA_ACK_MINUTES` show their age in red. Only analysts can move cards; resolved cards are shown for 7 days.
+
+## AI summary: spending guard and counter
+
+`[ai]` is enabled in `wrangler.toml`. The guard is **on by default** and never lets the panel exceed the Workers AI free allocation (10,000 Neurons per day, resetting at 00:00 UTC):
+
+| Variable (`[vars]`) | Default | Effect |
+|---|---|---|
+| `AI_DAILY_NEURONS` | 8000 (max 10000) | daily Neuron cap; the call is refused if the estimate would exceed it |
+| `AI_DAILY_CALLS` | 100 | total calls per day |
+| `AI_USER_DAILY_CALLS` | 20 | calls per day per user |
+| `AI_MAX_INPUT_CHARS` / `AI_MAX_OUTPUT_TOKENS` | 4000 / 300 | size of the text sent and of the answer |
+| `AI_MODEL` | `@cf/meta/llama-3.1-8b-instruct-fp8-fast` | model; if not in the panel's price table, spend is estimated pessimistically |
+| `AI_UNLIMITED` | (empty) | `"true"` removes all limits; only use it if you accept paying US$ 0.011 per 1,000 Neurons above the free allocation |
+
+The "AI summary" section shows the day's Neurons and calls, estimated spend in dollars and blocks, and an alert is sent at 80% of the cap. The counter belongs to the panel; Cloudflare's allocation applies to the whole account.
+
 ## Posture, exposure, NOC and account audit
 
 - **Posture** (per-zone tab): checklist with a grade (TLS, WAF, DNS, SPF/DMARC, origin), exposure findings and configuration changes. A change made outside the panel raises a `drift` alert.

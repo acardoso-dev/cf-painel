@@ -1,3 +1,4 @@
+import { TrustedBadge } from "./Trusted";
 import { DecodeInline } from "./Soc";
 import { useEffect, useState } from "react";
 import { Badge, Button, Dialog, Empty, InlineCopyText, Input, LayerCard, Pagination, Select, Table, Text } from "@cloudflare/kumo";
@@ -146,7 +147,7 @@ function EventDetails({ e, onFilter, onInvestigate }: { e: SecEvent; onFilter: (
     [tr("Regra"), e.rule_description || e.description],
     ["Rule ID", e.rule_id ? <InlineCopyText>{e.rule_id}</InlineCopyText> : null],
     ["Ruleset ID", e.ruleset_id],
-    ["IP", e.client_ip ? <InlineCopyText>{e.client_ip}</InlineCopyText> : null],
+    ["IP", e.client_ip ? <><InlineCopyText>{e.client_ip}</InlineCopyText><TrustedBadge ip={e.client_ip} asn={e.client_asn} /></> : null],
     [tr("País"), e.country],
     ["ASN", e.client_asn ? tr("AS{0} {1}", [e.client_asn, e.client_asn_desc || ""]) : null],
     ["Host", e.host], [tr("Método"), e.method], ["Path", e.path], ["Query", e.query],

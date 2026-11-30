@@ -346,6 +346,17 @@ Observação do teste de fumaça: subrequisições de um Worker para a própria 
 
 O que é registrado (`activity_log`): **acesso** ao painel (uma linha por 8 h), **telas** abertas, **consultas** (investigação de IP, explorador de eventos), **exportações** (CSV, PDF, downloads, camada MITRE), **alterações** (toda requisição que muda estado, com o caminho padronizado e sem o corpo) e **negados** (403). Também ficam o IP e o país de origem e o user-agent. Corpo de requisição e de resposta não são guardados, e telas/consultas repetidas em 10 min viram uma linha. A retenção é de 180 dias (`ACTIVITY_RETENTION_DAYS`). As alterações na Cloudflare continuam com antes e depois na aba **Auditoria**, e o histórico de login do Access fica nos logs do Zero Trust.
 
+## Inventário confiável (whitelist)
+
+![Inventário confiável](docs/img/inventario-confiavel.png)
+
+Na aba **Inventário confiável** (grupo *Detecção e resposta*) você cadastra os IPs, faixas CIDR (IPv4, /16 ou menor) e ASNs da sua própria organização: SD-WAN, escritórios, VPN, scanners internos, monitoramento e parceiros. Cada entrada tem categoria, nome, dono, validade opcional e a **ação ao casar**:
+
+- *Não gerar incidente*: a origem some da correlação (os eventos continuam salvos e pesquisáveis).
+- *Marcar e reduzir severidade*: o incidente continua existindo, mas fica fora de campanhas e com severidade Baixa.
+
+Entradas ativas ganham um selo verde `✓ categoria` ao lado do IP em Eventos WAF, Explorador, Kanban, investigação de IP e incidentes. O servidor **recusa bloquear ou desafiar** um IP, faixa ou ASN do inventário (a tela de regra avisa antes). Criar, editar e remover vão para a auditoria. Há importação e exportação em CSV (`valor,categoria,nome,dono,modo,validade`); só analistas com acesso a todas as zonas alteram. Os valores de `HUNT_ALLOWLIST` aparecem no inventário (somente leitura) e continuam valendo.
+
 ## Kanban de incidentes
 
 Em **Incidentes**, o botão **Kanban** mostra o quadro Novo / Em andamento / Resolvido (a escolha fica salva no navegador). Arraste um cartão para mudar o status (ou use o seletor "Mover para" do cartão); o movimento entra na linha do tempo do incidente. Soltar em *Resolvido* pede a classificação e, com o R2 configurado, preserva as evidências. Cartões Crítica/Alta sem reconhecimento além de `SLA_ACK_MINUTES` aparecem com o tempo em vermelho. Só analistas movem cartões; resolvidos só aparecem por 7 dias.

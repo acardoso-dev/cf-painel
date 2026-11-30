@@ -1,5 +1,6 @@
 // Quadro kanban de incidentes: Novo, Em andamento e Resolvido. Arrastar muda o status (registrado na linha do tempo).
 
+import { TrustedBadge } from "./Trusted";
 import { useMemo, useState } from "react";
 import { Badge, Button, Select, Text, useKumoToastManager } from "@cloudflare/kumo";
 import { api, fmtN } from "./lib";
@@ -9,7 +10,7 @@ import { tr } from "./i18n";
 export interface KCard {
   id: number; zone_name: string; kind: "ip" | "campaign"; title: string; severity: string; status: "new" | "active" | "resolved";
   classification: string | null; assigned_to: string | null; first_seen: string; last_seen: string; created_at?: string; updated_at?: string;
-  events: number; ip_count: number; hosts: string[]; techniques: string | string[]; pb_done?: number;
+  events: number; ip_count: number; ips?: string[]; asn?: string | null; hosts: string[]; techniques: string | string[]; pb_done?: number;
 }
 type St = KCard["status"];
 const COLS: { key: St; label: string }[] = [
@@ -92,7 +93,7 @@ export function KanbanBoard({ rows, slaMinutes, onOpen, onChanged }: { rows: KCa
                     className="cursor-pointer rounded-lg border border-kumo-line p-3 text-sm"
                     style={{ borderLeft: `4px solid ${SEV_COLOR[c.severity] || "#64748b"}`, opacity: c.status === "resolved" ? 0.8 : 1 }}>
                     <div className="flex items-center justify-between gap-2">
-                      <Badge variant={SEV_VARIANT[c.severity] || "neutral"}>{tr(c.severity)}</Badge>
+                      <span><Badge variant={SEV_VARIANT[c.severity] || "neutral"}>{tr(c.severity)}</Badge>{c.kind === "ip" && <TrustedBadge ip={c.ips?.[0]} />}</span>
                       {breach ? <span className="text-xs font-semibold text-red-400">⏱ {tr("{0} sem reconhecer", [age(created)])}</span> : <span className="text-xs text-kumo-subtle">{age(created)}</span>}
                     </div>
                     <div className="mt-1.5 font-semibold">{c.title}</div>

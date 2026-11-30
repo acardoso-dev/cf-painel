@@ -438,3 +438,18 @@ CREATE TABLE IF NOT EXISTS activity_log (
 );
 CREATE INDEX IF NOT EXISTS idx_act_email_at ON activity_log(email, at);
 CREATE INDEX IF NOT EXISTS idx_act_at ON activity_log(at);
+
+-- Inventário confiável (whitelist): IPs, faixas e ASNs da própria organização (SD-WAN, VPN, scanners...).
+CREATE TABLE IF NOT EXISTS trusted (
+  id         INTEGER PRIMARY KEY AUTOINCREMENT,
+  type       TEXT NOT NULL,            -- ip | cidr | asn
+  value      TEXT NOT NULL,
+  category   TEXT NOT NULL,            -- SD-WAN, Escritório, VPN, Scanner interno, Monitoramento, Parceiro, Outro
+  name       TEXT,
+  owner      TEXT,
+  mode       TEXT NOT NULL DEFAULT 'skip',   -- skip (não gerar incidente) | downgrade (reduzir severidade)
+  expires_at TEXT,
+  created_at TEXT NOT NULL,
+  created_by TEXT NOT NULL,
+  UNIQUE (type, value)
+);

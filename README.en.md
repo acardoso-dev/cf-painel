@@ -347,6 +347,17 @@ Smoke test note: subrequests from a Worker to its own zone may not go through th
 
 What is recorded (`activity_log`): panel **access** (one line per 8 h), **screens** opened, **queries** (IP investigation, event explorer), **exports** (CSV, PDF, downloads, MITRE layer), **changes** (every state-changing request, with the normalized path and no body) and **denied** (403). Source IP, country and user-agent are also kept. Request and response bodies are not stored, and screens/queries repeated within 10 min become one line. Retention is 180 days (`ACTIVITY_RETENTION_DAYS`). Changes made in Cloudflare keep their before/after in the **Audit** tab, and Access login history stays in the Zero Trust logs.
 
+## Trusted inventory (whitelist)
+
+![Trusted inventory](docs/img/inventario-confiavel.png)
+
+The **Trusted inventory** tab (*Detection and response* group) holds your own organization's IPs, CIDR ranges (IPv4, /16 or narrower) and ASNs: SD-WAN, offices, VPN, internal scanners, monitoring and partners. Each entry has a category, name, owner, optional expiry and an **action on match**:
+
+- *Do not create incident*: the source is dropped from correlation (events stay stored and searchable).
+- *Tag and lower severity*: the incident still exists, but is kept out of campaigns and set to Low severity.
+
+Active entries get a green `✓ category` badge next to the IP in WAF events, Explorer, Kanban, IP investigation and incidents. The server **refuses to block or challenge** an IP, range or ASN in the inventory (the rule dialog warns first). Create, edit and delete go to the audit log. CSV import/export (`valor,categoria,nome,dono,modo,validade`); only analysts with access to all zones can change it. `HUNT_ALLOWLIST` values show up in the inventory (read-only) and still apply.
+
 ## Incident kanban
 
 In **Incidents**, the **Kanban** button shows the New / In progress / Resolved board (the choice is remembered in the browser). Drag a card to change its status (or use the card's "Move to" selector); the move is logged on the incident timeline. Dropping on *Resolved* asks for the classification and, with R2 configured, preserves the evidence. Critical/High cards unacknowledged beyond `SLA_ACK_MINUTES` show their age in red. Only analysts can move cards; resolved cards are shown for 7 days.

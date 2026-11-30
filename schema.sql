@@ -420,3 +420,21 @@ CREATE TABLE IF NOT EXISTS ai_usage (
   blocked INTEGER NOT NULL DEFAULT 0,
   PRIMARY KEY (day, who)
 );
+
+-- Atividade dos usuários do painel: sessões, telas, consultas, exportações e alterações (sem corpo das requisições).
+CREATE TABLE IF NOT EXISTS activity_log (
+  id      INTEGER PRIMARY KEY AUTOINCREMENT,
+  at      TEXT NOT NULL,
+  email   TEXT NOT NULL,
+  role    TEXT,
+  kind    TEXT NOT NULL,            -- sessao | tela | consulta | exportacao | alteracao | negado
+  action  TEXT NOT NULL,
+  target  TEXT,
+  zone_id TEXT,
+  status  INTEGER,
+  ip      TEXT,
+  country TEXT,
+  ua      TEXT
+);
+CREATE INDEX IF NOT EXISTS idx_act_email_at ON activity_log(email, at);
+CREATE INDEX IF NOT EXISTS idx_act_at ON activity_log(at);

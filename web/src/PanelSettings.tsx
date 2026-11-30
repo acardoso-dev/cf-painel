@@ -1,5 +1,6 @@
 // Menu "Configurações do painel": valores editáveis (salvos no D1), estado da edição na Cloudflare e auditoria.
 
+import { Activity } from "./Activity";
 import { useEffect, useState } from "react";
 import { Badge, Banner, Button, InputArea, Input, LayerCard, Tabs, Text, useKumoToastManager } from "@cloudflare/kumo";
 import { CheckCircleIcon, LockKeyIcon, WarningIcon } from "@phosphor-icons/react";
@@ -188,7 +189,7 @@ export function PanelSettings() {
       <div className="overflow-x-auto">
         <Tabs variant="underline" value={tab} onValueChange={(v) => setTab(String(v))} tabs={[
           { value: "hunting", label: tr("Hunting e incidentes") }, { value: "dados", label: tr("Dados") },
-          { value: "acesso", label: tr("Acesso") }, { value: "alerts", label: tr("Alertas") }, { value: "appearance", label: tr("Aparência dos relatórios") }, { value: "write", label: tr("Edição na Cloudflare") }, { value: "audit", label: tr("Auditoria") }, { value: "cfaudit", label: tr("Audit Cloudflare") },
+          { value: "acesso", label: tr("Acesso") }, { value: "alerts", label: tr("Alertas") }, { value: "appearance", label: tr("Aparência dos relatórios") }, { value: "write", label: tr("Edição na Cloudflare") }, { value: "audit", label: tr("Auditoria") }, { value: "activity", label: tr("Atividade dos usuários") }, { value: "cfaudit", label: tr("Audit Cloudflare") },
         ]} />
       </div>
       {(tab === "hunting" || tab === "dados" || tab === "acesso") && (
@@ -202,6 +203,7 @@ export function PanelSettings() {
       {tab === "appearance" && <Appearance canEdit={data.me.scope === "all"} />}
       {tab === "write" && <WriteStatus w={data.write} />}
       {tab === "audit" && <Audit />}
+      {tab === "activity" && <Activity canView={data.me.scope === "all"} />}
       {tab === "cfaudit" && <CfAudit />}
     </div>
   );

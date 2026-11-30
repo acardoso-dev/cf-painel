@@ -104,7 +104,7 @@ export async function buildReportPdf(env: Env, o: BuildOpts) {
 
 // ---------------------------------------------------------------- persistência no R2
 
-const csvCell = (v: unknown) => {
+export const csvCell = (v: unknown) => {
   let t = String(v ?? "").replace(/\r?\n/g, " ");
   if (/^[=+\-@\t]/.test(t)) t = `'${t}`; // evita fórmula ao abrir o CSV numa planilha
   return /[",;]/.test(t) ? `"${t.replace(/"/g, '""')}"` : t;

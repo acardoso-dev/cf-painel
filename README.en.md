@@ -384,7 +384,7 @@ It does not burden the database: it only reads the security events the panel alr
 
 ## Incident kanban
 
-In **Incidents**, the **Kanban** button shows the New / In progress / Resolved board (the choice is remembered in the browser). Drag a card to change its status (or use the card's "Move to" selector); the move is logged on the incident timeline. Dropping on *Resolved* asks for the classification and, with R2 configured, preserves the evidence. Critical/High cards unacknowledged beyond `SLA_ACK_MINUTES` show their age in red. Only analysts can move cards; resolved cards are shown for 7 days.
+In **Incidents**, the **Kanban** button shows the New / In progress / Resolved board (the choice is remembered in the browser). Drag a card to change its status: it follows the mouse, the target column lights up and on drop it slides into place (Esc cancels; or use the card's "Move to" selector). The move is logged on the incident timeline. Dropping on *Resolved* asks for the classification and, with R2 configured, preserves the evidence. Critical/High cards unacknowledged beyond `SLA_ACK_MINUTES` show their age in red. Only analysts can move cards; resolved cards are shown for 7 days.
 
 ## AI summary: spending guard and counter
 

@@ -383,7 +383,7 @@ Não onera o banco: lê só os eventos de segurança que o painel já guarda (ne
 
 ## Kanban de incidentes
 
-Em **Incidentes**, o botão **Kanban** mostra o quadro Novo / Em andamento / Resolvido (a escolha fica salva no navegador). Arraste um cartão para mudar o status (ou use o seletor "Mover para" do cartão); o movimento entra na linha do tempo do incidente. Soltar em *Resolvido* pede a classificação e, com o R2 configurado, preserva as evidências. Cartões Crítica/Alta sem reconhecimento além de `SLA_ACK_MINUTES` aparecem com o tempo em vermelho. Só analistas movem cartões; resolvidos só aparecem por 7 dias.
+Em **Incidentes**, o botão **Kanban** mostra o quadro Novo / Em andamento / Resolvido (a escolha fica salva no navegador). Arraste um cartão para mudar o status: ele acompanha o mouse, a coluna de destino acende e ao soltar ele desliza para o lugar (Esc cancela; ou use o seletor "Mover para" do cartão). O movimento entra na linha do tempo do incidente. Soltar em *Resolvido* pede a classificação e, com o R2 configurado, preserva as evidências. Cartões Crítica/Alta sem reconhecimento além de `SLA_ACK_MINUTES` aparecem com o tempo em vermelho. Só analistas movem cartões; resolvidos só aparecem por 7 dias.
 
 ## Resumo por IA: trava e contador de gasto
 

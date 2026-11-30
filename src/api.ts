@@ -86,7 +86,7 @@ function eventFilter(zoneId: string, p: URLSearchParams) {
 
 export async function handleApi(req: Request, env: Env, ctx: ExecutionContext, who: Principal): Promise<Response> {
   const path = new URL(req.url).pathname;
-  const ttl = /^\/api\/(incidents|config|audit|write|alerts|cf-audit|intel|reports|settings|artifacts|trusted|activity|soc)/.test(path) || path.includes("/write/") || path.includes("/explore/saved") ? 0
+  const ttl = /^\/api\/(incidents|config|audit|write|alerts|cf-audit|intel|reports|settings|artifacts|trusted|activity|soc|import)/.test(path) || path.includes("/write/") || path.includes("/explore/saved") ? 0
     : /\/(summary|hunting|targets|executive|actions|sankey|advanced|events\.csv|explore|explore\.csv|posture|noc|auth-abuse|timeline|graph|geo)$/.test(path) || path.startsWith("/api/ip/") ? TTL.report
     : path.endsWith("/traffic") ? TTL.live
     : path === "/api/me" || req.method !== "GET" ? 0 : TTL.list;

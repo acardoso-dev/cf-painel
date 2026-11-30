@@ -244,7 +244,7 @@ export async function scanZone(env: Env, zoneId: string, opts: { dohCap?: number
 
 /** Cron diário: todas as zonas, com tetos para caber nas 50 subrequests do plano gratuito. */
 export async function scanAllZones(env: Env): Promise<string> {
-  const zones = (await env.DB.prepare("SELECT id FROM zones ORDER BY name LIMIT 8").all<{ id: string }>()).results;
+  const zones = (await env.DB.prepare("SELECT id FROM zones WHERE status IS NOT 'imported' ORDER BY name LIMIT 8").all<{ id: string }>()).results;
   let n = 0;
   for (const z of zones) {
     try { await scanZone(env, z.id, { dohCap: Math.max(3, Math.floor(30 / Math.max(1, zones.length))), ctPages: 2 }); n++; }

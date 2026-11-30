@@ -3,7 +3,7 @@ import {
   Badge, Banner, Button, Dialog, Empty, Input, Select, Sidebar, Text, Toasty, TooltipProvider, useKumoToastManager, useSidebar,
 } from "@cloudflare/kumo";
 import {
-  ArrowsClockwiseIcon, ChartBarIcon, FilePdfIcon, ClockCounterClockwiseIcon, CodeIcon, CrosshairIcon, TargetIcon, PresentationChartIcon, DatabaseIcon, GearSixIcon, GraphIcon, HeartbeatIcon, ListMagnifyingGlassIcon, ListChecksIcon, MagnifyingGlassIcon, PulseIcon, ShieldWarningIcon, SirenIcon, SparkleIcon, TreeStructureIcon, UserFocusIcon, GaugeIcon, ShieldCheckeredIcon, SlidersHorizontalIcon, TableIcon, GlobeHemisphereWestIcon, GlobeIcon, LockKeyIcon, MoonIcon, ShieldCheckIcon, SignOutIcon, SunIcon, WarningCircleIcon,
+  ArrowsClockwiseIcon, ChartBarIcon, FilePdfIcon, ClockCounterClockwiseIcon, CodeIcon, CrosshairIcon, TargetIcon, PresentationChartIcon, DatabaseIcon, GearSixIcon, GraphIcon, HeartbeatIcon, ListMagnifyingGlassIcon, ListChecksIcon, MagnifyingGlassIcon, PulseIcon, ShieldWarningIcon, SirenIcon, SparkleIcon, TreeStructureIcon, UserFocusIcon, GaugeIcon, ShieldCheckeredIcon, SlidersHorizontalIcon, TableIcon, GlobeHemisphereWestIcon, GlobeIcon, LockKeyIcon, MoonIcon, ShieldCheckIcon, SignOutIcon, SunIcon, UploadSimpleIcon, WarningCircleIcon,
 } from "@phosphor-icons/react";
 import { ago, api, fmtN, logout, markFresh, setMe as setMeStore, type Filters, type Me, type Zone } from "./lib";
 import { Overview } from "./Overview";
@@ -32,6 +32,7 @@ import { SocPage } from "./Soc";
 import { TrustedPage } from "./Trusted";
 import { Noc } from "./Noc";
 import { Explorer } from "./Explorer";
+import { ImportPage } from "./Import";
 import { tr, getLang, setLang } from "./i18n";
 
 type Tab = "executive" | "targets" | "trusted" | "soc" | "reports" | "overview" | "incidents" | "advanced" | "events" | "timeline" | "map" | "graph" | "actions" | "hunting" | "explorer" | "ip" | "traffic" | "rules" | "dns" | "settings" | "posture" | "noc" | "health";
@@ -148,7 +149,7 @@ function Panel() {
   const [zoneFilter, setZoneFilter] = useState("");
   const [zoneId, setZoneId] = useState<string | null>(null);
   const [tab, setTab] = useState<Tab>("overview");
-  const [page, setPage] = useState<"zone" | "settings" | "api">("zone");
+  const [page, setPage] = useState<"zone" | "settings" | "api" | "import">("zone");
   const [hours, setHours] = useState(24);
   const [filters, setFilters] = useState<Filters>({});
   const [syncing, setSyncing] = useState(false);
@@ -160,6 +161,8 @@ function Panel() {
   const [role, setRole] = useState<Me | null>(null);
   const analyst = role?.role !== "viewer";
   const groups = useMemo(() => MODULE_GROUPS.map((g) => ({ ...g, items: g.items.filter((t) => t.value !== "health" || analyst) })), [analyst]);
+  // Zona importada por CSV: sem API da Cloudflare, então ficam de fora as telas que dependem dela.
+  const CF_ONLY: Tab[] = ["traffic", "noc", "rules", "dns", "settings", "posture", "advanced"];
 
   useEffect(() => {
     const onExpired = () => setExpired(true);
@@ -190,6 +193,8 @@ function Panel() {
   }, [loadZones]);
 
   const zone = useMemo(() => zones?.find((z) => z.id === zoneId) || null, [zones, zoneId]);
+  const isCsv = zone?.status === "imported";
+  useEffect(() => { if (isCsv && CF_ONLY.includes(tab)) setTab("overview"); }, [isCsv, tab]); // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(() => { if (zone) history.replaceState(null, "", `#${encodeURIComponent(zone.name)}`); }, [zone]);
 
   const selectZone = (id: string) => { setZoneId(id); setFilters({}); setPage("zone"); };
@@ -250,7 +255,7 @@ function Panel() {
               <div className="px-2"><Text variant="secondary" size="xs">{tr("Nenhum domínio sincronizado.")}</Text></div>
             )}
           </Sidebar.Group>
-          {zone && page === "zone" && groups.map((g) => (
+          {zone && page === "zone" && groups.map((g) => ({ ...g, items: isCsv ? g.items.filter((m) => !CF_ONLY.includes(m.value)) : g.items })).filter((g) => g.items.length).map((g) => (
             <Sidebar.Group key={g.label}>
               <Sidebar.GroupLabel>{g.label}</Sidebar.GroupLabel>
               <Sidebar.Menu>
@@ -273,6 +278,13 @@ function Panel() {
                     {tr("Configurações do painel")}
                   </Sidebar.MenuButton>
                 </Sidebar.MenuItem>
+                {role?.scope !== "restricted" && (
+                  <Sidebar.MenuItem>
+                    <Sidebar.MenuButton icon={UploadSimpleIcon} active={page === "import"} tooltip={tr("Importar CSV do SIEM")} onClick={() => setPage("import")}>
+                      {tr("Importar CSV do SIEM")}
+                    </Sidebar.MenuButton>
+                  </Sidebar.MenuItem>
+                )}
                 <Sidebar.MenuItem>
                   <Sidebar.MenuButton icon={CodeIcon} active={page === "api"} tooltip={tr("API (uso por código)")} onClick={() => setPage("api")}>
                     {tr("API (uso por código)")}
@@ -300,7 +312,7 @@ function Panel() {
             />
           )}
 
-          {page === "settings" && analyst ? <PanelSettings /> : page === "api" ? <ApiDocs /> : !zone ? (
+          {page === "settings" && analyst ? <PanelSettings /> : page === "import" && analyst ? <ImportPage onChanged={() => { loadZones().then((z) => { if (zoneId && !z.some((x) => x.id === zoneId) && z[0]) setZoneId(z[0].id); }); }} /> : page === "api" ? <ApiDocs /> : !zone ? (
             zones && (
               <Empty
                 size="lg"
@@ -316,11 +328,13 @@ function Panel() {
                 <div className="min-w-0">
                   <Text variant="heading" size="lg" as="h1">{zone.name}</Text>
                   <div className="mt-1.5 flex flex-wrap items-center gap-2">
-                    <Badge variant="neutral">{zone.plan || "—"}</Badge>
+                    <Badge variant="neutral">{isCsv ? "CSV" : zone.plan || "—"}</Badge>
                     <Badge variant={zone.status === "active" && !zone.paused ? "success" : "warning"} appearance="dot">
                       {zone.paused ? "pausada" : zone.status}
                     </Badge>
-                    <Text variant="secondary" size="sm">{tr("Eventos")} {ago(zone.events_last_run)} {tr("· Configuração")} {ago(zone.config_last_run)}</Text>
+                    {isCsv
+                      ? <Text variant="secondary" size="sm">{tr("Dados importados de CSV do SIEM · sem coleta da Cloudflare")}</Text>
+                      : <Text variant="secondary" size="sm">{tr("Eventos")} {ago(zone.events_last_run)} {tr("· Configuração")} {ago(zone.config_last_run)}</Text>}
                   </div>
                 </div>
                 <div className="flex items-center gap-2">
@@ -331,7 +345,9 @@ function Panel() {
                     onValueChange={(v) => v && setHours(Number(v))}
                     items={RANGES}
                   />
-                  {analyst ? (
+                  {analyst && isCsv ? (
+                    <Button variant="secondary" icon={<UploadSimpleIcon />} onClick={() => setPage("import")}>{tr("Importar CSV")}</Button>
+                  ) : analyst ? (
                     <Button variant="secondary" icon={<ArrowsClockwiseIcon />} loading={syncing} onClick={() => sync("zone")}>
                       {tr("Sincronizar")}
                     </Button>

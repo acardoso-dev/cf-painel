@@ -453,3 +453,37 @@ CREATE TABLE IF NOT EXISTS trusted (
   created_by TEXT NOT NULL,
   UNIQUE (type, value)
 );
+
+-- Importação de logs do SIEM (CSV do Microsoft Sentinel, tabela Cloudflare_CL) para domínios sem credencial da API.
+-- Zona importada = linha em zones com status 'imported' + linha aqui. Nada é coletado da Cloudflare para ela.
+-- Remover o lote apaga os eventos dele; remover a zona apaga tudo que tem o zone_id dela.
+CREATE TABLE IF NOT EXISTS import_zones (
+  zone_id    TEXT PRIMARY KEY,
+  name       TEXT NOT NULL,
+  note       TEXT,
+  created_at TEXT NOT NULL,
+  created_by TEXT NOT NULL
+);
+CREATE TABLE IF NOT EXISTS import_batches (
+  id            INTEGER PRIMARY KEY AUTOINCREMENT,
+  zone_id       TEXT NOT NULL,
+  filename      TEXT,
+  rows_total    INTEGER NOT NULL DEFAULT 0,   -- linhas lidas do arquivo para esta zona
+  rows_imported INTEGER NOT NULL DEFAULT 0,
+  rows_duplicate INTEGER NOT NULL DEFAULT 0,
+  rows_skipped  INTEGER NOT NULL DEFAULT 0,   -- inválidas, sem ação ou fora da retenção
+  period_from   TEXT,
+  period_to     TEXT,
+  tz_offset_min INTEGER NOT NULL DEFAULT 0,
+  status        TEXT NOT NULL DEFAULT 'open', -- open | done | deleting
+  created_at    TEXT NOT NULL,
+  created_by    TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_ib_zone ON import_batches(zone_id);
+-- Quais eventos vieram de cada lote (só os realmente inseridos; duplicados continuam do lote que os trouxe primeiro).
+CREATE TABLE IF NOT EXISTS import_rays (
+  batch_id INTEGER NOT NULL,
+  ray_name TEXT NOT NULL,
+  datetime TEXT NOT NULL,
+  PRIMARY KEY (batch_id, ray_name)
+) WITHOUT ROWID;

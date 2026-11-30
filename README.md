@@ -381,6 +381,17 @@ Scan automatizado quase nunca acerta uma página que existe. Em **Investigação
 
 Não onera o banco: lê só os eventos de segurança que o painel já guarda (nenhuma tabela, coleta ou chamada nova; 4 consultas agregadas com cache e a trava de cota do D1) e **não usa tráfego de usuários legítimos**. Ignora caminhos de lista de scanner (`.env`, `wp-login.php`...) e páginas triviais (`/`, `robots.txt`), e deixa de fora as origens do Inventário confiável (IPs e ASNs; faixas CIDR só na lista de IPs). Limites: os eventos são amostrados, e se o WAF bloqueou antes de chegar à origem não dá para saber se o caminho existe.
 
+## Importar logs do SIEM (CSV)
+
+Para domínios em que você não tem credencial da API, **Painel → Importar CSV do SIEM** carrega o CSV exportado do Microsoft Sentinel (tabela `Cloudflare_CL`, conector legado da Cloudflare). O navegador lê o arquivo, mostra uma prévia (linhas, domínios, período, ações, linhas ignoradas e o motivo) e envia só as colunas usadas, em blocos. Escolha o **fuso** em que o SIEM exibe as datas (padrão: Brasília, UTC-3).
+
+- **Onde ficam os dados:** na mesma tabela `security_events` do D1, então Visão geral, Eventos, Hunting, Alvos, Explorador, Mapa e Relatórios funcionam para a zona importada. O que depende da API da Cloudflare (DNS, regras, configurações, postura, exposição, NOC, origem e desempenho, coleta automática e edição) fica oculto e é recusado pelo servidor; nenhuma chamada à Cloudflare é feita com o id de uma zona importada.
+- **Sem duplicar:** reenviar o mesmo arquivo (ou um que se sobreponha) não repete eventos (chave: zona + horário + RayID + regra).
+- **Adicionar e remover:** cada arquivo vira um **lote**; **Remover lote** apaga só os eventos que ele trouxe. **Remover zona** apaga tudo que tem o id da zona (eventos, lotes, incidentes e anexos, relatórios no D1 e no R2, configurações). A auditoria é mantida. Também dá para renomear a zona e criar uma zona vazia.
+- **Privacidade:** e-mails, códigos OAuth, `state`, tokens e valores parecidos na query string são trocados por `***` antes de gravar. Cada importação e remoção entra na auditoria.
+- **Limites:** o CSV traz uma linha por requisição, com a regra que decidiu (não uma linha por regra avaliada) e menos sinais que a API; linhas sem ação de segurança são ignoradas, a não ser que você marque a opção. Eventos mais antigos que `RETENTION_DAYS` são ignorados, e os importados seguem a retenção e a poda por tamanho como qualquer evento. Uma importação grande gasta a cota diária de escrita do D1 (o painel pausa e espera quando ela acaba). Zonas importadas não geram incidentes nem alertas automáticos.
+- **Atualização do banco:** as três tabelas novas (`import_zones`, `import_batches`, `import_rays`) entram com `npm run db:init` antes do deploy (idempotente).
+
 ## Kanban de incidentes
 
 Em **Incidentes**, o botão **Kanban** mostra o quadro Novo / Em andamento / Resolvido (a escolha fica salva no navegador). Arraste um cartão para mudar o status: ele acompanha o mouse, a coluna de destino acende e ao soltar ele desliza para o lugar (Esc cancela; ou use o seletor "Mover para" do cartão). O movimento entra na linha do tempo do incidente. Soltar em *Resolvido* pede a classificação e, com o R2 configurado, preserva as evidências. Cartões Crítica/Alta sem reconhecimento além de `SLA_ACK_MINUTES` aparecem com o tempo em vermelho. Só analistas movem cartões; resolvidos só aparecem por 7 dias.

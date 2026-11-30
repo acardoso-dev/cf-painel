@@ -401,6 +401,17 @@ In **Incidents**, the **Kanban** button shows the New / In progress / Resolved b
 
 The "AI summary" section shows the day's Neurons and calls, estimated spend in dollars and blocks, and an alert is sent at 80% of the cap. The counter belongs to the panel; Cloudflare's allocation applies to the whole account.
 
+## Import SIEM logs (CSV)
+
+For domains where you have no API credential, **Panel → Import SIEM CSV** loads the CSV exported from Microsoft Sentinel (`Cloudflare_CL` table, legacy Cloudflare connector). The browser reads the file, shows a preview (rows, domains, period, actions, ignored rows and why) and sends only the columns in use, in blocks. Pick the **time zone** the SIEM uses to show dates (default: Brasília, UTC-3).
+
+- **Where the data lives:** in the same D1 `security_events` table, so Overview, Events, Hunting, Targets, Explorer, Map and Reports work for the imported zone. Whatever depends on the Cloudflare API (DNS, rules, settings, posture, exposure, NOC, origin and performance, automatic collection and editing) is hidden and refused by the server; no Cloudflare call is ever made with an imported zone id.
+- **No duplicates:** re-uploading the same file (or an overlapping one) does not repeat events (key: zone + time + RayID + rule).
+- **Add and remove:** each file becomes a **batch**; **Remove batch** deletes only the events it brought. **Remove zone** deletes everything carrying the zone id (events, batches, incidents and attachments, reports in D1 and R2, settings). The audit log is kept. You can also rename the zone and create an empty zone.
+- **Privacy:** e-mails, OAuth codes, `state`, tokens and similar values in the query string are replaced by `***` before storing. Every import and removal is audited.
+- **Limits:** the CSV has one row per request, with the deciding rule (not one row per evaluated rule) and fewer signals than the API; rows without a security action are ignored unless you tick the option. Events older than `RETENTION_DAYS` are ignored, and imported ones follow retention and size pruning like any event. A large import spends the daily D1 write quota (the panel pauses and waits when it runs out). Imported zones raise no incidents or automatic alerts.
+- **Database update:** the three new tables (`import_zones`, `import_batches`, `import_rays`) are created with `npm run db:init` before deploying (idempotent).
+
 ## Posture, exposure, NOC and account audit
 
 - **Posture** (per-zone tab): checklist with a grade (TLS, WAF, DNS, SPF/DMARC, origin), exposure findings and configuration changes. A change made outside the panel raises a `drift` alert.

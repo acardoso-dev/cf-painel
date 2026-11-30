@@ -1,5 +1,6 @@
 // Peças pequenas reutilizadas pelas abas, todas montadas sobre componentes e tokens do Kumo.
 
+import { TrustedBadge } from "./Trusted";
 import { useEffect, useState, useSyncExternalStore, type ReactNode } from "react";
 import { Badge, Banner, Input, LayerCard, Loader, Table, Text } from "@cloudflare/kumo";
 import { WarningCircleIcon } from "@phosphor-icons/react";
@@ -206,12 +207,15 @@ export function Heat({ n, max, tone = "danger" }: { n: number | null | undefined
 
 export function IpLink({ ip, onInvestigate }: { ip: string | null | undefined; onInvestigate?: (ip: string) => void }) {
   if (!ip) return <span>—</span>;
-  if (!onInvestigate) return <Mono>{ip}</Mono>;
+  if (!onInvestigate) return <><Mono>{ip}</Mono><TrustedBadge ip={ip} /></>;
   return (
-    <button type="button" className="cursor-pointer font-mono text-[13px] text-kumo-link hover:underline"
-      onClick={(e) => { e.stopPropagation(); onInvestigate(ip); }} title={tr("Investigar este IP")}>
-      {ip}
-    </button>
+    <>
+      <button type="button" className="cursor-pointer font-mono text-[13px] text-kumo-link hover:underline"
+        onClick={(e) => { e.stopPropagation(); onInvestigate(ip); }} title={tr("Investigar este IP")}>
+        {ip}
+      </button>
+      <TrustedBadge ip={ip} />
+    </>
   );
 }
 

@@ -20,6 +20,7 @@ import { alertsView, saveAlertCfg, testAlert } from "./alerts";
 import { auditLog, createIpRule, createWafRule, previewWafRule, deleteIpRule, deleteWafRule, updateDns, updateSetting, updateWafRule, writeCatalog } from "./write";
 import { correlateAll, incidentDetail, listIncidents, sankeyReport, setVerdict, updateIncident } from "./incidents";
 import { addIocs, deleteIoc, listIocs, mitreHeatmap, navigatorLayer, parseIocText, playbook, retroHunt, simulateImpact, socMetrics, togglePlaybookStep } from "./soc";
+import { addTrusted, deleteTrusted, importTrusted, listTrusted, trustedCsv, updateTrusted } from "./trusted";
 import { activityCsv, activityRows, activityUsers, logActivity } from "./activity";
 import { aiUsage } from "./aiguard";
 import { decodeAll } from "./decoder";
@@ -82,7 +83,7 @@ function eventFilter(zoneId: string, p: URLSearchParams) {
 
 export async function handleApi(req: Request, env: Env, ctx: ExecutionContext, who: Principal): Promise<Response> {
   const path = new URL(req.url).pathname;
-  const ttl = /^\/api\/(incidents|config|audit|write|alerts|cf-audit|intel|reports|settings|artifacts)/.test(path) || path.includes("/write/") || path.includes("/explore/saved") ? 0
+  const ttl = /^\/api\/(incidents|config|audit|write|alerts|cf-audit|intel|reports|settings|artifacts|trusted|activity|soc)/.test(path) || path.includes("/write/") || path.includes("/explore/saved") ? 0
     : /\/(summary|hunting|actions|sankey|advanced|events\.csv|explore|explore\.csv|posture|noc|auth-abuse|timeline|graph|geo)$/.test(path) || path.startsWith("/api/ip/") ? TTL.report
     : path.endsWith("/traffic") ? TTL.live
     : path === "/api/me" || req.method !== "GET" ? 0 : TTL.list;
@@ -227,6 +228,19 @@ async function route(req: Request, env: Env, ctx: ExecutionContext, who: Princip
     }
     if (parts.length === 2 && req.method === "PUT") return json(await saveConfig(env, who, parts[1], (await readJson()).value));
     if (parts.length === 2 && req.method === "DELETE") return json(await resetConfig(env, who, parts[1]));
+    return json({ error: tr("rota não encontrada") }, 404);
+  }
+  if (parts[0] === "trusted" || parts[0] === "trusted.csv") {
+    if (req.method === "GET") return parts[0] === "trusted.csv"
+      ? new Response(await trustedCsv(env), { headers: { "Content-Type": "text/csv; charset=utf-8", "Content-Disposition": 'attachment; filename="inventario-confiavel.csv"', "Cache-Control": "private, no-store", "X-Content-Type-Options": "nosniff" } })
+      : json(await listTrusted(env));
+    requireAnalyst(who);
+    if (!allZones) throw new Forbidden(tr("O inventário confiável é global: exige acesso a todas as zonas."));
+    const id = Number(parts[1]);
+    if (req.method === "POST" && parts[1] === "import") return json(await importTrusted(env, who, String((await readJson()).text || "")));
+    if (req.method === "POST") return json(await addTrusted(env, who, await readJson()));
+    if (req.method === "PATCH" && id > 0) return json(await updateTrusted(env, who, id, await readJson()));
+    if (req.method === "DELETE" && id > 0) return json(await deleteTrusted(env, who, id));
     return json({ error: tr("rota não encontrada") }, 404);
   }
   if (parts[0] === "activity" || parts[0] === "activity.csv") {

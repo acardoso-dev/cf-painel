@@ -1,5 +1,7 @@
 // Peças compartilhadas pelas edições na Cloudflare: catálogo, confirmação e diálogo de regra de IP.
 
+import { findTrusted } from "../../shared/trusted";
+import { useTrusted } from "./Trusted";
 import { SimulateInline } from "./Soc";
 import { useEffect, useState, type ReactNode } from "react";
 import { Banner, Button, Dialog, Input, Select, Switch, Text, useKumoToastManager } from "@cloudflare/kumo";
@@ -104,6 +106,7 @@ export function IpRuleDialog({ open, onOpenChange, zoneId, zoneName, initial, in
 }) {
   const write = useWrite();
   const c = useCatalog();
+  const trustedList = useTrusted();
   const [mode, setMode] = useState("block");
   const [target, setTarget] = useState("ip");
   const [value, setValue] = useState("");
@@ -135,6 +138,9 @@ export function IpRuleDialog({ open, onOpenChange, zoneId, zoneName, initial, in
       <Select label={tr("Validade")} value={hours} onValueChange={(v) => setHours(String(v))}
         items={{ "1": "1 hora", "24": tr("24 horas"), "168": tr("7 dias"), "720": tr("30 dias"), "2160": tr("90 dias"), "0": tr("Sem validade") }} />
       <Input label={tr("Nota")} value={notes} placeholder={tr("Motivo, ticket, incidente…")} onChange={(e) => setNotes(e.target.value)} />
+      {mode !== "whitelist" && findTrusted(trustedList, target === "asn" ? null : value.split("/")[0], target === "asn" ? value : null) && (
+        <Banner variant="alert" icon={<WarningIcon weight="fill" />} title={tr("Origem do inventário confiável")} description={tr("Este valor faz parte do inventário confiável. O servidor vai recusar o bloqueio.")} />
+      )}
       <SimulateInline zoneId={zoneId} field={target === "ip_range" ? "ip" : target} value={value} />
       {target === "country" && mode === "block" && (
         <Banner variant="alert" icon={<WarningIcon weight="fill" />} title={tr("Bloqueio de país inteiro")}

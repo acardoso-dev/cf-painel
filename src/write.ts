@@ -2,6 +2,7 @@
 // Todas: papel de analista, zona liberada ao usuário, ALLOW_WRITE="true", limite por hora,
 // validação por lista fechada e registro em audit_log (antes/depois/resultado).
 
+import { assertNotTrusted } from "./trusted";
 import type { Env } from "./env";
 import type { Principal } from "./authz";
 import { cfWrite, writeStatus } from "./cf";
@@ -147,6 +148,7 @@ export async function createIpRule(env: Env, who: Principal, zoneId: string, bod
   if (target === "asn") value = value.toUpperCase();
   if (!IP_MODES.includes(mode as any) || !IP_TARGETS.includes(target as any)) throw bad(tr("Modo ou alvo inválido."));
   validateTarget(target, value);
+  if (mode !== "whitelist") await assertNotTrusted(env, target, value);
   if (mode !== "whitelist" && target === "ip" && allowlist(env).includes(value)) {
     throw bad(tr("Esse IP está na allowlist do hunting. Tire-o de lá antes de bloquear."));
   }

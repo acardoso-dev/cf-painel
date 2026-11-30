@@ -7,6 +7,8 @@
 // A correlação roda na coleta do início de cada hora, sobre os eventos novos desde a última vez,
 // e só grava incidentes novos ou alterados (custo baixo de escrita).
 
+import { findTrusted } from "../shared/trusted";
+import { loadTrusted } from "./trusted";
 import type { Env } from "./env";
 import { nowIso } from "./env";
 import { FLAG, MITIGATION_ACTIONS, TECHNIQUES, sqlList, uaTool } from "./hunting";
@@ -75,7 +77,7 @@ export async function correlateZone(env: Env, zoneId: string, m?: Meter) {
 
   const allow = allowlist(env);
   const allowSql = allow.length ? ` AND e.client_ip NOT IN (${allow.map(() => "?").join(",")})` : "";
-  const rows = (await db.prepare(
+  const allRows = (await db.prepare(
     `SELECT e.client_ip AS ip, COUNT(*) AS events, TOTAL(${MIT}) AS mitigated, TOTAL(NOT ${MIT}) AS not_mitigated,
        TOTAL(${F(FLAG.PAYLOAD | FLAG.TRAVERSAL)}) AS payload, TOTAL(${F(FLAG.SENSITIVE)}) AS sensitive,
        TOTAL(${F(FLAG.SCANNER_UA)}) AS scanner, TOTAL(${F(FLAG.LOGIN)}) AS login,
@@ -88,6 +90,10 @@ export async function correlateZone(env: Env, zoneId: string, m?: Meter) {
      GROUP BY e.client_ip`,
   ).bind(zoneId, from, to, ...allow).all<IpAgg>()).results;
 
+  // Inventário confiável: "skip" some da correlação; "downgrade" fica fora de campanhas e vira severidade Baixa.
+  const trusted = await loadTrusted(env);
+  const tmode = (r: IpAgg) => findTrusted(trusted, r.ip, r.asn)?.mode;
+  const rows = allRows.filter((r) => tmode(r) !== "skip");
   const cands: Candidate[] = [];
   const minEv = minEvents(env);
 
@@ -95,7 +101,7 @@ export async function correlateZone(env: Env, zoneId: string, m?: Meter) {
   const groups = new Map<string, IpAgg[]>();
   for (const r of rows) {
     const tool = uaTool(r.ua);
-    if (!r.asn || !tool) continue;
+    if (!r.asn || !tool || tmode(r)) continue;
     const k = `${r.asn}|${tool}`;
     groups.set(k, [...(groups.get(k) || []), r]);
   }
@@ -130,7 +136,7 @@ export async function correlateZone(env: Env, zoneId: string, m?: Meter) {
     if (inCampaign.has(r.ip) && SEV_RANK[severityOf(r)] < SEV_RANK["Alta"]) continue;
     cands.push({
       kind: "ip", key: r.ip, title: describe("ip", { techniques, key: r.ip, tool: uaTool(r.ua), ipCount: 1, asn_desc: r.asn_desc }),
-      severity: severityOf(r), first: r.first, last: r.last, events: r.events, mitigated: r.mitigated,
+      severity: tmode(r) === "downgrade" ? "Baixa" : severityOf(r), first: r.first, last: r.last, events: r.events, mitigated: r.mitigated,
       not_mitigated: r.not_mitigated, exposed: r.exposed, ips: [r.ip], hosts: String(r.hosts || "").split(",").filter(Boolean),
       techniques, asn: r.asn, asn_desc: r.asn_desc, country: r.country, tool: uaTool(r.ua),
     });

@@ -1,5 +1,6 @@
 // Fila e página de incidentes, no espírito do Microsoft Defender XDR.
 import { IncidentExtras } from "./Soc";
+import { KanbanBoard } from "./Kanban";
 import { useMemo, useState } from "react";
 import {
   Badge, Banner, Button, ClipboardText, Empty, Grid, Input, LayerCard, Select, Tabs, Text, useKumoToastManager,
@@ -39,12 +40,15 @@ export function Incidents({ zoneId, dark, onInvestigate, onFilter }: {
   const [kind, setKind] = useState("all");
   const [reload, setReload] = useState(0);
   const [busy, setBusy] = useState(false);
+  const [view, setView] = useState<"list" | "kanban">(() => { try { return localStorage.getItem("incidents-view") === "kanban" ? "kanban" : "list"; } catch { return "list"; } });
   const toasts = useKumoToastManager();
 
   const { data, error, loading } = useApi(
-    () => api<Incident[]>(`/api/incidents${qs({ zone: zoneId, status: status === "all" ? "" : status, kind: kind === "all" ? "" : kind, days: 30 })}`),
-    [zoneId, status, kind, reload],
+    () => api<Incident[]>(`/api/incidents${qs({ zone: zoneId, status: view === "kanban" ? "" : status === "all" ? "" : status, kind: kind === "all" ? "" : kind, days: 30 })}`),
+    [zoneId, status, kind, reload, view],
   );
+  const sla = useApi(() => api<{ slaAckMinutes: number }>("/api/soc/metrics?days=7"), []);
+  const setV = (v: "list" | "kanban") => { setView(v); try { localStorage.setItem("incidents-view", v); } catch { /* ignore */ } };
 
   if (selected) {
     return <IncidentPage id={selected} dark={dark} onBack={() => { setSelected(null); setReload((r) => r + 1); }}
@@ -80,8 +84,10 @@ export function Incidents({ zoneId, dark, onInvestigate, onFilter }: {
       </Grid>
 
       <div className="flex flex-wrap items-center gap-2">
-        <Select aria-label={tr("Status")} size="sm" className="w-44" value={status} onValueChange={(v) => setStatus(String(v))}
-          items={{ open: tr("Abertos"), new: tr("Novos"), active: tr("Em andamento"), resolved: tr("Resolvidos"), all: tr("Todos") }} />
+        <Button size="sm" variant={view === "list" ? "primary" : "secondary"} onClick={() => setV("list")}>{tr("Fila")}</Button>
+        <Button size="sm" variant={view === "kanban" ? "primary" : "secondary"} onClick={() => setV("kanban")}>Kanban</Button>
+        {view === "list" && <Select aria-label={tr("Status")} size="sm" className="w-44" value={status} onValueChange={(v) => setStatus(String(v))}
+          items={{ open: tr("Abertos"), new: tr("Novos"), active: tr("Em andamento"), resolved: tr("Resolvidos"), all: tr("Todos") }} />}
         <Select aria-label={tr("Tipo")} size="sm" className="w-44" value={kind} onValueChange={(v) => setKind(String(v))}
           items={{ all: "IP e campanhas", ip: tr("Por IP"), campaign: "Campanhas" }} />
         <div className="flex-1" />
@@ -92,6 +98,8 @@ export function Incidents({ zoneId, dark, onInvestigate, onFilter }: {
         <LayerCard>
           <Empty icon={<SirenIcon size={44} />} title={tr("Nenhum incidente")} description={tr("Nenhum incidente com esse filtro nos últimos 30 dias.")} />
         </LayerCard>
+      ) : view === "kanban" ? (
+        <KanbanBoard rows={rows as never} slaMinutes={sla.data?.slaAckMinutes ?? 30} onOpen={setSelected} onChanged={() => setReload((x) => x + 1)} />
       ) : (
         <Section title={tr("Fila de incidentes (30 dias)")} flush>
           <DataTable

@@ -64,6 +64,8 @@ BACKFILL_HOURS = "72"
 [observability]
 enabled = true
 
-# Resumo por IA (opcional, Workers AI). Sem isto o recurso mostra "Recurso ausente".
-# [ai]
-# binding = "AI"
+# Resumo por IA (Workers AI). A trava de gasto vem ligada: 8000 Neurons/dia (80% da franquia gratuita),
+# 100 chamadas/dia e 20 por usuário. Para mudar, defina em [vars]: AI_DAILY_NEURONS, AI_DAILY_CALLS,
+# AI_USER_DAILY_CALLS, AI_MAX_OUTPUT_TOKENS. AI_UNLIMITED = "true" remove os limites (cobra acima da franquia).
+[ai]
+binding = "AI"

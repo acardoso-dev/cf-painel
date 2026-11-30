@@ -329,6 +329,26 @@ export function SocPage({ zoneId, initial = "detect" }: { zoneId: string; initia
   );
 }
 
+interface AiUse { model: string; bound: boolean; unlimited: boolean; limits: { neurons: number | null; calls: number | null; perUser: number | null; freeNeurons: number };
+  used: { neurons: number; calls: number; blocked: number; myCalls: number }; estimatedUsd: number; knownModel: boolean }
+
+function AiUsage({ refresh }: { refresh: number }) {
+  const { data } = useApi(() => api<AiUse>("/api/soc/ai.usage"), [refresh]);
+  if (!data) return null;
+  const lim = data.limits.neurons;
+  return (
+    <div className="mb-3 rounded-lg border border-kumo-line p-3 text-sm">
+      <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
+        <Kpi label={tr("Neurons hoje")} value={`${fmtN(data.used.neurons)} / ${lim === null ? "∞" : fmtN(lim)}`} sub={tr("franquia grátis: {0}/dia", [fmtN(data.limits.freeNeurons)])} />
+        <Kpi label={tr("Chamadas hoje")} value={`${data.used.calls} / ${data.limits.calls ?? "∞"}`} sub={tr("suas: {0} / {1}", [data.used.myCalls, data.limits.perUser ?? "∞"])} />
+        <Kpi label={tr("Gasto estimado hoje")} value={`US$ ${data.estimatedUsd.toFixed(4)}`} sub={data.estimatedUsd === 0 ? tr("dentro da franquia grátis") : tr("acima da franquia")} />
+        <Kpi label={tr("Bloqueios hoje")} value={fmtN(data.used.blocked)} sub={data.unlimited ? tr("SEM LIMITE (AI_UNLIMITED)") : tr("trava ativa")} />
+      </div>
+      <Text size="xs" variant="secondary">{tr("Modelo: {0}. O contador é do painel; a franquia da Cloudflare é da conta inteira e zera às 00:00 UTC.", [data.model])}{!data.knownModel ? ` ${tr("Modelo fora da tabela: o gasto é estimado de forma pessimista.")}` : ""}</Text>
+    </div>
+  );
+}
+
 // ------------------------------------------------------------------ extras do incidente
 interface Step { id: string; phase: string; text: string; done: boolean; by?: string }
 interface FileItem { id: string; kind: string; filename: string; size_bytes: number; sha256: string; created_at: string }
@@ -378,6 +398,7 @@ export function IncidentExtras({ incidentId, zoneId, ips }: { incidentId: number
       </Section>
       <Section title={tr("Resumo por IA")} description={tr("Sugestão gerada por IA (Workers AI) com e-mails e IPs mascarados. Revise antes de usar.")}
         right={analyst ? <Button size="sm" variant="secondary" loading={busy === "ai"} onClick={async () => { const r = await act("ai", () => post<{ summary?: string; note?: string }>("/api/soc/ai", { incident_id: incidentId }), tr("Resumo gerado")); if (r && !isUnavail(r)) setAi(r as { summary?: string }); }}>{tr("Gerar resumo")}</Button> : undefined}>
+        <AiUsage refresh={n} />
         {ai && (isUnavail(ai) ? <PlanNotice d={ai} /> : <div className="whitespace-pre-wrap text-sm">{ai.summary}<div className="mt-2"><Badge variant="neutral">{ai.note}</Badge></div></div>)}
       </Section>
     </div>

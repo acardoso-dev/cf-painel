@@ -51,6 +51,14 @@ export interface Env {
   /** Workers AI (opcional): habilita o resumo por IA */
   AI?: { run(model: string, input: unknown): Promise<unknown> };
   AI_MODEL?: string;
+  /** trava da IA (padrões: 8000 Neurons/dia = 80% da franquia gratuita, 100 chamadas/dia, 20 por usuário) */
+  AI_DAILY_NEURONS?: string;
+  AI_DAILY_CALLS?: string;
+  AI_USER_DAILY_CALLS?: string;
+  AI_MAX_INPUT_CHARS?: string;
+  AI_MAX_OUTPUT_TOKENS?: string;
+  /** "true" remove os limites de gasto da IA (só com decisão explícita) */
+  AI_UNLIMITED?: string;
   /** token opcional com permissão de leitura de Access/Page Shield e id da conta */
   CF_API_TOKEN_ACCESS?: string;
   CF_ACCOUNT_ID?: string;

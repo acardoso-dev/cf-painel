@@ -4,6 +4,7 @@ import type { Env } from "./env";
 import { tr } from "./i18n";
 import { cfFetchJson } from "./cf";
 import { notify } from "./alerts";
+import { aiLimits, AiBlocked, estimateNeurons, reserve } from "./aiguard";
 import { unavailable, planError, type Unavailable } from "./avail";
 
 const bad = (m: string, status = 400) => Object.assign(new Error(m), { status });
@@ -125,15 +126,22 @@ export async function anomalies(env: Env, allowed: string[] | null, notifyNew = 
 // ------------------------------------------------------------------ IA
 const maskPii = (s: string) => s.replace(/[\w.+-]+@[\w-]+\.[\w.-]+/g, "[email]").replace(/\b(\d{1,3}\.\d{1,3}\.\d{1,3})\.\d{1,3}\b/g, "$1.x").replace(/Bearer\s+[\w.-]+/gi, "Bearer [token]");
 
-export async function aiSummary(env: Env, text: string): Promise<any | Unavailable> {
+export async function aiSummary(env: Env, text: string, who: string): Promise<any | Unavailable> {
   if (!env.AI) return unavailable("config", tr("Recurso ausente: o binding do Workers AI (AI) não está configurado."), tr("Descomente [ai] no wrangler.toml e faça o deploy."));
-  const prompt = maskPii(String(text).slice(0, 6000));
+  const L = aiLimits(env);
+  const prompt = maskPii(String(text).slice(0, L.maxInputChars));
+  let slot;
+  try { slot = await reserve(env, who, prompt.length); }
+  catch (e) { if (e instanceof AiBlocked) return unavailable("config", e.message, tr("O limite protege contra gasto acima da franquia gratuita. Ajuste AI_DAILY_NEURONS ou defina AI_UNLIMITED=true só se quiser pagar por uso.")); throw e; }
   try {
-    const r: any = await env.AI.run(env.AI_MODEL || "@cf/meta/llama-3.1-8b-instruct", { messages: [
+    const r: any = await env.AI.run(L.model, { messages: [
       { role: "system", content: "Você é analista de SOC. Resuma o incidente em português, em até 8 linhas: o que aconteceu, risco e próximos passos. Não invente fatos além dos dados fornecidos." },
-      { role: "user", content: prompt }], max_tokens: 500 });
+      { role: "user", content: prompt }], max_tokens: L.maxOutputTokens });
+    const u = r?.usage;
+    await slot.settle(u && Number.isFinite(u.prompt_tokens) ? estimateNeurons(L.model, u.prompt_tokens, u.completion_tokens || 0) : null);
     return { available: true, summary: String(r?.response ?? r?.result ?? "").slice(0, 3000), note: tr("Sugestão gerada por IA, com dados mascarados. Revise antes de usar.") };
   } catch (e) {
+    await slot.release().catch(() => {});
     return planError(e, "Workers AI") ?? unavailable("config", tr("Falha ao chamar a IA: {0}", [(e as Error).message.slice(0, 160)]));
   }
 }

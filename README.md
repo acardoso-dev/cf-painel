@@ -337,6 +337,25 @@ Todos os recursos abaixo funcionam sem configuração extra no que depende só d
 
 Observação do teste de fumaça: subrequisições de um Worker para a própria zona podem não passar pelo WAF; trate "passou" como indício e confirme com um teste externo.
 
+## Kanban de incidentes
+
+Em **Incidentes**, o botão **Kanban** mostra o quadro Novo / Em andamento / Resolvido (a escolha fica salva no navegador). Arraste um cartão para mudar o status (ou use o seletor "Mover para" do cartão); o movimento entra na linha do tempo do incidente. Soltar em *Resolvido* pede a classificação e, com o R2 configurado, preserva as evidências. Cartões Crítica/Alta sem reconhecimento além de `SLA_ACK_MINUTES` aparecem com o tempo em vermelho. Só analistas movem cartões; resolvidos só aparecem por 7 dias.
+
+## Resumo por IA: trava e contador de gasto
+
+O `[ai]` já vem ligado no `wrangler.toml`. A trava é **ligada por padrão** e nunca deixa o painel passar da franquia gratuita do Workers AI (10.000 Neurons por dia, zera às 00:00 UTC):
+
+| Variável (`[vars]`) | Padrão | Efeito |
+|---|---|---|
+| `AI_DAILY_NEURONS` | 8000 (máx. 10000) | teto de Neurons por dia; a chamada é recusada se a estimativa estourar |
+| `AI_DAILY_CALLS` | 100 | chamadas por dia, no total |
+| `AI_USER_DAILY_CALLS` | 20 | chamadas por dia por usuário |
+| `AI_MAX_INPUT_CHARS` / `AI_MAX_OUTPUT_TOKENS` | 4000 / 300 | tamanho do texto enviado e da resposta |
+| `AI_MODEL` | `@cf/meta/llama-3.1-8b-instruct-fp8-fast` | modelo; fora da tabela de preços do painel, o gasto é estimado de forma pessimista |
+| `AI_UNLIMITED` | (vazio) | `"true"` remove todos os limites; só use se aceitar pagar US$ 0,011 por 1.000 Neurons acima da franquia |
+
+O painel mostra, na seção "Resumo por IA", os Neurons e chamadas do dia, o gasto estimado em dólar e os bloqueios, e envia um alerta ao chegar a 80% do teto. O contador é do painel; a franquia da Cloudflare vale para a conta inteira.
+
 ## Postura, exposição, NOC e auditoria da conta
 
 - **Postura** (aba por zona): checklist com nota (TLS, WAF, DNS, SPF/DMARC, origem), achados de exposição e mudanças de configuração. Mudança feita fora do painel gera alerta `drift`.

@@ -28,7 +28,7 @@ import { decodeAll } from "./decoder";
 import { accessLogins, aiSummary, anomalies, pageShield, probeHistory, runProbes, wafCoverage } from "./detect";
 import { buildIncidentPdf, listIncidentFiles, snapshotEvidence } from "./respond";
 import { tr, getLang } from "./i18n";
-import { buildReportModel, buildReportPdf, persistReport, reportRateLimit, reportsView, saveReportCfg } from "./reports";
+import { assertPdfBytes, buildReportModel, buildReportPdf, emailReport, loadReportCfg, persistReport, reportRateLimit, reportsView, saveReportCfg } from "./reports";
 import { brandingView, logoRow, MAX_LOGO_BYTES, removeLogo, setFont, uploadLogo } from "./branding";
 import { auditAccess, deleteFile, getRow, listReports, requireStorage, storageReady, streamFile, visibleTo } from "./storage";
 
@@ -335,6 +335,19 @@ async function route(req: Request, env: Env, ctx: ExecutionContext, who: Princip
       if (!allZones) throw new Forbidden(tr("Só quem vê todas as zonas pode alterar os relatórios agendados."));
       if (req.method === "PUT") return json(await saveReportCfg(env, who.email, await readJson()));
       return json({ error: tr("rota não encontrada") }, 404);
+    }
+    // POST /api/reports/test-email?encoding=base64|binary — gera o semanal e envia só para quem está logado (diagnóstico do anexo).
+    if (parts[1] === "test-email" && req.method === "POST") {
+      requireAnalyst(who);
+      if (!allZones) throw new Forbidden(tr("Só quem vê todas as zonas pode enviar o teste do relatório."));
+      await reportRateLimit(env, who);
+      const encoding = url.searchParams.get("encoding") === "binary" ? "binary" : "base64";
+      const cfg = await loadReportCfg(env);
+      if (!cfg.from) return json({ error: tr("remetente de e-mail não configurado") }, 400);
+      const r = await buildReportPdf(env, { kind: "weekly", mode: "rolling", end: null, zones: "all", allowed: null, lang: getLang() });
+      assertPdfBytes(r.bytes);
+      await emailReport(env, [who.email], cfg.from, r.model, r.bytes.slice(), r.filename, "", encoding);
+      return json({ ok: true, to: who.email, encoding, bytes: r.bytes.byteLength, filename: r.filename });
     }
     if ((parts[1] === "pdf" || parts[1] === "preview") && req.method === "GET") {
       const q = url.searchParams;

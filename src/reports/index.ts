@@ -204,9 +204,17 @@ function b64(bytes: Uint8Array) {
 }
 const esc = (s: string) => s.replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]!));
 
-export async function emailReport(env: Env, to: string[], from: string, model: ReportModel, bytes: Uint8Array, filename: string, panelUrl: string) {
+/** Um PDF íntegro tem cabeçalho %PDF- e termina em %%EOF; anexo vazio ou truncado nunca deve sair por e-mail. */
+export function assertPdfBytes(bytes: Uint8Array) {
+  const head = new TextDecoder().decode(bytes.subarray(0, 5));
+  const tail = new TextDecoder().decode(bytes.subarray(Math.max(0, bytes.length - 12)));
+  if (bytes.length < 1000 || head !== "%PDF-" || !tail.includes("%%EOF")) throw new Error(tr("PDF inválido ou vazio ({0} bytes); e-mail não enviado", [bytes.length]));
+}
+
+export async function emailReport(env: Env, to: string[], from: string, model: ReportModel, bytes: Uint8Array, filename: string, panelUrl: string, encoding: "base64" | "binary" = "base64") {
   const mail = env.EMAIL;
   if (!mail) throw new Error(tr("binding EMAIL não configurado no wrangler.toml"));
+  assertPdfBytes(bytes);
   const t = model.exec.totals, eff = model.exec.efficacy;
   const pct = (v: number | null) => (v === null ? "—" : `${v.toLocaleString(model.meta.lang === "en" ? "en-US" : "pt-BR")}%`);
   const lines: [string, string][] = [
@@ -222,19 +230,13 @@ export async function emailReport(env: Env, to: string[], from: string, model: R
   const html = `<div style="font-family:Arial,sans-serif;font-size:14px"><h3 style="margin:0 0 12px">${esc(model.meta.title)}</h3>`
     + `<table cellpadding="4">${lines.map(([k, v]) => `<tr><td style="color:#666">${esc(k)}</td><td>${esc(v)}</td></tr>`).join("")}</table>`
     + `<p>${esc(tr("O relatório completo segue em PDF, em anexo."))}</p>${panelUrl ? `<p><a href="${esc(panelUrl)}">${esc(tr("Abrir o painel"))}</a></p>` : ""}</div>`;
-  const att = [{ content: b64(bytes), filename, type: "application/pdf", disposition: "attachment" }];
+  // Cada envio recebe a sua própria cópia do anexo: nada é compartilhado entre chamadas.
+  const att = () => [{ content: encoding === "binary" ? bytes.slice().buffer : b64(bytes), filename, type: "application/pdf", disposition: "attachment" as const }];
   const results = await Promise.allSettled(to.map((addr) =>
-    mail.send({ to: addr, from: { email: from, name: tr("Painel WAF") }, subject: `[${tr("Painel WAF")}] ${model.meta.title} · ${model.meta.scope}`, text, html, attachments: att })));
+    mail.send({ to: addr, from: { email: from, name: tr("Painel WAF") }, subject: `[${tr("Painel WAF")}] ${model.meta.title} · ${model.meta.scope}`, text, html, attachments: att() })));
   const failed = results.filter((r) => r.status === "rejected") as PromiseRejectedResult[];
   if (failed.length === results.length) throw new Error(String(failed[0].reason?.message || failed[0].reason).slice(0, 160));
   if (failed.length) throw new Error(tr("{0} de {1} destinatários falharam", [failed.length, results.length]));
-}
-
-async function logReport(env: Env, dedupe: string, title: string, channels: string, result: string) {
-  try {
-    await env.DB.prepare("INSERT INTO alert_log (at, type, dedupe_key, title, channels, result) VALUES (?,?,?,?,?,?)")
-      .bind(new Date().toISOString(), "report", dedupe, title.slice(0, 200), channels, result.slice(0, 400)).run();
-  } catch { /* sem tabela */ }
 }
 
 /** Primeiro dia útil do mês (segunda a sexta) como dia do mês, no fuso do relatório. */
@@ -259,18 +261,28 @@ export async function runScheduledReports(env: Env, scheduledTime: number, lang:
   for (const kind of due) {
     const per = resolvePeriod(env, { kind, mode: "closed" }, scheduledTime);
     const key = `report:${kind}:${per.from.slice(0, 10)}`;
-    const done = await env.DB.prepare("SELECT 1 AS x FROM alert_log WHERE dedupe_key = ? AND result = 'ok' LIMIT 1").bind(key).first().catch(() => null);
+    const done = await env.DB.prepare("SELECT 1 AS x FROM alert_log WHERE dedupe_key = ? AND result IN ('ok','enviando') LIMIT 1").bind(key).first().catch(() => null);
     if (done) { out.push(`${kind}: já enviado`); continue; }
     try {
       const r = await buildReportPdf(env, { kind, mode: "closed", zones: "all", allowed: null, lang });
+      assertPdfBytes(r.bytes);
+      const size = r.bytes.byteLength;
+      // Marca o envio ANTES de enviar: se o registro não puder ser gravado, não envia (senão repetiria a cada hora da janela).
+      const mark = await env.DB.prepare("INSERT INTO alert_log (at, type, dedupe_key, title, channels, result) VALUES (?,?,?,?,?,?)")
+        .bind(new Date().toISOString(), "report", key, r.model.meta.title.slice(0, 200), "email", "enviando").run();
+      const rowId = mark.meta.last_row_id;
+      const copy = r.bytes.slice(); // o R2 e o e-mail trabalham em cópias separadas
       await persistReport(env, r.model, r.bytes, r.filename, "all", "sistema (agendado)").catch((e) => console.error("persistir relatório:", (e as Error).message));
-      await emailReport(env, to, cfg.from, r.model, r.bytes, r.filename, panelUrl);
-      await logReport(env, key, r.model.meta.title, "email:ok", "ok");
-      out.push(`${kind}: enviado`);
+      try {
+        await emailReport(env, to, cfg.from, r.model, copy, r.filename, panelUrl);
+        await env.DB.prepare("UPDATE alert_log SET channels = ?, result = ? WHERE id = ?").bind("email:ok", `ok · PDF ${size} bytes`, rowId).run().catch(() => {});
+        out.push(`${kind}: enviado`);
+      } catch (e) {
+        await env.DB.prepare("UPDATE alert_log SET channels = ?, result = ? WHERE id = ?").bind(e instanceof QuotaError ? "adiado" : "email:erro", `erro: ${(e as Error).message}`.slice(0, 400), rowId).run().catch(() => {});
+        throw e;
+      }
     } catch (e) {
       const msg = (e as Error).message;
-      // Cota do D1 no limite: tenta de novo na próxima hora da janela; os demais erros também ficam registrados.
-      await logReport(env, key, kind === "weekly" ? "Relatório semanal" : "Relatório mensal", e instanceof QuotaError ? "adiado" : "email:erro", `erro: ${msg}`);
       out.push(`${kind}: ${msg}`);
     }
   }

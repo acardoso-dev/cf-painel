@@ -301,7 +301,7 @@ function eventStmt(db: D1Database, zoneId: string, e: any, c: ReturnType<typeof 
        description, kind, match_index, client_ip, client_asn, client_asn_desc, country, host, method, path, query,
        user_agent, edge_status, origin_status, sample_interval, hunt_flags, mitre, hunt_match,
        attack_score, sqli_score, xss_score, rce_score, bot_score, ja4, ip_class, leaked_cred)
-     VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`,
+     VALUES (${Array(33).fill("?").join(",")})`,
   ).bind(
     zoneId, e.datetime, e.rayName ?? "", e.action ?? null, e.source ?? null, e.ruleId ?? "",
     e.rulesetId ?? null, e.description || null, e.kind ?? null, e.matchIndex ?? 0,

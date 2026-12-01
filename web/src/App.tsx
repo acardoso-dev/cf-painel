@@ -5,6 +5,7 @@ import {
 import {
   ArrowsClockwiseIcon, ChartBarIcon, FilePdfIcon, ClockCounterClockwiseIcon, CodeIcon, CrosshairIcon, TargetIcon, PresentationChartIcon, DatabaseIcon, GearSixIcon, GraphIcon, HeartbeatIcon, ListMagnifyingGlassIcon, ListChecksIcon, MagnifyingGlassIcon, PulseIcon, ShieldWarningIcon, SirenIcon, SparkleIcon, TreeStructureIcon, UserFocusIcon, GaugeIcon, ShieldCheckeredIcon, SlidersHorizontalIcon, TableIcon, GlobeHemisphereWestIcon, GlobeIcon, LockKeyIcon, MoonIcon, ShieldCheckIcon, SignOutIcon, SunIcon, UploadSimpleIcon, WarningCircleIcon,
 } from "@phosphor-icons/react";
+import { GlobalSearch } from "./GlobalSearch";
 import { ago, api, fmtN, logout, markFresh, setMe as setMeStore, type Filters, type Me, type Zone } from "./lib";
 import { Overview } from "./Overview";
 import { Events } from "./Events";
@@ -200,6 +201,8 @@ function Panel() {
   const selectZone = (id: string) => { setZoneId(id); setFilters({}); setPage("zone"); };
   const goEvents = (f: Filters, h?: number) => { if (h) setHours(h); setFilters((cur) => ({ ...cur, ...f })); setTab("events"); };
   const investigate = (ip: string) => { setInvestigateIp(ip); setTab("ip"); };
+  // Busca global: abre a zona onde o termo apareceu, já filtrada.
+  const openFromSearch = (id: string, f: Filters, h: number) => { setZoneId(id); setPage("zone"); setHours(h); setFilters(f); setTab("events"); };
 
   async function sync(scope: "all" | "zone") {
     setSyncing(true);
@@ -226,6 +229,9 @@ function Panel() {
         <Sidebar.Header>
           <SidebarBrand />
         </Sidebar.Header>
+        <GlobalSearch onOpen={openFromSearch}
+          onInvestigate={(id, ip) => { setZoneId(id); setPage("zone"); setInvestigateIp(ip); setTab("ip"); }}
+          onIncident={(id) => { setZoneId(id); setPage("zone"); setTab("incidents"); }} />
         <Sidebar.Content>
           <Sidebar.Group>
             <Sidebar.GroupLabel>{tr("Domínios")}</Sidebar.GroupLabel>

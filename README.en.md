@@ -40,6 +40,13 @@ Screenshots with fictional data (domain `exemplo.com.br`), taken in the Portugue
 
 ### Monitoring
 
+**Global search**: the box at the top of the sidebar looks for IP, ASN, path, host, rule, Ray ID, user agent and country across all domains (Enter). Results show which domains it appeared in, the latest events and related incidents; clicking opens the domain already filtered.
+
+![Global search](docs/img/busca-global.png)
+
+![Global search: destination](docs/img/busca-global-destino.png)
+
+
 **Table filters**: tables get Sentinel-style chips ("Field: Any ✕") with multi-value selection, list search and "Add filter". In WAF events the filter runs on the server (action, service, country, host, method); in the other tables it applies to columns with few repeated values.
 
 

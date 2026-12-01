@@ -2337,4 +2337,9 @@ export const EN: Record<string, string> = {
   "Maiores envios (POST, PUT, PATCH)": "Largest uploads (POST, PUT, PATCH)",
   "Corpo grande enviado ao site: upload abusivo ou carga de ataque volumosa. Mostra o tamanho, não o conteúdo.": "Large bodies sent to the site: abusive upload or bulky attack payload. Shows size, not content.",
   "Valores estimados por amostragem da Cloudflare. Os sinais usam limites fixos (25% da banda, 256 KB enviados por requisição, 5 MB de resposta por requisição) e servem para olhar primeiro onde há desvio.": "Values are estimated from Cloudflare sampling. Signals use fixed thresholds (25% of bandwidth, 256 KB uploaded per request, 5 MB response per request) and are meant to show where to look first.",
+  "Tráfego e desempenho": "Traffic and performance",
+  "Como o site está sendo usado: saúde da origem, abuso em login e consumo de banda.": "How the site is being used: origin health, login abuse and bandwidth use.",
+  "Desempenho e origem": "Performance and origin",
+  "Login e abuso": "Login and abuse",
+  "Banda e volume": "Bandwidth and volume",
 };

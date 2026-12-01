@@ -77,3 +77,7 @@ Estado de cada ideia: **protótipo** (já funciona no ambiente de dev, aguardand
 **Por que ficou fora dos Eventos:** `security_events` só guarda o que o WAF registrou; tráfego normal e volumoso não aparece lá e não há coluna de bytes.
 **Pendente para validar:** rodar as 5 consultas contra a API real (nomes de campos como `clientCountryName` e ordenação por `sum_edgeRequestBytes`) e ajustar limites com o tráfego real. Zonas de planos menores podem não expor todos os campos.
 **Próximo:** ligar um alerta de banda (hora acima de 3x a mediana ou um IP com mais de 50% da banda) e abrir a Investigação de IP a partir da linha; bytes por IP dentro do incidente.
+
+## 15. Tela única "Tráfego e desempenho"
+**Feito:** os itens do menu "Origem e desempenho", "Login e NOC" e "Consumo e volumetria" viraram uma tela só, com três abas: Desempenho e origem, Login e abuso, Banda e volume. A aba escolhida é lembrada na sessão. Nenhuma consulta mudou, só a navegação (`web/src/TrafficHub.tsx`).
+**Próximo:** período único para as três abas (hoje só a primeira usa o seletor do topo) e atalho de uma aba para a outra a partir de um IP.

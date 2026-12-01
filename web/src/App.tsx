@@ -19,7 +19,6 @@ import { Hunting } from "./Hunting";
 import { Targets } from "./Targets";
 import { Executive } from "./Executive";
 import { Investigate } from "./Investigate";
-import { Traffic } from "./Traffic";
 import { Timeline } from "./Timeline";
 import { AttackGraph } from "./AttackGraph";
 import { WorldMap } from "./WorldMap";
@@ -31,13 +30,12 @@ import { Posture } from "./Posture";
 import { Reports } from "./Reports";
 import { SocPage } from "./Soc";
 import { TrustedPage } from "./Trusted";
-import { Noc } from "./Noc";
-import { Volume } from "./Volume";
+import { TrafficHub } from "./TrafficHub";
 import { Explorer } from "./Explorer";
 import { ImportPage } from "./Import";
 import { tr, getLang, setLang } from "./i18n";
 
-type Tab = "executive" | "targets" | "trusted" | "soc" | "reports" | "overview" | "incidents" | "advanced" | "events" | "timeline" | "map" | "graph" | "actions" | "hunting" | "explorer" | "ip" | "traffic" | "rules" | "dns" | "settings" | "posture" | "noc" | "volume" | "health";
+type Tab = "executive" | "targets" | "trusted" | "soc" | "reports" | "overview" | "incidents" | "advanced" | "events" | "timeline" | "map" | "graph" | "actions" | "hunting" | "explorer" | "ip" | "traffic" | "rules" | "dns" | "settings" | "posture" | "health";
 type Mod = { value: Tab; label: string; icon: React.ElementType };
 const MODULE_GROUPS: { label: string; items: Mod[] }[] = [
   { label: tr("Monitoramento"), items: [
@@ -63,9 +61,7 @@ const MODULE_GROUPS: { label: string; items: Mod[] }[] = [
     { value: "advanced", label: tr("Recursos avançados"), icon: SparkleIcon },
   ] },
   { label: tr("Proteção e infraestrutura"), items: [
-    { value: "traffic", label: tr("Origem e desempenho"), icon: PulseIcon },
-    { value: "noc", label: tr("Login e NOC"), icon: GaugeIcon },
-    { value: "volume", label: tr("Consumo e volumetria"), icon: ChartBarIcon },
+    { value: "traffic", label: tr("Tráfego e desempenho"), icon: PulseIcon },
     { value: "rules", label: tr("Configuração de regras"), icon: ShieldWarningIcon },
     { value: "dns", label: tr("DNS"), icon: DatabaseIcon },
     { value: "settings", label: tr("Configurações"), icon: SlidersHorizontalIcon },
@@ -165,7 +161,7 @@ function Panel() {
   const analyst = role?.role !== "viewer";
   const groups = useMemo(() => MODULE_GROUPS.map((g) => ({ ...g, items: g.items.filter((t) => t.value !== "health" || analyst) })), [analyst]);
   // Zona importada por CSV: sem API da Cloudflare, então ficam de fora as telas que dependem dela.
-  const CF_ONLY: Tab[] = ["traffic", "noc", "volume", "rules", "dns", "settings", "posture", "advanced"];
+  const CF_ONLY: Tab[] = ["traffic", "rules", "dns", "settings", "posture", "advanced"];
 
   useEffect(() => {
     const onExpired = () => setExpired(true);
@@ -389,15 +385,13 @@ function Panel() {
                 {tab === "trusted" && <TrustedPage canEdit={role?.scope === "all"} />}
                 {tab === "soc" && <SocPage zoneId={zone.id} />}
                 {tab === "reports" && <Reports zoneId={zone.id} zoneName={zone.name} />}
-                {tab === "traffic" && <Traffic zoneId={zone.id} hours={hours} dark={dark} />}
+                {tab === "traffic" && <TrafficHub zoneId={zone.id} zoneName={zone.name} hours={hours} dark={dark} />}
                 {tab === "health" && analyst && <Health dark={dark} />}
                 {tab === "advanced" && <Advanced zoneId={zone.id} hours={hours} plan={zone.plan} />}
                 {tab === "rules" && <Rules zoneId={zone.id} onFilter={goEvents} />}
                 {tab === "dns" && <Dns zoneId={zone.id} />}
                 {tab === "settings" && <Settings zoneId={zone.id} />}
                 {tab === "posture" && <Posture zoneId={zone.id} />}
-                {tab === "noc" && <Noc zoneId={zone.id} zoneName={zone.name} />}
-                {tab === "volume" && <Volume zoneId={zone.id} />}
               </div>
 
               <footer className="flex items-center gap-2 pt-4 text-kumo-subtle">

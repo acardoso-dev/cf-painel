@@ -7,6 +7,7 @@ import { ActionBadge, BarList, DataTable, ErrorBanner, IpLink, Kpi, Loading, Mon
 import { ActionTimeline } from "./charts";
 import { Timeline } from "./Timeline";
 import { IntelCard } from "./IntelCard";
+import { RepLine } from "./Reputation";
 import { TrustedBadge } from "./Trusted";
 import { tr } from "./i18n";
 
@@ -94,6 +95,7 @@ function IpView({ ip, hours, dark, onInvestigate, zoneId, zoneName }: { ip: stri
         </LayerCard.Primary>
       </LayerCard>
 
+      <RepLine ip={ip} />
       <IntelCard ip={ip} knownAsn={s.asn} />
 
       {!s.events ? (

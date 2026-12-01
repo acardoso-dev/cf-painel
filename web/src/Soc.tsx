@@ -184,6 +184,18 @@ function Iocs() {
 function Detection({ zoneId }: { zoneId: string }) {
   return (
     <div className="flex flex-col gap-4">
+      <Section title={tr("Linha de base (mesma hora, 14 dias)")} description={tr("Compara as últimas 3 horas com as mesmas horas dos 14 dias anteriores (mediana). Evita alarme falso por sazonalidade diária.")}>
+        <Optional<{ found: { zone: string; current: number; median: number; threshold: number; ratio: number; samples: number }[] }> path="/api/soc/baseline">
+          {(d) => <DataTable rows={d.found} empty={tr("Nenhuma zona fora da linha de base.")} cols={[
+            { key: "zone", label: tr("Zona") },
+            { key: "current", label: tr("Últimas 3 h"), num: true },
+            { key: "median", label: tr("Normal (mediana)"), num: true },
+            { key: "threshold", label: tr("Limite"), num: true },
+            { key: "ratio", label: tr("Vezes o normal"), num: true, render: (r) => <Badge variant={r.ratio >= 5 ? "red" : "orange"}>{r.ratio}x</Badge> },
+            { key: "samples", label: tr("Dias comparados"), num: true },
+          ]} />}
+        </Optional>
+      </Section>
       <Section title={tr("Anomalias (24 h x 24 h anteriores)")} description={tr("Volume 3x maior por host, país ou ASN e ASN nunca visto em caminhos administrativos.")}>
         <Optional<{ found: { zone: string; kind: string; dim: string; key: string; current: number; previous: number; ratio: number | null }[] }> path="/api/soc/anomalies">
           {(d) => <DataTable rows={d.found} empty={tr("Nenhuma anomalia.")} cols={[

@@ -4,7 +4,7 @@ import { findTrusted } from "../../shared/trusted";
 import { useTrusted } from "./Trusted";
 import { SimulateInline } from "./Soc";
 import { useEffect, useState, type ReactNode } from "react";
-import { Banner, Button, Dialog, Input, Select, Switch, Text, useKumoToastManager } from "@cloudflare/kumo";
+import { Badge, Banner, Button, Dialog, Input, Select, Switch, Text, useKumoToastManager } from "@cloudflare/kumo";
 import { PlusIcon, TrashIcon, WarningIcon } from "@phosphor-icons/react";
 import { api, markFresh } from "./lib";
 import { useAnalyst } from "./ui";
@@ -336,5 +336,53 @@ export function WriteHint() {
       {!analyst ? tr("Somente leitura: seu perfil não permite alterações.") :
         tr("Edição na Cloudflare desligada (ALLOW_WRITE no wrangler.toml). Veja Configurações do painel → Edição na Cloudflare.")}
     </Text>
+  );
+}
+
+interface PlanRow { ip: string; status: "ok" | "exists" | "trusted" | "invalid"; reason?: string }
+const PLAN_LABEL: Record<PlanRow["status"], string> = { ok: tr("Será bloqueado"), exists: tr("Já bloqueado"), trusted: tr("Confiável (recusado)"), invalid: tr("Inválido") };
+
+/** Bloqueia de uma vez os IPs de um incidente: mostra a prévia (o que será criado, o que já existe, o que é confiável) antes de confirmar. */
+export function BulkBlockDialog({ open, onOpenChange, zoneId, zoneName, ips, incidentId, onDone }: {
+  open: boolean; onOpenChange: (o: boolean) => void; zoneId: string; zoneName?: string; ips: string[]; incidentId: number; onDone?: () => void;
+}) {
+  const write = useWrite();
+  const [plan, setPlan] = useState<PlanRow[] | null>(null);
+  const [err, setErr] = useState<string | null>(null);
+  const [hours, setHours] = useState("24");
+  useEffect(() => {
+    if (!open) return;
+    setPlan(null); setErr(null); setHours("24");
+    api<{ plan: PlanRow[] }>(`/api/zones/${zoneId}/write/ip-rules-bulk`, {
+      method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ ips, dry_run: true }),
+    }).then((r) => setPlan(r.plan)).catch((e) => setErr((e as Error).message));
+  }, [open]); // eslint-disable-line react-hooks/exhaustive-deps
+  const ok = plan?.filter((p) => p.status === "ok").length ?? 0;
+  return (
+    <Confirm open={open} onOpenChange={onOpenChange} wide danger confirmLabel={tr("Bloquear {0} IP(s)", [ok])}
+      title={tr("Bloquear os IPs do incidente #{0}{1}", [incidentId, zoneName ? ` · ${zoneName}` : ""])}
+      onConfirm={async () => {
+        if (!ok) throw new Error(tr("Nenhum IP elegível para bloquear."));
+        await write(`/api/zones/${zoneId}/write/ip-rules-bulk`, "POST", {
+          ips, mode: "block", notes: `Incidente #${incidentId}`, incident_id: incidentId, expires_hours: hours === "0" ? null : Number(hours),
+        });
+        onDone?.();
+      }}>
+      {err && <Banner variant="alert" icon={<WarningIcon weight="fill" />} title={tr("Não foi possível montar a prévia")} description={err} />}
+      {!plan && !err && <Text variant="secondary" size="sm">{tr("Montando a prévia…")}</Text>}
+      {plan && (
+        <div className="max-h-64 overflow-y-auto rounded border border-kumo-hairline">
+          {plan.map((p) => (
+            <div key={p.ip} className="flex items-center gap-3 border-b border-kumo-hairline px-3 py-1.5 last:border-b-0">
+              <span className="font-mono">{p.ip}</span>
+              <Badge variant={p.status === "ok" ? "red" : p.status === "invalid" ? "orange" : "neutral"}>{PLAN_LABEL[p.status]}</Badge>
+              {p.reason && p.status !== "ok" && <span className="truncate text-xs text-kumo-subtle" title={p.reason}>{p.reason}</span>}
+            </div>
+          ))}
+        </div>
+      )}
+      <Select label={tr("Validade")} value={hours} onValueChange={(v) => setHours(String(v))}
+        items={{ "1": "1 hora", "24": tr("24 horas"), "168": tr("7 dias"), "720": tr("30 dias"), "0": tr("Sem validade") }} />
+    </Confirm>
   );
 }

@@ -18,14 +18,15 @@ import { exposureView, scanZone } from "./exposure";
 import { authAbuseReport, nocSnapshot } from "./noc";
 import { fetchAudit } from "./cfaudit";
 import { alertsView, saveAlertCfg, testAlert } from "./alerts";
-import { auditLog, createIpRule, createWafRule, previewWafRule, deleteIpRule, deleteWafRule, updateDns, updateSetting, updateWafRule, writeCatalog } from "./write";
+import { reputationFor } from "./reputation";
+import { auditLog, bulkIpRules, createIpRule, createWafRule, previewWafRule, deleteIpRule, deleteWafRule, updateDns, updateSetting, updateWafRule, writeCatalog } from "./write";
 import { correlateAll, incidentDetail, listIncidents, sankeyReport, setVerdict, updateIncident } from "./incidents";
 import { addIocs, deleteIoc, listIocs, mitreHeatmap, navigatorLayer, parseIocText, playbook, retroHunt, simulateImpact, socMetrics, togglePlaybookStep } from "./soc";
 import { addTrusted, deleteTrusted, importTrusted, listTrusted, trustedCsv, updateTrusted } from "./trusted";
 import { activityCsv, activityRows, activityUsers, logActivity } from "./activity";
 import { aiUsage } from "./aiguard";
 import { decodeAll } from "./decoder";
-import { accessLogins, aiSummary, anomalies, pageShield, probeHistory, runProbes, wafCoverage } from "./detect";
+import { accessLogins, aiSummary, anomalies, baselineAnomalies, pageShield, probeHistory, runProbes, wafCoverage } from "./detect";
 import { buildIncidentPdf, listIncidentFiles, snapshotEvidence } from "./respond";
 import { tr, getLang } from "./i18n";
 import { isImportedZone } from "./imported";
@@ -90,7 +91,7 @@ function eventFilter(zoneId: string, p: URLSearchParams) {
 
 export async function handleApi(req: Request, env: Env, ctx: ExecutionContext, who: Principal): Promise<Response> {
   const path = new URL(req.url).pathname;
-  const ttl = /^\/api\/(incidents|config|audit|write|alerts|cf-audit|intel|reports|settings|artifacts|trusted|activity|soc|import|search)/.test(path) || path.includes("/write/") || path.includes("/explore/saved") ? 0
+  const ttl = /^\/api\/(incidents|config|audit|write|alerts|cf-audit|intel|reports|settings|artifacts|trusted|activity|soc|import|search|reputation)/.test(path) || path.includes("/write/") || path.includes("/explore/saved") ? 0
     : /\/(summary|hunting|targets|executive|actions|sankey|advanced|events\.csv|explore|explore\.csv|posture|noc|auth-abuse|timeline|graph|geo)$/.test(path) || path.startsWith("/api/ip/") ? TTL.report
     : path.endsWith("/traffic") ? TTL.live
     : path === "/api/me" || req.method !== "GET" ? 0 : TTL.list;
@@ -109,6 +110,12 @@ async function route(req: Request, env: Env, ctx: ExecutionContext, who: Princip
 
   // GET /api/me
   if (parts[0] === "me") return json({ email: who.email, role: who.role, scope: allZones ? "all" : "restricted" });
+
+  // GET /api/reputation?ips=a,b,c — Tor e categoria do ASN (nuvem/VPN) de até 50 IPs, sem chamar API externa paga.
+  if (parts[0] === "reputation" && parts.length === 1) {
+    const ips = (url.searchParams.get("ips") ?? "").split(",").filter((x) => /^[0-9a-fA-F:.]{3,45}$/.test(x.trim()));
+    return json({ items: await reputationFor(env, ips) });
+  }
 
   // GET /api/search?q=&hours= — busca global: IP, ASN, caminho, host, regra, Ray ID, user-agent ou país em todas as zonas visíveis.
   if (parts[0] === "search" && parts.length === 1) {
@@ -253,6 +260,7 @@ async function route(req: Request, env: Env, ctx: ExecutionContext, who: Princip
     if (sub === "pageshield" && req.method === "GET") return json(await pageShield(env, allowed, String(url.searchParams.get("zone_id") || "")));
     if (sub === "access" && req.method === "GET") return json(await accessLogins(env, allowed));
     if (sub === "anomalies" && req.method === "GET") return json(await anomalies(env, allowed));
+    if (sub === "baseline" && req.method === "GET") return json(await baselineAnomalies(env, allowed));
     if (sub === "probe" && req.method === "GET") return json(await probeHistory(env, allowed, String(url.searchParams.get("zone_id") || "")));
     if (sub === "probe" && req.method === "POST") { return json(await runProbes(env, allowed, String((await readJson()).zone_id || ""), who.email)); }
     if (sub === "ai.usage" && req.method === "GET") return json(await aiUsage(env, who.email));
@@ -504,6 +512,7 @@ async function route(req: Request, env: Env, ctx: ExecutionContext, who: Princip
   if (sub === "write") {
     requireAnalyst(who);
     const kind = parts[3], target = parts[4] || "";
+    if (kind === "ip-rules-bulk" && req.method === "POST") return json(await bulkIpRules(env, who, zoneId, await readJson()));
     if (kind === "ip-rules" && req.method === "POST") return json(await createIpRule(env, who, zoneId, await readJson()));
     if (kind === "ip-rules" && req.method === "DELETE" && target) return json(await deleteIpRule(env, who, zoneId, target));
     if (kind === "waf-rules" && req.method === "POST" && target === "preview") { try { return json(await previewWafRule(env, who, zoneId, await readJson())); } catch (e) { return json({ error: (e as Error).message }, 400); } }

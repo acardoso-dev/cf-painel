@@ -11,6 +11,7 @@
 import type { Env } from "./env";
 import { FLAG, MITIGATION_ACTIONS, sqlList } from "./hunting";
 import { tr } from "./i18n";
+import { toCsv } from "../shared/util";
 
 // ---------------------------------------------------------------- catálogo
 
@@ -430,12 +431,7 @@ export async function exploreCsv(env: Env, zoneId: string, o: ExploreOpts): Prom
   const cols = ["datetime", "ray_name", "action", "source", "rule_id", "description", "client_ip", "client_asn", "client_asn_desc",
     "country", "host", "method", "path", "query", "user_agent", "edge_status", "origin_status", "attack_score", "sqli_score",
     "xss_score", "rce_score", "bot_score", "ja4", "ip_class", "leaked_cred", "mitre", "hunt_match", "mitigated"];
-  const esc = (v: unknown) => {
-    let s = v == null ? "" : String(v);
-    if (/^[=+\-@\t\r]/.test(s)) s = "'" + s;
-    return `"${s.replace(/"/g, '""')}"`;
-  };
-  return [cols.join(","), ...r.results.map((row) => cols.map((c) => esc(row[c])).join(","))].join("\n");
+  return toCsv(cols, r.results);
 }
 
 // ---------------------------------------------------------------- consultas salvas

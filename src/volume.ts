@@ -2,13 +2,9 @@
 // Só leitura (GraphQL Analytics, httpRequestsAdaptiveGroups); nada é gravado no D1.
 
 import type { Env } from "./env";
-import { graphql } from "./cf";
+import { httpGroups as q } from "./cf";
 import { byteSpikes, flagVolume, type VolRow } from "../shared/volume";
 
-const q = (env: Env, zoneId: string, filter: Record<string, unknown>, body: string) =>
-  graphql<any>(env,
-    `query($z: string, $f: ZoneHttpRequestsAdaptiveGroupsFilter_InputObject) { viewer { zones(filter: { zoneTag: $z }) { ${body} } } }`,
-    { z: zoneId, f: filter }).then((d) => d?.viewer?.zones?.[0] ?? {});
 
 const SUMS = "count sum { edgeResponseBytes edgeRequestBytes }";
 const toRow = (key: string, r: any): VolRow => ({ key, requests: Number(r.count) || 0, respBytes: Number(r.sum?.edgeResponseBytes) || 0, reqBytes: Number(r.sum?.edgeRequestBytes) || 0 });

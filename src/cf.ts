@@ -150,6 +150,12 @@ export async function graphql<T>(env: Env, query: string, variables: Record<stri
   return body.data as T;
 }
 
+/** Consulta em httpRequestsAdaptiveGroups com o filtro `$f`; devolve o objeto da zona (ou {}). */
+export const httpGroups = (env: Env, zoneId: string, filter: Record<string, unknown>, body: string) =>
+  graphql<any>(env,
+    `query($z: string, $f: ZoneHttpRequestsAdaptiveGroupsFilter_InputObject) { viewer { zones(filter: { zoneTag: $z }) { ${body} } } }`,
+    { z: zoneId, f: filter }).then((d) => d?.viewer?.zones?.[0] ?? {});
+
 // ---------- Tipos usados ----------
 
 export interface Zone {

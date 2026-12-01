@@ -14,6 +14,7 @@ import { renderPdf } from "./pdf";
 import { loadBrand } from "../branding";
 import { artifactKey, newId, pruneReports, reportKey, saveFile, storageReady, type FileRow } from "../storage";
 import { maskText } from "./mask";
+import { htmlEscape } from "../../shared/util";
 import type { Kind, ReportModel } from "./types";
 
 const HOUR = 3600_000, DAY = 24 * HOUR;
@@ -202,7 +203,7 @@ function b64(bytes: Uint8Array) {
   for (let i = 0; i < bytes.length; i += 0x8000) s += String.fromCharCode(...bytes.subarray(i, i + 0x8000));
   return btoa(s);
 }
-const esc = (s: string) => s.replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]!));
+const esc = htmlEscape;
 
 /** Um PDF íntegro tem cabeçalho %PDF- e termina em %%EOF; anexo vazio ou truncado nunca deve sair por e-mail. */
 export function assertPdfBytes(bytes: Uint8Array) {

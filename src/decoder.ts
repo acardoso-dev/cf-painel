@@ -75,12 +75,6 @@ export function cidrInfo(s: string) {
   return { network: toIp4(net), broadcast: toIp4(bc), first: toIp4(b >= 31 ? net : net + 1), last: toIp4(b >= 31 ? bc : bc - 1), mask: toIp4(mask), size: 2 ** (32 - b), prefix: b };
 }
 
-export function ipInCidr(ip: string, cidr: string) {
-  const n = ip4(ip), c = cidrInfo(cidr);
-  if (n === null || !c) return false;
-  return n >= ip4(c.network)! && n <= ip4(c.broadcast)!;
-}
-
 export function decodeAll(input: string) {
   const s = String(input || "").trim();
   return { chain: decodeChain(s), jwt: decodeJwt(s), ua: /Mozilla|\/\d|bot|curl/i.test(s) ? parseUa(s) : null, cidr: /^[\d.]+(\/\d+)?$/.test(s) ? cidrInfo(s) : null };

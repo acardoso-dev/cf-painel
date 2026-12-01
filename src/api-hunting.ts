@@ -9,6 +9,7 @@ import {
   TECHNIQUES, THREAT_MASK, TACTICS, sqlList, uaTool,
 } from "./hunting";
 import { tr } from "./i18n";
+import { clampInt } from "../shared/util";
 
 const MIT = `e.action IN (${sqlList(MITIGATION_ACTIONS)})`;
 const BLK = `e.action IN (${sqlList(BLOCK_ACTIONS)})`;
@@ -19,10 +20,6 @@ const PASS = `e.action IN (${sqlList(PASS_ACTIONS)})`;
 const SUSP = `(COALESCE(e.hunt_flags,0) & ${THREAT_MASK}) > 0`;
 const ORIGIN_OK = "(e.origin_status BETWEEN 200 AND 299)";
 
-export const clampInt = (v: string | null, def: number, min: number, max: number) => {
-  const n = Number(v);
-  return Number.isFinite(n) && v !== null && v !== "" ? Math.min(Math.max(Math.floor(n), min), max) : def;
-};
 
 const since = (hours: number) => new Date(Date.now() - hours * 3600_000).toISOString();
 

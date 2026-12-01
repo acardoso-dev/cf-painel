@@ -32,6 +32,7 @@ import { tr, getLang } from "./i18n";
 import { isImportedZone } from "./imported";
 import { addImportZone, addRows, deleteBatchStep, deleteImportZoneStep, finishBatch, importOverview, renameImportZone, startBatch } from "./import";
 import { volumeReport } from "./volume";
+import { clampInt, toCsv } from "../shared/util";
 import { assertPdfBytes, buildReportModel, buildReportPdf, emailReport, loadReportCfg, persistReport, reportRateLimit, reportsView, saveReportCfg } from "./reports";
 import { brandingView, logoRow, MAX_LOGO_BYTES, removeLogo, setFont, uploadLogo } from "./branding";
 import { auditAccess, deleteFile, getRow, listReports, requireStorage, storageReady, streamFile, visibleTo } from "./storage";
@@ -45,10 +46,6 @@ const json = (data: unknown, status = 200) =>
     headers: { "Content-Type": "application/json; charset=utf-8", "Cache-Control": "no-store" },
   });
 
-const clampInt = (v: string | null, def: number, min: number, max: number) => {
-  const n = Number(v);
-  return Number.isFinite(n) && v !== null && v !== "" ? Math.min(Math.max(Math.floor(n), min), max) : def;
-};
 
 async function zoneExists(env: Env, zoneId: string) {
   return !!(await env.DB.prepare("SELECT 1 FROM zones WHERE id = ?").bind(zoneId).first());
@@ -717,12 +714,7 @@ async function route(req: Request, env: Env, ctx: ExecutionContext, who: Princip
       ).bind(...f.args).all<Record<string, unknown>>();
       const cols = ["datetime", "ray_name", "action", "source", "rule_id", "description", "client_ip", "client_asn",
         "country", "host", "method", "path", "query", "user_agent", "edge_status"];
-      const esc = (v: unknown) => {
-        let s = v == null ? "" : String(v);
-        if (/^[=+\-@\t\r]/.test(s)) s = "'" + s; // evita CSV injection no Excel
-        return `"${s.replace(/"/g, '""')}"`;
-      };
-      const body = [cols.join(","), ...r.results.map((row) => cols.map((c) => esc(row[c])).join(","))].join("\n");
+            const body = toCsv(cols, r.results);
       return new Response(body, {
         headers: {
           "Content-Type": "text/csv; charset=utf-8",

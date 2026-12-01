@@ -39,6 +39,9 @@ Capturas com dados fictícios (domínio `exemplo.com.br`). Os módulos ficam na 
 
 ### Monitoramento
 
+**Filtros nas tabelas**: as tabelas ganham chips no estilo do Sentinel ("Campo: Qualquer ✕"), com seleção múltipla de valores, busca na lista e "Adicionar filtro". Em Eventos WAF o filtro é aplicado no servidor (ação, serviço, país, host e método); nas demais tabelas, nas colunas com poucos valores repetidos.
+
+
 **Visão geral**: Eventos por período, ação, serviço, top IPs, regras, países, ASNs e fluxo origem → alvo → desfecho. Clicar em um item filtra os eventos.
 
 ![Visão geral](docs/img/visao-geral.png)

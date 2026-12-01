@@ -1,11 +1,12 @@
 import { TrustedBadge } from "./Trusted";
 import { DecodeInline } from "./Soc";
 import { useEffect, useState } from "react";
-import { Badge, Button, Dialog, Empty, InlineCopyText, Input, LayerCard, Pagination, Select, Table, Text } from "@cloudflare/kumo";
+import { Badge, Button, Dialog, Empty, InlineCopyText, Input, LayerCard, Pagination, Table, Text } from "@cloudflare/kumo";
 import { DownloadSimpleIcon, FunnelIcon, MagnifyingGlassIcon, ShieldCheckIcon, XIcon } from "@phosphor-icons/react";
 import { api, fmtDt, FILTER_LABELS, qs, type Filters, type SecEvent } from "./lib";
 import { ActionBadge, ErrorBanner, IpLink, Loading, Mono, useApi } from "./ui";
 import { tr } from "./i18n";
+import { FilterBar, type FilterSel } from "./filters";
 
 const PER_PAGE = 50;
 const ACTIONS = ["block", "managed_challenge", "challenge", "jschallenge", "log", "skip", "allow", "connectionClose"];
@@ -26,6 +27,29 @@ export function Events({
     ),
     [zoneId, hours, JSON.stringify(filters), page],
   );
+
+  // Opções dos chips (valores existentes no período, com contagem), vindas do resumo da zona.
+  const facets = useApi(
+    () => api<{ byAction: { key: string; n: number }[]; bySource: { key: string; n: number }[]; countries: { key: string; n: number }[]; hosts: { key: string; n: number }[] }>(
+      `/api/zones/${zoneId}/summary${qs({ hours })}`),
+    [zoneId, hours],
+  ).data;
+  const chipKeys = ["action", "source", "country", "host", "method"] as const;
+  const opt = (a?: { key: string; n: number }[]) => (a || []).map((x) => ({ value: String(x.key), n: x.n }));
+  const chipFields = [
+    { key: "action", label: tr("Ação"), options: opt(facets?.byAction).length ? opt(facets?.byAction) : ACTIONS.map((value) => ({ value })) },
+    { key: "source", label: tr("Serviço"), options: opt(facets?.bySource) },
+    { key: "country", label: tr("País"), options: opt(facets?.countries) },
+    { key: "host", label: "Host", options: opt(facets?.hosts) },
+    { key: "method", label: tr("Método"), options: ["GET", "POST", "PUT", "DELETE", "HEAD", "OPTIONS", "PATCH"].map((value) => ({ value })) },
+  ];
+  const chipSel: FilterSel = {};
+  for (const k of chipKeys) if (filters[k]) chipSel[k] = String(filters[k]).split(",").filter(Boolean);
+  const setChips = (v: FilterSel) => {
+    const next: Filters = { ...filters };
+    for (const k of chipKeys) { if (v[k]?.length) next[k] = v[k].join(","); else delete next[k]; }
+    setFilters(next);
+  };
 
   const apply = (patch: Filters = {}) => {
     const next: Filters = { ...filters, ...draft, ...patch };
@@ -53,24 +77,18 @@ export function Events({
         <div className="w-44">
           <Input size="sm" className="w-full" aria-label={tr("Path")} placeholder={tr("Path contém…")} value={draft.path} onChange={(e) => setDraft({ ...draft, path: e.target.value })} />
         </div>
-        <Select
-          aria-label={tr("Ação")}
-          size="sm"
-          className="w-48"
-          value={filters.action || "all"}
-          onValueChange={(v) => apply({ action: v && v !== "all" ? String(v) : "" })}
-          items={{ all: tr("Todas as ações"), ...Object.fromEntries(ACTIONS.map((a) => [a, a])) }}
-        />
         <Button type="submit" size="sm" variant="primary" icon={<MagnifyingGlassIcon />}>{tr("Filtrar")}</Button>
         <Button size="sm" variant="outline" icon={<DownloadSimpleIcon />} onClick={() => { window.location.href = csvHref; }}>
           {tr("CSV")}
         </Button>
       </form>
 
-      {Object.keys(filters).length > 0 && (
+      <FilterBar fields={chipFields} value={chipSel} onChange={setChips} />
+
+      {Object.keys(filters).filter((k) => !(chipKeys as readonly string[]).includes(k)).length > 0 && (
         <div className="flex flex-wrap items-center gap-2">
           <FunnelIcon className="text-kumo-subtle" />
-          {(Object.entries(filters) as [keyof Filters, string][]).map(([k, v]) => (
+          {(Object.entries(filters) as [keyof Filters, string][]).filter(([k]) => !(chipKeys as readonly string[]).includes(k)).map(([k, v]) => (
             <button key={k} type="button" onClick={() => remove(k)} className="cursor-pointer" title={tr("Remover filtro")}>
               <Badge variant="outline" icon={<XIcon />}>{`${FILTER_LABELS[k] || k}: ${v}`}</Badge>
             </button>

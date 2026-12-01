@@ -10,6 +10,7 @@ interface JwtPayload {
   aud: string | string[];
   iss: string;
   exp: number;
+  iat?: number;
   nbf?: number;
   email?: string;
   sub?: string;
@@ -48,7 +49,7 @@ async function getKeys(teamDomain: string, force = false): Promise<Map<string, C
   return keys;
 }
 
-export interface Identity { email: string; dev?: boolean }
+export interface Identity { email: string; dev?: boolean; /** epoch ms do "iat" do token (login no Access); ausente (dev) = Date.now() na resolução. */ sessionStart: number }
 
 export async function verifyAccess(req: Request, env: Env): Promise<Identity | null> {
   const url = new URL(req.url);
@@ -56,7 +57,7 @@ export async function verifyAccess(req: Request, env: Env): Promise<Identity | n
     env.DEV_BYPASS_ACCESS === "true" &&
     (url.hostname === "localhost" || url.hostname === "127.0.0.1")
   ) {
-    return { email: "dev@localhost", dev: true };
+    return { email: "dev@localhost", dev: true, sessionStart: Date.now() };
   }
 
   if (!env.ACCESS_TEAM_DOMAIN || !env.ACCESS_AUD || env.ACCESS_AUD.startsWith("COLE_AQUI")) {
@@ -104,7 +105,7 @@ export async function verifyAccess(req: Request, env: Env): Promise<Identity | n
   if (payload.exp < now - 30) return null;
   if (payload.nbf && payload.nbf > now + 30) return null;
 
-  return { email: payload.email ?? payload.common_name ?? payload.sub ?? "desconhecido" };
+  return { email: payload.email ?? payload.common_name ?? payload.sub ?? "desconhecido", sessionStart: (payload.iat ?? now) * 1000 };
 }
 
 /** JWT do Access enviado pela borda (cabeçalho) ou pelo navegador (cookie). */

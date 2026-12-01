@@ -52,13 +52,25 @@ export type Filters = Partial<Record<"action" | "source" | "ip" | "country" | "h
 let freshUntil = 0;
 export const markFresh = (ms = 20_000) => { freshUntil = Date.now() + ms; };
 
+// Status da sessão própria do painel (teto de 8h desde o login + 30min de ociosidade), por cima da
+// sessão do Access. Ver src/session.ts no Worker.
+export interface SessionInfo {
+  sessionStart: number; sessionExpiresAt: number; lastSeen: number; idleExpiresAt: number;
+  sessionExpired: boolean; idleExpired: boolean; limits: { sessionHours: number; idleMinutes: number };
+}
 // Papel do usuário (o Worker decide; aqui só esconde o que ele recusaria).
-export interface Me { email: string; role: "viewer" | "analyst"; scope: "all" | "restricted" }
+export interface Me { email: string; role: "viewer" | "analyst"; scope: "all" | "restricted"; session: SessionInfo }
 let me: Me | null = null;
 const meListeners = new Set<() => void>();
 export const setMe = (m: Me) => { me = m; meListeners.forEach((f) => f()); };
 export const subscribeMe = (f: () => void) => { meListeners.add(f); return () => { meListeners.delete(f); }; };
 export const getMe = () => me;
+
+let session: SessionInfo | null = null;
+const sessionListeners = new Set<() => void>();
+export const setSession = (s: SessionInfo) => { session = s; sessionListeners.forEach((f) => f()); };
+export const subscribeSession = (f: () => void) => { sessionListeners.add(f); return () => { sessionListeners.delete(f); }; };
+export const getSession = () => session;
 
 export async function api<T>(path: string, init: RequestInit = {}): Promise<T> {
   if (Date.now() < freshUntil && (!init.method || init.method === "GET")) path += (path.includes("?") ? "&" : "?") + "fresh=1";
@@ -73,8 +85,25 @@ export async function api<T>(path: string, init: RequestInit = {}): Promise<T> {
     throw new Error(tr("Sessão do Access expirada ou acesso negado. Entre novamente."));
   }
   const data = await res.json().catch(() => ({}));
+  if (res.status === 401 && (data as { code?: string }).code) {
+    // Teto de 8h ou 30min de ociosidade do próprio painel (não é o Access): ver SessionExpiredDialog.
+    window.dispatchEvent(new CustomEvent("panel:app-session-expired", { detail: (data as { code: string }).code }));
+    throw new Error((data as { error?: string }).error || tr("Sessão encerrada."));
+  }
   if (!res.ok) throw new Error((data as { error?: string }).error || `HTTP ${res.status}`);
+  // Toda chamada autenticada (fora /me e /session/renew) reinicia a ociosidade no Worker: reflete isso
+  // localmente na hora, sem esperar o próximo /api/me, para o relógio ficar em sincronia.
+  if (session && path !== "/api/me" && !path.startsWith("/api/session/renew")) {
+    setSession({ ...session, lastSeen: Date.now(), idleExpiresAt: Date.now() + session.limits.idleMinutes * 60_000 });
+  }
   return data as T;
+}
+
+/** Confirma presença após o aviso de ociosidade. Lança se as 8h totais já tiverem passado. */
+export async function renewSession(): Promise<SessionInfo> {
+  const r = await api<{ ok: true; session: SessionInfo }>("/api/session/renew", { method: "POST" });
+  setSession(r.session);
+  return r.session;
 }
 
 export const qs = (params: Record<string, string | number | undefined>) => {

@@ -37,6 +37,7 @@ import { clampInt, toCsv } from "../shared/util";
 import { assertPdfBytes, buildReportModel, buildReportPdf, emailReport, loadReportCfg, persistReport, reportRateLimit, reportsView, saveReportCfg } from "./reports";
 import { brandingView, logoRow, MAX_LOGO_BYTES, removeLogo, setFont, uploadLogo } from "./branding";
 import { auditAccess, deleteFile, getRow, listReports, requireStorage, storageReady, streamFile, visibleTo } from "./storage";
+import { renewIdle, sessionStatus, touchOrThrow, SessionExpired } from "./session";
 
 // TTL do cache de respostas (s). A coleta roda a cada 10 min, então 5 min não esconde nada relevante.
 const TTL = { report: 300, list: 60, live: 300 };
@@ -90,6 +91,14 @@ function eventFilter(zoneId: string, p: URLSearchParams) {
 
 export async function handleApi(req: Request, env: Env, ctx: ExecutionContext, who: Principal): Promise<Response> {
   const path = new URL(req.url).pathname;
+  // Sessão (8h) e ociosidade (30min): /me e /session/renew passam sempre, para o painel conseguir
+  // mostrar o status e permitir confirmar presença mesmo depois de expirado.
+  if (path !== "/api/me" && path !== "/api/session/renew") {
+    try { await touchOrThrow(env, who); } catch (e) {
+      if (e instanceof SessionExpired) return json({ error: e.message, code: e.code }, 401);
+      throw e;
+    }
+  }
   const ttl = /^\/api\/(incidents|config|audit|write|alerts|cf-audit|intel|reports|settings|artifacts|trusted|activity|soc|import|search|reputation)/.test(path) || path.includes("/write/") || path.includes("/explore/saved") ? 0
     : /\/(summary|hunting|targets|executive|actions|sankey|advanced|events\.csv|explore|explore\.csv|posture|noc|volume|dns-queries|turnstile|mail-auth|auth-abuse|timeline|graph|geo)$/.test(path) || path.startsWith("/api/ip/") ? TTL.report
     : path.endsWith("/traffic") ? TTL.live
@@ -108,7 +117,15 @@ async function route(req: Request, env: Env, ctx: ExecutionContext, who: Princip
   const allZones = allowed === null;
 
   // GET /api/me
-  if (parts[0] === "me") return json({ email: who.email, role: who.role, scope: allZones ? "all" : "restricted" });
+  if (parts[0] === "me") return json({ email: who.email, role: who.role, scope: allZones ? "all" : "restricted", session: await sessionStatus(env, who) });
+
+  // POST /api/session/renew — confirma presença após ociosidade (não funciona se as 8h já passaram).
+  if (parts[0] === "session" && parts[1] === "renew" && req.method === "POST") {
+    try { return json({ ok: true, session: await renewIdle(env, who) }); } catch (e) {
+      if (e instanceof SessionExpired) return json({ error: e.message, code: e.code }, 401);
+      throw e;
+    }
+  }
 
   // GET /api/reputation?ips=a,b,c — Tor e categoria do ASN (nuvem/VPN) de até 50 IPs, sem chamar API externa paga.
   if (parts[0] === "reputation" && parts.length === 1) {

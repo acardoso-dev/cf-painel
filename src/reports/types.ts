@@ -85,6 +85,7 @@ export interface ReportModel {
     headline: string;
     subline: string;
     attempts: Delta;
+    compare: { key: "events" | "mitigated" | "monitored" | "escaped" | "reached" | "ips"; delta: Delta }[];
     efficacy: { pct: number | null; prevPct: number | null };
     incidents: { total: number; open: number; resolved: number };
     response: { mttaMin: number | null; slaMin: number; breached: number };

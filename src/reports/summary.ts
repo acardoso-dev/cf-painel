@@ -60,6 +60,7 @@ export async function buildSummary(env: Env, m: Omit<ReportModel, "summary">, zo
       : status === "attention" ? tr("A proteção funcionou, mas {0} ponto(s) pedem decisão da equipe.", [pts])
       : tr("Há incidente crítico em aberto ou proteção abaixo do esperado: priorize a equipe de segurança."),
     attempts: e.totals.events,
+    compare: ((["events", "mitigated", "monitored", "escaped", "reached", "ips"] as const).map((key) => ({ key, delta: e.totals[key] }))),
     efficacy: { pct: eff.pct, prevPct: eff.prevPct },
     incidents: { total: e.incidents.total, open: e.incidents.open, resolved: Math.max(0, e.incidents.total - e.incidents.open) },
     response: { mttaMin: mtta, slaMin, breached },

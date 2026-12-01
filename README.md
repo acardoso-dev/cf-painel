@@ -45,6 +45,22 @@ Capturas com dados fictícios (domínio `exemplo.com.br`). Os módulos ficam na 
 
 ![Busca global: destino](docs/img/busca-global-destino.png)
 
+**Novidades em protótipo** (detalhes e planos em [docs/roadmap-evolucao.md](docs/roadmap-evolucao.md)):
+
+- **Bloqueio em lote** dos IPs de um incidente, com prévia, validade e auditoria.
+- **Reputação** dos IPs (Tor, nuvem, VPN) na tabela do incidente e na investigação.
+- **Linha de base**: aviso quando o volume das últimas 3 horas passa muito do normal das mesmas horas nos 14 dias anteriores.
+- **Alerta de SLA**: incidente grave sem responsável além da meta.
+- **Comparativo com o período anterior** no resumo executivo e atraso da coleta por domínio em Saúde da ingestão.
+- **Testes**: `npm test`.
+
+![Bloqueio em lote](docs/img/bloqueio-em-lote.png)
+
+![Linha de base](docs/img/linha-de-base.png)
+
+![Resumo executivo com comparativo](docs/img/resumo-comparativo.png)
+
+
 
 **Filtros nas tabelas**: as tabelas ganham chips no estilo do Sentinel ("Campo: Qualquer ✕"), com seleção múltipla de valores, busca na lista e "Adicionar filtro". Em Eventos WAF o filtro é aplicado no servidor (ação, serviço, país, host e método); nas demais tabelas, nas colunas com poucos valores repetidos.
 

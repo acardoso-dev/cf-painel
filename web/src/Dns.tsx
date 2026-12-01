@@ -35,6 +35,7 @@ import { api, fmtDt, fmtN, type DnsRecord } from "./lib";
 import { ErrorBanner, Kpi, Loading, Mono, useApi } from "./ui";
 import { tr } from "./i18n";
 import { FilterBar, type FilterSel } from "./filters";
+import { DnsQueries, MailAuth } from "./DnsInsights";
 
 export function Dns({ zoneId }: { zoneId: string }) {
   const [reload, setReload] = useState(0);
@@ -131,6 +132,8 @@ export function Dns({ zoneId }: { zoneId: string }) {
           )}
         </div>
       </LayerCard>
+      <MailAuth zoneId={zoneId} />
+      <DnsQueries zoneId={zoneId} />
     </div>
   );
 }

@@ -18,8 +18,10 @@ import { runScheduledReports } from "./reports";
 import { enforceStorage, flushUsage, getBudget, limits, Meter, meteredDb } from "./usage";
 
 const SECURITY_HEADERS: Record<string, string> = {
+  // script-src/connect-src liberam static.cloudflareinsights.com e cloudflareinsights.com: é o beacon do
+  // Cloudflare Web Analytics, que a própria Cloudflare injeta na página na borda da zona (fora do controle do Worker).
   "Content-Security-Policy":
-    "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src 'self' https://fonts.gstatic.com; img-src 'self' data: blob:; connect-src 'self'; frame-ancestors 'none'; base-uri 'none'; form-action 'self'",
+    "default-src 'self'; script-src 'self' https://static.cloudflareinsights.com; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src 'self' https://fonts.gstatic.com; img-src 'self' data: blob:; connect-src 'self' https://cloudflareinsights.com; frame-ancestors 'none'; base-uri 'none'; form-action 'self'",
   "X-Content-Type-Options": "nosniff",
   "Referrer-Policy": "no-referrer",
   "X-Frame-Options": "DENY",

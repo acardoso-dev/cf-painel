@@ -6,7 +6,7 @@ import { DownloadSimpleIcon, FunnelIcon, MagnifyingGlassIcon, ShieldCheckIcon, X
 import { api, fmtDt, FILTER_LABELS, qs, type Filters, type SecEvent } from "./lib";
 import { ActionBadge, ErrorBanner, IpLink, Loading, Mono, useApi } from "./ui";
 import { tr } from "./i18n";
-import { FilterBar, type FilterSel } from "./filters";
+import { FilterBar, SavedFilters, type FilterSel } from "./filters";
 
 const PER_PAGE = 50;
 const ACTIONS = ["block", "managed_challenge", "challenge", "jschallenge", "log", "skip", "allow", "connectionClose"];
@@ -83,7 +83,10 @@ export function Events({
         </Button>
       </form>
 
-      <FilterBar fields={chipFields} value={chipSel} onChange={setChips} />
+      <div className="flex flex-wrap items-center gap-2">
+        <FilterBar fields={chipFields} value={chipSel} onChange={setChips} />
+        <SavedFilters storageKey="events-filter-sets" current={filters} onApply={(v) => { setDraft({ q: v.q || "", ip: v.ip || "", path: v.path || "" }); setFilters(v); }} />
+      </div>
 
       {Object.keys(filters).filter((k) => !(chipKeys as readonly string[]).includes(k)).length > 0 && (
         <div className="flex flex-wrap items-center gap-2">

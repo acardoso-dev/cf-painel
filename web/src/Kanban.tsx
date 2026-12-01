@@ -3,7 +3,8 @@
 import { TrustedBadge } from "./Trusted";
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { Badge, Button, Select, Text, useKumoToastManager } from "@cloudflare/kumo";
-import { api, fmtN } from "./lib";
+import { api, fmtN, getMe } from "./lib";
+import { FilterBar, type FilterField, type FilterSel } from "./filters";
 import { useAnalyst } from "./ui";
 import { tr } from "./i18n";
 
@@ -75,6 +76,7 @@ export function KanbanBoard({ rows, slaMinutes, onOpen, onChanged }: { rows: KCa
   const [pending, setPending] = useState<{ id: number; title: string } | null>(null);
   const [cls, setCls] = useState("true_positive");
   const [busy, setBusy] = useState(false);
+  const [fsel, setFsel] = useState<FilterSel>({});
 
   const cardEls = useRef(new Map<number, HTMLElement>());
   const prevRects = useRef(new Map<number, DOMRect>());
@@ -91,12 +93,15 @@ export function KanbanBoard({ rows, slaMinutes, onOpen, onChanged }: { rows: KCa
   const cols = useMemo(() => {
     const by: Record<St, KCard[]> = { new: [], active: [], resolved: [] };
     for (const r0 of rows) {
+      if (fsel.severity?.length && !fsel.severity.includes(r0.severity)) continue;
+      if (fsel.assignee?.length && !fsel.assignee.includes(r0.assigned_to || "—")) continue;
+      if (fsel.kind?.length && !fsel.kind.includes(r0.kind)) continue;
       const r = override[r0.id] ? { ...r0, status: override[r0.id] } : r0;
       if (r.status === "resolved" && Date.parse(r.updated_at || r.last_seen) < week) continue;
       by[r.status].push(r);
     }
     return by;
-  }, [rows, override]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [rows, override, fsel]); // eslint-disable-line react-hooks/exhaustive-deps
   const signature = COLS.map((c) => cols[c.key].map((x) => x.id).join(",")).join("|");
 
   // FLIP: cada cartão desliza da posição antiga para a nova (o cartão solto parte de onde o ponteiro o deixou).
@@ -188,8 +193,26 @@ export function KanbanBoard({ rows, slaMinutes, onOpen, onChanged }: { rows: KCa
     el.animate([{ transform: `translate(${from.left - r.left}px, ${from.top - r.top}px) scale(1.02)` }, { transform: "none" }], { duration: 240, easing: "cubic-bezier(.2,.8,.2,1)" });
   };
 
+  const count = (f: (r: KCard) => string) => { const m = new Map<string, number>(); rows.forEach((r) => m.set(f(r), (m.get(f(r)) || 0) + 1)); return [...m.entries()].map(([value, n]) => ({ value, n })); };
+  const fields: FilterField[] = [
+    { key: "severity", label: tr("Severidade"), options: ["Crítica", "Alta", "Média", "Baixa"].map((value) => ({ value, label: tr(value), n: rows.filter((r) => r.severity === value).length })) },
+    { key: "assignee", label: tr("Responsável"), options: count((r) => r.assigned_to || "—").sort((a, b) => b.n - a.n) },
+    { key: "kind", label: tr("Tipo"), options: [{ value: "ip", label: tr("por IP") }, { value: "campaign", label: tr("Campanha") }] },
+  ];
+  const mine = getMe()?.email;
+  const take = async (id: number) => {
+    if (!mine) return;
+    try { await patch(id, { assigned_to: mine }); toast.add({ title: tr("Incidente atribuído a você") }); onChanged(); }
+    catch (e) { toast.add({ title: tr("Não foi possível atribuir"), description: (e as Error).message }); }
+  };
+
   return (
     <div className="flex flex-col gap-3">
+      <div className="flex flex-wrap items-center gap-2">
+        <FilterBar fields={fields} value={fsel} onChange={setFsel} />
+        {mine && <Button size="xs" variant={fsel.assignee?.includes(mine) ? "primary" : "ghost"}
+          onClick={() => setFsel(fsel.assignee?.includes(mine) ? { ...fsel, assignee: [] } : { ...fsel, assignee: [mine] })}>{tr("Meus incidentes")}</Button>}
+      </div>
       {pending && (
         <div className="flex flex-wrap items-end gap-3 rounded-lg border border-kumo-line p-3">
           <div className="min-w-0 flex-1"><Text size="sm" bold>{tr("Resolver incidente #{0}", [pending.id])}</Text><Text size="xs" variant="secondary">{pending.title}</Text></div>
@@ -217,7 +240,8 @@ export function KanbanBoard({ rows, slaMinutes, onOpen, onChanged }: { rows: KCa
                       opacity: dragging ? 0.35 : c.status === "resolved" ? 0.8 : 1, borderStyle: dragging ? "dashed" : undefined, transition: "opacity .15s" }}>
                     <CardBody c={c} slaMinutes={slaMinutes} />
                     {analyst && (
-                      <div className="mt-2" data-nodrag onClick={(e) => e.stopPropagation()}>
+                      <div className="mt-2 flex items-center gap-2" data-nodrag onClick={(e) => e.stopPropagation()}>
+                        {!c.assigned_to && mine && c.status !== "resolved" && <Button size="xs" variant="secondary" onClick={() => take(c.id)}>{tr("Assumir")}</Button>}
                         <Select aria-label={tr("Mover para")} size="xs" className="w-full" value={c.status} onValueChange={(v) => move(c.id, String(v) as St)}
                           items={{ new: tr("Novo"), active: tr("Em andamento"), resolved: tr("Resolvido") }} />
                       </div>

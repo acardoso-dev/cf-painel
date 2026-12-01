@@ -70,8 +70,29 @@ export function AttackGraph({ zoneId, hours, dark, onInvestigate }: { zoneId: st
   }, [data]);
   const [exp, setExp] = useState<{ d: GraphData | null; s: Set<string> }>({ d: null, s: new Set() });
   // Com foco em um IP/ASN o resultado já é pequeno: abre tudo.
-  const expanded = useMemo(() => (exp.d === data ? exp.s : new Set<string>(ip || asn ? info.kids.keys() : [])), [exp, data, info, ip, asn]);
-  const setExpanded = (s: Set<string>) => setExp({ d: data ?? null, s });
+  const storeKey = `graph-exp:${zoneId}`;
+  const expanded = useMemo(() => {
+    if (exp.d === data) return exp.s;
+    if (ip || asn) return new Set<string>(info.kids.keys());
+    // Lembra o que o usuário tinha aberto nesta zona (só ids que ainda existem no resultado atual).
+    try {
+      const saved: string[] = JSON.parse(sessionStorage.getItem(storeKey) || "[]");
+      return new Set(saved.filter((id) => info.kids.has(id)));
+    } catch { return new Set<string>(); }
+  }, [exp, data, info, ip, asn, storeKey]);
+  const setExpanded = (s: Set<string>) => {
+    setExp({ d: data ?? null, s });
+    try { sessionStorage.setItem(storeKey, JSON.stringify([...s])); } catch { /* storage indisponível: só não lembra */ }
+  };
+  // O IP mais perigoso (mais sinais de ataque; desempate por volume): abre a cadeia inteira dele.
+  const worst = useMemo(() => [...info.all.values()].filter((n) => n.kind === "ip").sort((a, b) => b.suspicious - a.suspicious || b.n - a.n)[0], [info]);
+  const openWorst = () => {
+    if (!worst) return;
+    const n = new Set<string>(), up = [worst.id], down = [worst.id];
+    while (up.length) for (const p of info.parents.get(up.pop()!) ?? []) if (!n.has(p)) { n.add(p); up.push(p); }
+    while (down.length) { const c = down.pop()!; if (info.kids.has(c) && !n.has(c)) { n.add(c); down.push(...(info.kids.get(c) ?? [])); } }
+    fitNext.current = true; setExpanded(n); setSel(worst.id);
+  };
   const toggle = (id: string) => { const n = new Set(expanded); if (n.has(id)) n.delete(id); else n.add(id); setExpanded(n); };
   const reveal = (id: string) => { // abre todos os ancestrais para o nó ficar visível
     const n = new Set(expanded), q = [id];
@@ -161,6 +182,7 @@ export function AttackGraph({ zoneId, hours, dark, onInvestigate }: { zoneId: st
         <Button type="submit" size="sm" variant="primary" icon={<MagnifyingGlassIcon />}>{tr("Aplicar")}</Button>
         {(ip || asn) && <Button type="button" size="sm" variant="ghost" icon={<XIcon />} onClick={() => { setIp(""); setAsn(""); setDIp(""); setDAsn(""); }}>{tr("Limpar")}</Button>}
         <div className="ml-auto flex items-center gap-1">
+          <Button size="sm" variant="secondary" disabled={!worst} onClick={openWorst}>{tr("Abrir o mais perigoso")}</Button>
           <Button size="sm" variant="secondary" icon={<PlusSquareIcon />} disabled={!expandable || allExpanded}
             onClick={() => { fitNext.current = true; setExpanded(new Set(info.kids.keys())); }}>{tr("Expandir tudo")}</Button>
           <Button size="sm" variant="secondary" icon={<MinusSquareIcon />} disabled={expanded.size === 0}

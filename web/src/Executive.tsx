@@ -10,7 +10,7 @@ import { tr } from "./i18n";
 
 interface Delta { cur: number; prev: number; pct: number | null }
 interface Summary {
-  status: "ok" | "attention" | "critical"; headline: string; subline: string; attempts: Delta;
+  status: "ok" | "attention" | "critical"; headline: string; subline: string; attempts: Delta; compare?: { key: string; delta: Delta }[];
   efficacy: { pct: number | null; prevPct: number | null }; incidents: { total: number; open: number; resolved: number };
   response: { mttaMin: number | null; slaMin: number; breached: number };
   attention: { level: "alert" | "warn" | "ok"; title: string; detail: string }[];
@@ -29,6 +29,10 @@ const LEVEL: Record<string, { bg: string; fg: string; mark: string }> = {
   warn: { bg: "rgba(246,130,31,.18)", fg: "#fb923c", mark: "!" },
   ok: { bg: "rgba(34,197,94,.18)", fg: "#4ade80", mark: "✓" },
 };
+
+const CMP_LABEL: Record<string, string> = { events: "Tentativas de ataque", mitigated: "Barradas", monitored: "Só monitoradas", escaped: "Chegaram sem bloqueio", reached: "Suspeitas que chegaram ao site", ips: "IPs distintos" };
+// Para "chegaram sem bloqueio" e "suspeitas", subir é ruim; para "barradas", subir é neutro (mais ataques).
+const BAD_UP = new Set(["escaped", "reached", "events", "ips"]);
 
 const pctTxt = (v: number | null) => (v === null ? "—" : `${v.toLocaleString(undefined, { maximumFractionDigits: 1 })}%`);
 
@@ -99,6 +103,31 @@ export function Executive() {
             <Card label={tr("Tempo até a primeira resposta")} value={s.response.mttaMin === null ? "—" : tr("{0} min", [s.response.mttaMin])}
               sub={slaOk === null ? tr("meta: {0} min", [s.response.slaMin]) : slaOk ? tr("meta {0} min: dentro", [s.response.slaMin]) : tr("meta {0} min: fora", [s.response.slaMin])} subTone={slaOk === false ? "bad" : slaOk ? "good" : "mute"} />
           </div>
+          {s.compare && (
+            <Section title={tr("Comparativo com o período anterior")} description={tr("{0} contra {1}", [data.meta.periodLabel, data.meta.prevLabel])}>
+              <div className="overflow-x-auto p-4">
+                <table className="w-full text-sm">
+                  <thead><tr className="text-left text-xs text-kumo-subtle"><th className="py-1 font-medium">{tr("Indicador")}</th><th className="py-1 text-right font-medium">{tr("Agora")}</th><th className="py-1 text-right font-medium">{tr("Antes")}</th><th className="py-1 text-right font-medium">{tr("Variação")}</th></tr></thead>
+                  <tbody>
+                    {s.compare.map((c) => {
+                      const up = c.delta.pct !== null && c.delta.pct > 0, down = c.delta.pct !== null && c.delta.pct < 0;
+                      const bad = BAD_UP.has(c.key) ? up : false, good = BAD_UP.has(c.key) ? down : false;
+                      return (
+                        <tr key={c.key} className="border-t border-kumo-line">
+                          <td className="py-2">{tr(CMP_LABEL[c.key] ?? c.key)}</td>
+                          <td className="py-2 text-right tabular-nums">{fmtN(c.delta.cur)}</td>
+                          <td className="py-2 text-right tabular-nums text-kumo-subtle">{fmtN(c.delta.prev)}</td>
+                          <td className="py-2 text-right tabular-nums" style={{ color: bad ? "#f87171" : good ? "#4ade80" : undefined }}>
+                            {c.delta.pct === null ? "—" : `${up ? "▲" : down ? "▼" : "="} ${Math.abs(c.delta.pct).toFixed(0)}%`}
+                          </td>
+                        </tr>
+                      );
+                    })}
+                  </tbody>
+                </table>
+              </div>
+            </Section>
+          )}
           <div className="grid gap-4 lg:grid-cols-3">
             <div className="lg:col-span-2"><Section title={tr("Evolução das tentativas de ataque")} description={tr("por dia: verde = barradas, vermelho = chegaram sem bloqueio")}><div className="p-4"><Bars daily={data.daily} /></div></Section></div>
             <Section title={tr("De onde vêm as tentativas")}>

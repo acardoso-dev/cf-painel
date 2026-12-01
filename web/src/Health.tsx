@@ -40,6 +40,7 @@ function meterTone(p: number) {
 
 export function Health({ dark }: { dark: boolean }) {
   const { data, error, loading } = useApi(() => api<HealthData>("/api/health"), []);
+  const { data: ai } = useApi(() => api<{ limits: { neurons: number | null }; used: { neurons: number; calls: number; blocked: number } }>("/api/soc/ai.usage").catch(() => null), []);
 
   const charts = useMemo(() => {
     if (!data) return null;
@@ -103,6 +104,7 @@ export function Health({ dark }: { dark: boolean }) {
           <Badge variant="neutral">{fmtN(b.usage.events_in)} {tr("eventos gravados hoje")}</Badge>
           {b.usage.events_skipped > 0 && <Badge variant="warning">{fmtN(b.usage.events_skipped)} {tr("descartados (modo econômico)")}</Badge>}
           {b.usage.events_deleted > 0 && <Badge variant="neutral">{fmtN(b.usage.events_deleted)} {tr("removidos pela limpeza")}</Badge>}
+          {ai && <Badge variant={ai.limits.neurons && ai.used.neurons / ai.limits.neurons > 0.85 ? "warning" : "neutral"}>{tr("Workers AI hoje:")} {fmtN(Math.round(ai.used.neurons))} neurons · {fmtN(ai.used.calls)} {tr("chamadas")}{ai.used.blocked > 0 ? ` · ${ai.used.blocked} ${tr("bloqueadas")}` : ""}</Badge>}
           <Badge variant="outline">{fmtN(b.usage.d1_queries)} {tr("consultas ·")} {fmtN(b.usage.api_calls)} {tr("chamadas à API")}</Badge>
         </div>
         {b.usage.notes && <div className="mt-3"><Text variant="secondary" size="sm">{tr("Última nota:")} {tx(b.usage.notes)}</Text></div>}
@@ -135,6 +137,7 @@ export function Health({ dark }: { dark: boolean }) {
               : stale(z.events_last_run, 40) ? <Badge variant="warning" appearance="dot">{tr("atrasada")}</Badge>
               : <Badge variant="success" appearance="dot">{tr("ok")}</Badge> },
             { key: "events_last_run", label: tr("Coleta de eventos"), render: (z) => ago(z.events_last_run) },
+            { key: "lag", label: tr("Atraso da coleta"), render: (z) => { const m = z.events_last_ts ? Math.round((Date.now() - Date.parse(z.events_last_ts)) / 60000) : null; return m === null ? <Badge variant="neutral">—</Badge> : <Badge variant={m > 180 ? "error" : m > 60 ? "warning" : "success"}>{m < 60 ? `${m} min` : `${Math.round(m / 60)} h`}</Badge>; } },
             { key: "events_last_ts", label: tr("Eventos até"), render: (z) => <span className="whitespace-nowrap">{fmtDt(z.events_last_ts)}</span> },
             { key: "config_last_run", label: tr("Configuração"), render: (z) => ago(z.config_last_run) },
             { key: "last14d", label: tr("Gravados em 14 dias"), num: true, render: (z) => fmtN(z.last14d) },

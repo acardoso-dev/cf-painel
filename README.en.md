@@ -46,6 +46,21 @@ Screenshots with fictional data (domain `exemplo.com.br`), taken in the Portugue
 
 ![Global search: destination](docs/img/busca-global-destino.png)
 
+**New prototypes** (details and plans in [docs/roadmap-evolucao.md](docs/roadmap-evolucao.md), written in Portuguese):
+
+- **Bulk block** of an incident's IPs, with preview, expiry and audit.
+- **IP reputation** (Tor, cloud, VPN) in the incident table and IP investigation.
+- **Baseline**: flags when the last 3 hours are far above the same hours over the previous 14 days.
+- **SLA alert**: severe incident with no owner past the target.
+- **Previous-period comparison** in the executive summary and per-domain ingest lag in Ingest health.
+- **Tests**: `npm test`.
+
+![Bulk block](docs/img/bloqueio-em-lote.png)
+
+![Baseline](docs/img/linha-de-base.png)
+
+![Executive summary with comparison](docs/img/resumo-comparativo.png)
+
 
 **Table filters**: tables get Sentinel-style chips ("Field: Any ✕") with multi-value selection, list search and "Add filter". In WAF events the filter runs on the server (action, service, country, host, method); in the other tables it applies to columns with few repeated values.
 

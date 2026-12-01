@@ -17,6 +17,7 @@ interface AlertsData {
 
 const EVENT_PT: Record<string, [string, string]> = {
   incident: [tr("Incidente novo"), tr("Só incidentes da severidade mínima para cima.")],
+  sla: [tr("SLA de incidente estourado"), tr("Incidente Crítico ou Alto continua novo além do prazo de reconhecimento (padrão 30 min).")],
   write: [tr("Alteração feita pelo painel"), tr("Regras, DNS, configurações, acessos e a própria configuração de alertas.")],
   token: [tr("Token da Cloudflare"), tr("Expira em até 14 dias ou ficou inativo.")],
   ingest: [tr("Coleta parada"), tr("Uma zona ficou mais de 90 min sem coletar eventos, ou com erro.")],

@@ -93,6 +93,8 @@ export async function accessLogins(env: Env, allowed: string[] | null): Promise<
   }
 }
 
+import { baselineFlags } from "../shared/baseline";
+
 // ------------------------------------------------------------------ Anomalias
 export async function anomalies(env: Env, allowed: string[] | null, notifyNew = false) {
   const zs = await visible(env, allowed);
@@ -182,4 +184,18 @@ export async function probeHistory(env: Env, allowed: string[] | null, zoneId: s
   const enabled = env.ALLOW_PROBES === "true";
   const rows = (await env.DB.prepare("SELECT * FROM probe_results WHERE zone_id = ? ORDER BY at DESC, id LIMIT 60").bind(zoneId).all()).results;
   return enabled ? { available: true, results: rows } : { ...unavailable("config", tr("Recurso ausente: o teste de fumaça está desligado."), tr("Defina ALLOW_PROBES=true para habilitar.")), results: rows };
+}
+
+// ------------------------------------------------------------------ Linha de base (14 dias, mesma hora do dia)
+export async function baselineAnomalies(env: Env, allowed: string[] | null) {
+  const zs = await visible(env, allowed);
+  const ids = new Set(zs.map((z) => z.id));
+  const since = new Date(Date.now() - 15 * 86400_000).toISOString();
+  const rows = (await env.DB.prepare(
+    `SELECT zone_id, substr(datetime, 1, 13) AS hour, COUNT(*) AS n FROM security_events WHERE datetime >= ? GROUP BY zone_id, hour`,
+  ).bind(since).all<{ zone_id: string; hour: string; n: number }>()).results.filter((r) => ids.has(r.zone_id));
+  const names = new Map(zs.map((z) => [z.id, z.name]));
+  const found = baselineFlags(rows.map((r) => ({ zone: r.zone_id, hour: r.hour, n: r.n })), Date.now())
+    .map((f) => ({ ...f, zone_id: f.zone, zone: names.get(f.zone) ?? f.zone }));
+  return { windowHours: 3, days: 14, found };
 }

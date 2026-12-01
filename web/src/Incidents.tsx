@@ -11,7 +11,8 @@ import {
 import { ACTION_LABELS, actionClass, api, fmtDt, fmtN, qs, type ActionClass, type Filters } from "./lib";
 import { ActionBadge, DataTable, ErrorBanner, Heat, IpLink, Kpi, Loading, Mono, Section, SeverityBadge, pct, useAnalyst, useApi } from "./ui";
 import { MultiSeries, SankeyFlow, actionColor, type SankeyData } from "./charts";
-import { IpRuleDialog, useCanWrite } from "./write";
+import { RepBadge, useReputation } from "./Reputation";
+import { BulkBlockDialog, IpRuleDialog, useCanWrite } from "./write";
 import { tr } from "./i18n";
 
 interface Incident {
@@ -158,12 +159,14 @@ function IncidentPage({ id, dark, onBack, onOpen, onInvestigate, onFilter }: {
   const analyst = useAnalyst();
   const { can } = useCanWrite();
   const [block, setBlock] = useState<{ target: string; value: string } | null>(null);
+  const [bulk, setBulk] = useState(false);
   const [tab, setTab] = useState<PageTab>("story");
   const [reload, setReload] = useState(0);
   const [assignee, setAssignee] = useState<string | null>(null);
   const [comment, setComment] = useState("");
   const toasts = useKumoToastManager();
   const { data, error, loading } = useApi(() => api<Detail>(`/api/incidents/${id}`), [id, reload]);
+  const reps = useReputation(data?.evidence?.ips?.map((x: { value: string }) => x.value) ?? []);
 
   const timeline = useMemo(() => {
     if (!data) return { points: [], keys: [] as string[], colors: {} as Record<string, string> };
@@ -308,6 +311,7 @@ function IncidentPage({ id, dark, onBack, onOpen, onInvestigate, onFilter }: {
 
       {tab === "evidence" && (
         <>
+          <BulkBlockDialog open={bulk} onOpenChange={setBulk} zoneId={inc.zone_id} zoneName={inc.zone_name} ips={inc.ips.slice(0, 25)} incidentId={inc.id} onDone={() => setReload((n) => n + 1)} />
           <IpRuleDialog open={!!block} onOpenChange={(o) => !o && setBlock(null)} zoneId={inc.zone_id} zoneName={inc.zone_name}
             initial={block ? { ...block, notes: `Incidente #${inc.id}` } : undefined} incidentId={inc.id} onDone={() => setReload((n) => n + 1)} />
           <Section title={tr("Resposta sugerida")} description={can ? tr("Bloqueie direto daqui (fica no histórico do incidente) ou copie a expressão para uma custom rule.") : data.response.note}>
@@ -316,6 +320,7 @@ function IncidentPage({ id, dark, onBack, onOpen, onInvestigate, onFilter }: {
               {inc.ips.slice(0, 3).map((ip) => <Button key={ip} size="xs" variant="secondary" onClick={() => onInvestigate(ip)}>{tr("Investigar")} {ip}</Button>)}
               <Button size="xs" variant="ghost" onClick={() => onFilter(inc.kind === "ip" ? { ip: inc.ips[0] } : { asn: inc.asn || "" }, 168)}>{tr("Ver eventos (Go hunt)")}</Button>
               {can && inc.kind === "ip" && inc.ips[0] && <Button size="xs" variant="destructive" onClick={() => setBlock({ target: "ip", value: inc.ips[0] })}>{tr("Bloquear")} {inc.ips[0]}</Button>}
+              {can && inc.ips.length > 1 && <Button size="xs" variant="destructive" onClick={() => setBulk(true)}>{tr("Bloquear os {0} IPs", [inc.ips.length])}</Button>}
               {can && inc.kind === "campaign" && inc.asn && <Button size="xs" variant="destructive" onClick={() => setBlock({ target: "asn", value: tr("AS{0}", [inc.asn]) })}>{tr("Bloquear AS")}{inc.asn}</Button>}
             </div>
           </Section>
@@ -324,6 +329,7 @@ function IncidentPage({ id, dark, onBack, onOpen, onInvestigate, onFilter }: {
               { key: "value", label: tr("IP"), render: (r) => <IpLink ip={r.value} onInvestigate={onInvestigate} /> },
               { key: "verdict", label: tr("Veredito"), render: (r) => verdictSelect("ip", r.value) },
               ...(can ? [{ key: "block", label: "", render: (r: any) => <Button size="xs" variant="ghost" onClick={() => setBlock({ target: "ip", value: r.value })}>{tr("Bloquear")}</Button> }] : []),
+              { key: "rep", label: tr("Origem"), filter: false, render: (r) => <RepBadge rep={reps.get(r.value)} /> },
               { key: "country", label: tr("País") },
               { key: "asn", label: tr("ASN"), render: (r) => r.asn ? tr("AS{0}", [r.asn]) : "—" },
               { key: "n", label: tr("Eventos"), num: true },

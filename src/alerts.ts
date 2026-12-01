@@ -12,7 +12,7 @@ import type { Env } from "./env";
 import { tokenInfo } from "./cf";
 import { tr, tx, runWithLang } from "./i18n";
 
-export const ALERT_TYPES = ["incident", "write", "token", "ingest", "drift", "exposure", "ct", "noc", "cfaudit"] as const;
+export const ALERT_TYPES = ["incident", "sla", "write", "token", "ingest", "drift", "exposure", "ct", "noc", "cfaudit"] as const;
 export type AlertType = (typeof ALERT_TYPES)[number] | "test";
 export const SEVERITIES = ["Crítica", "Alta", "Média", "Baixa"] as const;
 const SEV_RANK: Record<string, number> = { Crítica: 4, Alta: 3, Média: 2, Baixa: 1 };
@@ -446,6 +446,23 @@ export async function runAlertChecks(env: Env): Promise<string> {
         lines: [[tr("Zona"), i.zone], [tr("Severidade"), i.severity], [tr("Eventos"), String(i.events)], [tr("Início"), i.first_seen]],
       });
       if (sent > before) n++;
+    }
+  }
+
+  // SLA de reconhecimento: incidente Crítico/Alto que continua "novo" além do prazo (SLA_ACK_MINUTES, padrão 30 min).
+  if (cfg.events.includes("sla")) {
+    const slaMin = Number(env.SLA_ACK_MINUTES) || 30;
+    const late = (await env.DB.prepare(
+      `SELECT i.id, i.title, i.severity, i.created_at, z.name AS zone FROM incidents i JOIN zones z ON z.id = i.zone_id
+        WHERE i.status = 'new' AND i.severity IN ('Crítica','Alta') AND i.created_at <= ? AND i.created_at >= ? ORDER BY i.created_at LIMIT 10`)
+      .bind(new Date(Date.now() - slaMin * 60_000).toISOString(), new Date(Date.now() - 7 * 86400_000).toISOString()).all<any>()).results;
+    for (const i of late) {
+      const min = Math.round((Date.now() - Date.parse(i.created_at)) / 60_000);
+      await done({
+        type: "sla", dedupe: `sla:${i.id}`, dedupeHours: 24 * 7,
+        title: tr("SLA estourado: incidente #{0} sem reconhecer", [i.id]),
+        lines: [[tr("Zona"), i.zone], [tr("Incidente"), clean(i.title, 120)], [tr("Severidade"), i.severity], [tr("Sem reconhecer há"), `${min} min (SLA ${slaMin} min)`]],
+      });
     }
   }
 

@@ -164,6 +164,34 @@ export async function createIpRule(env: Env, who: Principal, zoneId: string, bod
   return { ok: true, id: created?.id, message: hours ? tr("Regra criada; expira em {0} h.", [hours]) : tr("Regra criada.") };
 }
 
+/** Bloqueio em lote dos IPs de um incidente. dry_run = só mostra o plano (nada é enviado à Cloudflare). */
+export async function bulkIpRules(env: Env, who: Principal, zoneId: string, body: any) {
+  const ips = [...new Set((Array.isArray(body.ips) ? body.ips : []).map((x: unknown) => String(x).trim()).filter(Boolean))] as string[];
+  if (ips.length === 0) throw bad(tr("Informe ao menos um IP."));
+  if (ips.length > 25) throw bad(tr("No máximo 25 IPs por lote."));
+  const mode = String(body.mode || "block");
+  const existing = new Set((await env.DB.prepare("SELECT value FROM ip_access_rules WHERE zone_id = ? AND target = 'ip'").bind(zoneId).all<{ value: string }>()).results.map((r) => r.value));
+  const plan: { ip: string; status: "ok" | "exists" | "trusted" | "invalid"; reason?: string }[] = [];
+  for (const ip of ips) {
+    try {
+      validateTarget("ip", ip);
+      if (existing.has(ip)) { plan.push({ ip, status: "exists", reason: tr("já existe uma regra para este IP") }); continue; }
+      if (mode !== "whitelist") await assertNotTrusted(env, "ip", ip);
+      plan.push({ ip, status: "ok" });
+    } catch (e) {
+      const msg = (e as Error).message;
+      plan.push({ ip, status: /confi/i.test(msg) ? "trusted" : "invalid", reason: msg });
+    }
+  }
+  if (body.dry_run) return { ok: true, dry_run: true, plan, message: tr("{0} de {1} IPs seriam bloqueados.", [plan.filter((p) => p.status === "ok").length, plan.length]) };
+  let done = 0; const failed: string[] = [];
+  for (const p of plan.filter((x) => x.status === "ok")) {
+    try { await createIpRule(env, who, zoneId, { ...body, mode, target: "ip", value: p.ip, dry_run: undefined }); done++; }
+    catch (e) { failed.push(`${p.ip}: ${(e as Error).message}`); }
+  }
+  return { ok: failed.length === 0, plan, failed, message: tr("{0} regra(s) criada(s){1}.", [done, failed.length ? tr(", {0} com erro", [failed.length]) : ""]) };
+}
+
 export async function deleteIpRule(env: Env, who: Principal, zoneId: string, ruleId: string) {
   if (!/^[a-f0-9]{32}$/.test(ruleId)) throw bad(tr("ID de regra inválido."));
   const before = await env.DB.prepare("SELECT mode, target, value, notes FROM ip_access_rules WHERE zone_id = ? AND id = ?")

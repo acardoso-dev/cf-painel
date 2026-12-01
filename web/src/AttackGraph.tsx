@@ -3,7 +3,7 @@
 
 import { useEffect, useMemo, useRef, useState } from "react";
 import { Button, Input, Select, Text } from "@cloudflare/kumo";
-import { ArrowsInIcon, ArrowsOutIcon, CornersOutIcon, MagnifyingGlassIcon, XIcon } from "@phosphor-icons/react";
+import { ArrowsInIcon, ArrowsOutIcon, CornersOutIcon, MagnifyingGlassIcon, MinusSquareIcon, PlusSquareIcon, XIcon } from "@phosphor-icons/react";
 import { actionClass, api, fmtN, qs } from "./lib";
 import { actionColor } from "./charts";
 import { ErrorBanner, Loading, Mono, useApi } from "./ui";
@@ -21,7 +21,7 @@ const COL_X = (i: number) => i * (NODE_W + COL_GAP);
 
 interface Placed extends GNode { x: number; y: number }
 
-function layout(data: GraphData): { nodes: Map<string, Placed>; height: number } {
+function layout(data: { nodes: GNode[]; links: GLink[] }): { nodes: Map<string, Placed>; height: number } {
   const byKind: Record<Kind, GNode[]> = { asn: [], ip: [], event: [], path: [] };
   data.nodes.forEach((n) => byKind[n.kind].push(n));
   const nb = new Map<string, string[]>();
@@ -57,7 +57,39 @@ export function AttackGraph({ zoneId, hours, dark, onInvestigate }: { zoneId: st
   const [ips, setIps] = useState("15"); const [min, setMin] = useState("1");
   const { data, error, loading } = useApi(() => api<GraphData>(`/api/zones/${zoneId}/graph${qs({ hours, ip: ip || undefined, asn: asn || undefined, ips, min })}`), [zoneId, hours, ip, asn, ips, min]);
 
-  const lay = useMemo(() => (data ? layout(data) : null), [data]);
+  // Expansão: começa tudo recolhido (só as origens); clicar em um nó mostra seus filhos (ASN → IP → evento → alvo).
+  const info = useMemo(() => {
+    const kids = new Map<string, string[]>(), parents = new Map<string, string[]>(), kindOf = new Map<string, Kind>();
+    data?.nodes.forEach((n) => kindOf.set(n.id, n.kind));
+    data?.links.forEach((l) => {
+      (kids.get(l.source) ?? kids.set(l.source, []).get(l.source)!).push(l.target);
+      (parents.get(l.target) ?? parents.set(l.target, []).get(l.target)!).push(l.source);
+    });
+    const all = new Map((data?.nodes ?? []).map((n) => [n.id, n] as const));
+    return { kids, parents, kindOf, all };
+  }, [data]);
+  const [exp, setExp] = useState<{ d: GraphData | null; s: Set<string> }>({ d: null, s: new Set() });
+  // Com foco em um IP/ASN o resultado já é pequeno: abre tudo.
+  const expanded = useMemo(() => (exp.d === data ? exp.s : new Set<string>(ip || asn ? info.kids.keys() : [])), [exp, data, info, ip, asn]);
+  const setExpanded = (s: Set<string>) => setExp({ d: data ?? null, s });
+  const toggle = (id: string) => { const n = new Set(expanded); if (n.has(id)) n.delete(id); else n.add(id); setExpanded(n); };
+  const reveal = (id: string) => { // abre todos os ancestrais para o nó ficar visível
+    const n = new Set(expanded), q = [id];
+    while (q.length) for (const p of info.parents.get(q.pop()!) ?? []) if (!n.has(p)) { n.add(p); q.push(p); }
+    setExpanded(n);
+  };
+  const vis = useMemo(() => {
+    if (!data) return null;
+    const ids = new Set<string>(data.nodes.filter((n) => !info.parents.has(n.id)).map((n) => n.id));
+    for (let i = 0; i < COLS.length - 1; i++) {
+      for (const l of data.links) if (info.kindOf.get(l.source) === COLS[i] && ids.has(l.source) && expanded.has(l.source)) ids.add(l.target);
+    }
+    return {
+      nodes: data.nodes.filter((n) => ids.has(n.id)),
+      links: data.links.filter((l) => ids.has(l.source) && expanded.has(l.source) && ids.has(l.target)),
+    };
+  }, [data, info, expanded]);
+  const lay = useMemo(() => (vis ? layout(vis) : null), [vis]);
   const [sel, setSel] = useState<string | null>(null);
   const [hover, setHover] = useState<string | null>(null);
   const [view, setView] = useState({ k: 1, x: 20, y: 0 });
@@ -72,25 +104,23 @@ export function AttackGraph({ zoneId, hours, dark, onInvestigate }: { zoneId: st
     const k = Math.min(1, w / gw, h / lay.height);
     setView({ k, x: Math.max(10, (w - gw * k) / 2), y: 4 });
   };
-  useEffect(fit, [lay]);
+  const fitFor = useRef<GraphData | null>(null), fitNext = useRef(false);
+  useEffect(() => {
+    if (lay && (fitFor.current !== data || fitNext.current)) { fitFor.current = data ?? null; fitNext.current = false; fit(); }
+  }, [lay, data]);
   useEffect(() => { const f = () => setFull(!!document.fullscreenElement); document.addEventListener("fullscreenchange", f); return () => document.removeEventListener("fullscreenchange", f); }, []);
   useEffect(() => { setSel(null); }, [data]);
 
-  const adj = useMemo(() => {
-    const m = new Map<string, Set<string>>();
-    data?.links.forEach((l) => { (m.get(l.source) ?? m.set(l.source, new Set()).get(l.source)!).add(l.target); (m.get(l.target) ?? m.set(l.target, new Set()).get(l.target)!).add(l.source); });
-    return m;
-  }, [data]);
   const focus = hover ?? sel;
   const lit = useMemo(() => {
-    if (!focus) return null;
-    // vizinhança completa na cadeia: percorre para os dois lados
+    if (!focus || !vis) return null;
+    // vizinhança completa na cadeia (só o que está visível): percorre para os dois lados
     const seen = new Set<string>([focus]);
     const walk = (start: string, dir: "up" | "down") => {
       const q = [start];
       while (q.length) {
         const cur = q.pop()!;
-        for (const l of data!.links) {
+        for (const l of vis.links) {
           const nxt = dir === "down" ? (l.source === cur ? l.target : null) : (l.target === cur ? l.source : null);
           if (nxt && !seen.has(nxt)) { seen.add(nxt); q.push(nxt); }
         }
@@ -98,11 +128,13 @@ export function AttackGraph({ zoneId, hours, dark, onInvestigate }: { zoneId: st
     };
     walk(focus, "down"); walk(focus, "up");
     return seen;
-  }, [focus, data]);
+  }, [focus, vis]);
 
   const maxN = Math.max(1, ...(data?.links.map((l) => l.n) ?? [1]));
-  const selNode = sel && lay ? lay.nodes.get(sel) : null;
-  const related = selNode && data ? [...(adj.get(selNode.id) ?? [])].map((id) => lay!.nodes.get(id)!).filter(Boolean).sort((a, b) => b.n - a.n) : [];
+  const selNode = sel ? info.all.get(sel) ?? null : null;
+  const related = selNode ? [...(info.kids.get(selNode.id) ?? []), ...(info.parents.get(selNode.id) ?? [])].map((id) => info.all.get(id)!).filter(Boolean).sort((a, b) => b.n - a.n) : [];
+  const expandable = (info.kids.size > 0);
+  const allExpanded = expandable && [...info.kids.keys()].every((k) => expanded.has(k));
 
   const onWheel = (e: React.WheelEvent) => {
     const r = box.current!.getBoundingClientRect();
@@ -129,6 +161,10 @@ export function AttackGraph({ zoneId, hours, dark, onInvestigate }: { zoneId: st
         <Button type="submit" size="sm" variant="primary" icon={<MagnifyingGlassIcon />}>{tr("Aplicar")}</Button>
         {(ip || asn) && <Button type="button" size="sm" variant="ghost" icon={<XIcon />} onClick={() => { setIp(""); setAsn(""); setDIp(""); setDAsn(""); }}>{tr("Limpar")}</Button>}
         <div className="ml-auto flex items-center gap-1">
+          <Button size="sm" variant="secondary" icon={<PlusSquareIcon />} disabled={!expandable || allExpanded}
+            onClick={() => { fitNext.current = true; setExpanded(new Set(info.kids.keys())); }}>{tr("Expandir tudo")}</Button>
+          <Button size="sm" variant="secondary" icon={<MinusSquareIcon />} disabled={expanded.size === 0}
+            onClick={() => { fitNext.current = true; setExpanded(new Set()); }}>{tr("Recolher tudo")}</Button>
           <Button size="sm" variant="secondary" icon={<CornersOutIcon />} onClick={fit}>{tr("Ajustar")}</Button>
           <Button size="sm" variant="secondary" icon={full ? <ArrowsInIcon /> : <ArrowsOutIcon />}
             onClick={() => (document.fullscreenElement ? document.exitFullscreen() : document.getElementById("attack-graph")?.requestFullscreen())}>
@@ -139,7 +175,7 @@ export function AttackGraph({ zoneId, hours, dark, onInvestigate }: { zoneId: st
 
       <div id="attack-graph" className="flex flex-col gap-2 bg-kumo-base">
         <div className="flex flex-wrap items-center gap-x-5 gap-y-1">
-          {data && <Text variant="secondary" size="sm">{fmtN(data.totals.ips)} {tr("IPs ·")} {fmtN(data.totals.events)} {tr("eventos ·")} {data.nodes.length} {tr("nós")}</Text>}
+          {data && <Text variant="secondary" size="sm">{fmtN(data.totals.ips)} {tr("IPs ·")} {fmtN(data.totals.events)} {tr("eventos ·")} {vis?.nodes.length ?? 0}/{data.nodes.length} {tr("nós")}</Text>}
           {(["asn", "ip", "event", "path"] as Kind[]).map((k) => (
             <span key={k} className="flex items-center gap-1.5 text-xs text-kumo-subtle">
               <span className="inline-block size-2.5 rounded-sm" style={{ background: KIND_COLOR(k, { id: "", kind: k, label: tr("block"), n: 0, blocked: 0, suspicious: 0 }, dark) }} />{COL_LABEL[k]}
@@ -161,29 +197,37 @@ export function AttackGraph({ zoneId, hours, dark, onInvestigate }: { zoneId: st
               <svg className="size-full select-none" role="img" aria-label={tr("Grafo de relacionamento entre ASN, IP, evento e alvo")}>
                 <g transform={`translate(${view.x},${view.y}) scale(${view.k})`}>
                   {COLS.map((k, i) => <text key={k} x={COL_X(i)} y={18} className="text-kumo-subtle" fill="currentColor" fontSize={12} fontWeight={600}>{COL_LABEL[k]}</text>)}
-                  {data.links.map((l) => {
+                  {vis!.links.map((l) => {
                     const on = !lit || (lit.has(l.source) && lit.has(l.target));
                     return <path key={`${l.source}>${l.target}`} d={line(l)} fill="none" stroke={dark ? "#94a3b8" : "#64748b"}
                       strokeWidth={1 + (l.n / maxN) * 7} strokeOpacity={on ? (lit ? 0.75 : 0.32) : 0.05} />;
                   })}
                   {[...lay.nodes.values()].map((n) => {
                     const on = !lit || lit.has(n.id); const c = KIND_COLOR(n.kind, n, dark); const isSel = sel === n.id;
+                    const kc = info.kids.get(n.id)?.length ?? 0, open = expanded.has(n.id);
                     return (
                       <g key={n.id} data-node transform={`translate(${n.x},${n.y})`} opacity={on ? 1 : 0.22} className="cursor-pointer"
-                        onMouseEnter={() => setHover(n.id)} onMouseLeave={() => setHover(null)} onClick={(e) => { e.stopPropagation(); setSel(isSel ? null : n.id); }}>
+                        onMouseEnter={() => setHover(n.id)} onMouseLeave={() => setHover(null)} onClick={(e) => { e.stopPropagation(); setSel(n.id); if (kc > 0) toggle(n.id); }}>
                         <rect width={NODE_W} height={NODE_H} rx={8} className="text-kumo-base" fill="currentColor" stroke={c} strokeWidth={isSel ? 2.5 : 1.2} />
                         <rect width={34} height={NODE_H} rx={8} fill={c} opacity={0.9} />
                         <text x={17} y={NODE_H / 2 + 4} textAnchor="middle" fontSize={11} fontWeight={700} fill="#fff">{GLYPH[n.kind]}</text>
                         <text x={42} y={14} fontSize={11.5} fontWeight={600} className="text-kumo-default" fill="currentColor">{n.label.length > 24 ? n.label.slice(0, 23) + "…" : n.label}</text>
                         <text x={42} y={28} fontSize={10} className="text-kumo-subtle" fill="currentColor">{(n.sub ?? "").slice(0, 22)}{n.sub && n.sub.length > 22 ? "…" : ""}</text>
-                        <text x={NODE_W - 8} y={NODE_H / 2 + 4} textAnchor="end" fontSize={11} fontWeight={600} className="text-kumo-default" fill="currentColor">{fmtN(n.n)}</text>
+                        <text x={NODE_W - (kc > 0 ? 34 : 8)} y={NODE_H / 2 + 4} textAnchor="end" fontSize={11} fontWeight={600} className="text-kumo-default" fill="currentColor">{fmtN(n.n)}</text>
+                        {kc > 0 && (
+                          <g>
+                            <title>{open ? tr("Recolher") : tr("Expandir")}</title>
+                            <rect x={NODE_W - 30} y={NODE_H / 2 - 9} width={26} height={18} rx={9} fill={open ? "none" : c} stroke={c} strokeWidth={1.2} />
+                            <text x={NODE_W - 17} y={NODE_H / 2 + 4} textAnchor="middle" fontSize={10} fontWeight={700} fill={open ? c : "#fff"}>{open ? "−" : "+"}{kc}</text>
+                          </g>
+                        )}
                       </g>
                     );
                   })}
                 </g>
               </svg>
             )}
-            <div className="pointer-events-none absolute bottom-2 left-3 text-[11px] text-kumo-subtle">{tr("Roda do mouse: zoom · arraste o fundo: mover · clique em um nó: detalhes")}</div>
+            <div className="pointer-events-none absolute bottom-2 left-3 text-[11px] text-kumo-subtle">{tr("Clique em um nó: expandir/recolher e ver detalhes · roda do mouse: zoom · arraste o fundo: mover")}</div>
           </div>
 
           <aside className="hidden w-80 shrink-0 flex-col gap-3 overflow-y-auto rounded-lg border border-kumo-line bg-kumo-base p-4 lg:flex">
@@ -210,7 +254,7 @@ export function AttackGraph({ zoneId, hours, dark, onInvestigate }: { zoneId: st
                 <Text bold size="sm">{tr("Ligado a (")}{related.length})</Text>
                 <ul className="flex flex-col gap-1">
                   {related.slice(0, 25).map((r) => (
-                    <li key={r.id}><button type="button" className="flex w-full items-center justify-between gap-2 rounded px-2 py-1 text-left text-xs hover:bg-kumo-tint" onClick={() => setSel(r.id)}>
+                    <li key={r.id}><button type="button" className="flex w-full items-center justify-between gap-2 rounded px-2 py-1 text-left text-xs hover:bg-kumo-tint" onClick={() => { reveal(r.id); setSel(r.id); }}>
                       <Mono className="truncate">{r.label}</Mono><span className="tabular-nums text-kumo-subtle">{fmtN(r.n)}</span></button></li>
                   ))}
                 </ul>

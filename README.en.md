@@ -71,7 +71,7 @@ Screenshots with fictional data (domain `exemplo.com.br`), taken in the Portugue
 
 ![World map](docs/img/mapa.png)
 
-**Attack graph**: ASN → IP → event (action and rule) → host and path, full width.
+**Attack graph**: ASN → IP → event (action and rule) → host and path, full width. It starts collapsed (origins only): click a node to expand its children; "Expand all" and "Collapse all" are in the toolbar.
 
 ![Attack graph](docs/img/grafo.png)
 

@@ -34,17 +34,16 @@ export async function authAbuseReport(env: Env, zoneId: string, hours = 6) {
     datetime_geq: from.toISOString(), datetime_leq: to.toISOString(), clientRequestHTTPMethodName: "POST", OR: pathOr,
   };
   const z = await q(env, zoneId, filter, `g: httpRequestsAdaptiveGroups(filter: $f, limit: 2000, orderBy: [count_DESC]) {
-    count dimensions { clientIP clientAsn clientRequestPath edgeResponseStatus originResponseStatus } }`);
+    count dimensions { clientIP clientRequestPath edgeResponseStatus originResponseStatus } }`);
   const rows: any[] = z.g ?? [];
-  const byPath = new Map<string, { requests: number; fail: number; ips: Map<string, number>; asn: Map<string, number> }>();
+  const byPath = new Map<string, { requests: number; fail: number; ips: Map<string, number> }>();
   for (const r of rows) {
     const d = r.dimensions, path = String(d.clientRequestPath);
-    const o = byPath.get(path) ?? { requests: 0, fail: 0, ips: new Map(), asn: new Map() };
+    const o = byPath.get(path) ?? { requests: 0, fail: 0, ips: new Map() };
     o.requests += r.count;
     const st = Number(d.originResponseStatus) || Number(d.edgeResponseStatus);
     if (st === 401 || st === 403 || st === 429) o.fail += r.count;
     o.ips.set(d.clientIP, (o.ips.get(d.clientIP) ?? 0) + r.count);
-    o.asn.set(String(d.clientAsn), (o.asn.get(String(d.clientAsn)) ?? 0) + r.count);
     byPath.set(path, o);
   }
   const paths: AuthPath[] = [...byPath.entries()].map(([path, o]) => {

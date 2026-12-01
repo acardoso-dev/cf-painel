@@ -145,7 +145,8 @@ export async function graphql<T>(env: Env, query: string, variables: Record<stri
   });
   const body = (await res.json()) as { data?: T; errors?: { message: string }[] | null };
   if (!res.ok || (body.errors && body.errors.length)) {
-    throw new CfError(`GraphQL: ${(body.errors ?? []).map((e) => e.message).join("; ") || res.status}`, res.status);
+    // A Cloudflare responde HTTP 200 mesmo com erro de GraphQL: sem isso o painel devolveria {error} com status 200.
+    throw new CfError(`GraphQL: ${(body.errors ?? []).map((e) => e.message).join("; ") || res.status}`, res.ok ? 502 : res.status);
   }
   return body.data as T;
 }

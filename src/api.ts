@@ -72,7 +72,11 @@ function eventFilter(zoneId: string, p: URLSearchParams) {
   };
   for (const [k, col] of Object.entries(eq)) {
     const v = p.get(k);
-    if (v) { where.push(`${col} = ?`); args.push(v); }
+    if (!v) continue;
+    // Vários valores separados por vírgula = qualquer um deles (filtros de seleção múltipla da interface).
+    const vs = v.split(",").map((x) => x.trim()).filter(Boolean).slice(0, 50);
+    if (vs.length > 1) { where.push(`${col} IN (${vs.map(() => "?").join(",")})`); args.push(...vs); }
+    else if (vs.length === 1) { where.push(`${col} = ?`); args.push(vs[0]); }
   }
   const path = p.get("path");
   if (path) { where.push("e.path LIKE ?"); args.push(`%${path}%`); }

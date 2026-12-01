@@ -40,6 +40,9 @@ Screenshots with fictional data (domain `exemplo.com.br`), taken in the Portugue
 
 ### Monitoring
 
+**Table filters**: tables get Sentinel-style chips ("Field: Any ✕") with multi-value selection, list search and "Add filter". In WAF events the filter runs on the server (action, service, country, host, method); in the other tables it applies to columns with few repeated values.
+
+
 **Overview**: events by period, action, service, top IPs, rules, countries, ASNs and the origin → target → outcome flow. Clicking an item filters the events.
 
 ![Overview](docs/img/visao-geral.png)

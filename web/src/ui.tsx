@@ -1,11 +1,12 @@
 // Peças pequenas reutilizadas pelas abas, todas montadas sobre componentes e tokens do Kumo.
 
 import { TrustedBadge } from "./Trusted";
-import { useEffect, useState, useSyncExternalStore, type ReactNode } from "react";
+import { useEffect, useMemo, useState, useSyncExternalStore, type ReactNode } from "react";
 import { Badge, Banner, Input, LayerCard, Loader, Table, Text } from "@cloudflare/kumo";
 import { WarningCircleIcon } from "@phosphor-icons/react";
 import { actionClass, fmtN, getMe, subscribeMe, type KeyCount } from "./lib";
 import { tr } from "./i18n";
+import { FilterBar, type FilterField, type FilterSel } from "./filters";
 
 /** true quando o usuário pode alterar (sincronizar, triagem, vereditos). */
 export const useAnalyst = () => useSyncExternalStore(subscribeMe, () => getMe()?.role !== "viewer");
@@ -122,6 +123,8 @@ export interface Col<T> {
   className?: string;
   /** Texto usado na busca (padrão: valor do campo). */
   text?: (r: T) => string;
+  /** false = não oferece filtro nesta coluna (por padrão, colunas com poucos valores repetidos ganham um chip). */
+  filter?: boolean;
 }
 
 /** Seção padrão: LayerCard com título, descrição opcional e ação à direita. */
@@ -149,8 +152,29 @@ export function DataTable<T extends Record<string, any>>({
   rows: T[]; cols: Col<T>[]; empty?: string; search?: boolean; onRow?: (r: T) => void; max?: number;
 }) {
   const [q, setQ] = useState("");
-  const filtered = !q ? rows : rows.filter((r) =>
-    cols.some((c) => (c.text ? c.text(r) : String(r[c.key] ?? "")).toLowerCase().includes(q.toLowerCase())));
+  const [sel, setSel] = useState<FilterSel>({});
+  const val = (c: Col<T>, r: T) => (c.text ? c.text(r) : String(r[c.key] ?? "")).trim();
+  // Colunas "categóricas": poucos valores distintos e com repetição viram chips de filtro (seleção múltipla).
+  const fields = useMemo<FilterField[]>(() => {
+    if (rows.length < 3) return [];
+    const out: FilterField[] = [];
+    for (const c of cols) {
+      if (c.num || c.filter === false) continue;
+      const counts = new Map<string, number>();
+      for (const r of rows) { const v = val(c, r); if (v) counts.set(v, (counts.get(v) || 0) + 1); }
+      if (counts.size < 2 || counts.size > 25 || counts.size >= rows.length || (rows.length >= 12 && counts.size > rows.length * 0.6)) continue;
+      out.push({
+        key: c.key,
+        label: typeof c.label === "string" ? c.label : c.key,
+        options: [...counts.entries()].sort((x, y) => y[1] - x[1]).map(([value, n]) => ({ value, n })),
+      });
+    }
+    return out;
+  }, [rows, cols]);
+  const active = Object.entries(sel).filter(([k, v]) => v.length && fields.some((f) => f.key === k));
+  const filtered = rows.filter((r) =>
+    active.every(([k, v]) => { const c = cols.find((x) => x.key === k)!; return v.includes(val(c, r)); }) &&
+    (!q || cols.some((c) => val(c, r).toLowerCase().includes(q.toLowerCase()))));
   return (
     <div>
       {search && rows.length > 5 && (
@@ -158,6 +182,7 @@ export function DataTable<T extends Record<string, any>>({
           <Input size="xs" className="w-full" aria-label={tr("Buscar na tabela")} placeholder={tr("Buscar…")} value={q} onChange={(e) => setQ(e.target.value)} />
         </div>
       )}
+      {fields.length > 0 && <div className="px-4 pt-3"><FilterBar fields={fields} value={sel} onChange={setSel} /></div>}
       {filtered.length === 0 ? (
         <div className="px-4 py-4"><Text variant="secondary" size="sm">{empty}</Text></div>
       ) : (

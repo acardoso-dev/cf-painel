@@ -34,6 +34,7 @@ function EditDialog({ zoneId, rec, onClose, onDone }: { zoneId: string; rec: Dns
 import { api, fmtDt, fmtN, type DnsRecord } from "./lib";
 import { ErrorBanner, Kpi, Loading, Mono, useApi } from "./ui";
 import { tr } from "./i18n";
+import { FilterBar, type FilterSel } from "./filters";
 
 export function Dns({ zoneId }: { zoneId: string }) {
   const [reload, setReload] = useState(0);
@@ -45,10 +46,13 @@ export function Dns({ zoneId }: { zoneId: string }) {
   const done = () => setReload((n) => n + 1);
   const [q, setQ] = useState("");
 
+  const [sel, setSel] = useState<FilterSel>({});
   const list = useMemo(() => {
     const s = q.trim().toLowerCase();
-    return (data || []).filter((r) => !s || `${r.type} ${r.name} ${r.content} ${r.comment || ""}`.toLowerCase().includes(s));
-  }, [data, q]);
+    return (data || []).filter((r) => (!s || `${r.type} ${r.name} ${r.content} ${r.comment || ""}`.toLowerCase().includes(s))
+      && (!sel.type?.length || sel.type.includes(r.type))
+      && (!sel.proxy?.length || sel.proxy.includes(r.proxied ? "proxied" : "DNS only")));
+  }, [data, q, sel]);
 
   if (loading && !data) return <Loading />;
   if (error) return <ErrorBanner message={error} />;
@@ -79,6 +83,11 @@ export function Dns({ zoneId }: { zoneId: string }) {
         <Kpi label={tr("Proxied")} value={fmtN(proxied)} sub={tr("protegidos pelo WAF/CDN")} />
         <Kpi label={tr("DNS only")} value={fmtN(data.length - proxied)} sub={tr("expostos direto, sem WAF")} />
       </Grid>
+
+      <FilterBar value={sel} onChange={setSel} fields={[
+        { key: "type", label: tr("Tipo"), options: Object.entries(counts).sort((a, b) => b[1] - a[1]).map(([value, n]) => ({ value, n })) },
+        { key: "proxy", label: tr("Proxy"), options: [{ value: "proxied", n: proxied }, { value: "DNS only", n: data.length - proxied }] },
+      ]} />
 
       <div className="max-w-md">
         <Input size="sm" className="w-full" aria-label={tr("Filtrar registros")} placeholder={tr("Filtrar por nome, conteúdo ou tipo…")} value={q} onChange={(e) => setQ(e.target.value)} />

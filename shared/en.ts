@@ -2378,4 +2378,5 @@ export const EN: Record<string, string> = {
   "Política 'quarantine': suspeitos vão para spam; 'reject' é o objetivo final.": "Policy 'quarantine': suspicious mail goes to spam; 'reject' is the end goal.",
   "Política (p=) ausente ou inválida.": "Policy (p=) missing or invalid.",
   "Sem destino de relatórios (rua=): não dá para saber quem envia em seu nome.": "No report address (rua=): you cannot tell who sends on your behalf.",
+  "Resposta inesperada da Cloudflare.": "Unexpected response from Cloudflare.",
 };

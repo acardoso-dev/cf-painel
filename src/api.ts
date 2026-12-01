@@ -133,13 +133,18 @@ async function route(req: Request, env: Env, ctx: ExecutionContext, who: Princip
       conds.push("e.ray_name = ?", "e.rule_id = ?"); args.push(q, q);
       if (/^[a-z]{2}$/i.test(q)) { conds.push("e.country = ?"); args.push(q.toUpperCase()); }
     }
-    const where = `e.datetime >= ? AND (${conds.join(" OR ")})`;
+    // B4: zona entra na cláusula WHERE (não só no filtro pós-consulta) para que um usuário com escopo
+    // restrito nunca force uma varredura completa das zonas que ele não pode ver.
+    const zoneCond = allowed === null ? "" : allowed.length ? ` AND e.zone_id IN (${allowed.map(() => "?").join(",")})` : " AND 0";
+    const zoneArgs = allowed === null ? [] : allowed;
+    const where = `e.datetime >= ? AND (${conds.join(" OR ")})${zoneCond}`;
+    await guardReport(env, db, allowed, hours, 2); // mesma cota de leitura do D1 usada pelos outros relatórios.
     const [byZone, recent, incs, rulesQ, dnsQ, trustedQ] = await db.batch([
       db.prepare(`SELECT e.zone_id, COUNT(*) AS n, COUNT(DISTINCT e.client_ip) AS ips, MAX(e.datetime) AS last_ts,
                          SUM(CASE WHEN e.action IN ('block','managed_challenge','challenge','js_challenge') THEN 1 ELSE 0 END) AS blocked
-                    FROM security_events e WHERE ${where} GROUP BY e.zone_id ORDER BY n DESC`).bind(since, ...args),
+                    FROM security_events e WHERE ${where} GROUP BY e.zone_id ORDER BY n DESC`).bind(since, ...args, ...zoneArgs),
       db.prepare(`SELECT e.zone_id, e.datetime, e.action, e.source, e.client_ip, e.client_asn, e.country, e.host, e.method, e.path, e.description, e.ray_name
-                    FROM security_events e WHERE ${where} ORDER BY e.datetime DESC LIMIT 60`).bind(since, ...args),
+                    FROM security_events e WHERE ${where} ORDER BY e.datetime DESC LIMIT 60`).bind(since, ...args, ...zoneArgs),
       db.prepare(`SELECT i.id, i.zone_id, i.title, i.severity, i.status, i.last_seen FROM incidents i
                    WHERE (i.title LIKE ? ESCAPE '\\' OR i.corr_key LIKE ? ESCAPE '\\') ORDER BY i.last_seen DESC LIMIT 15`).bind(like, like),
       // Configuração coletada: regras do WAF, DNS e lista de confiáveis (o que o termo "toca" além dos eventos).
@@ -591,16 +596,28 @@ async function route(req: Request, env: Env, ctx: ExecutionContext, who: Princip
       return json(await exposureView(env, zoneId));
     case "noc":
       return json(await nocSnapshot(env, zoneId));
-    case "volume":
-      return json(await volumeReport(env, zoneId, clampInt(p.get("hours"), 24, 1, 168)));
-    case "dns-queries":
-      return json(await dnsQueries(env, zoneId, clampInt(p.get("hours"), 24, 1, 168)));
-    case "turnstile":
-      return json(await turnstileReport(env, zoneId, clampInt(p.get("hours"), 24, 1, 168)));
+    case "volume": {
+      const hv = clampInt(p.get("hours"), 24, 1, 168);
+      await guardReport(env, env.DB, [zoneId], hv, 5); // 5 consultas à API da Cloudflare: mesma proteção de cota do "traffic".
+      return json(await volumeReport(env, zoneId, hv));
+    }
+    case "dns-queries": {
+      const hv = clampInt(p.get("hours"), 24, 1, 168);
+      await guardReport(env, env.DB, [zoneId], hv, 1);
+      return json(await dnsQueries(env, zoneId, hv));
+    }
+    case "turnstile": {
+      const hv = clampInt(p.get("hours"), 24, 1, 168);
+      await guardReport(env, env.DB, [zoneId], hv, 1);
+      return json(await turnstileReport(env, zoneId, hv));
+    }
     case "mail-auth":
       return json(await mailAuthReport(env, zoneId));
-    case "auth-abuse":
-      return json(await authAbuseReport(env, zoneId, clampInt(p.get("hours"), 6, 1, 24)));
+    case "auth-abuse": {
+      const hv = clampInt(p.get("hours"), 6, 1, 24);
+      await guardReport(env, env.DB, [zoneId], hv, 1);
+      return json(await authAbuseReport(env, zoneId, hv));
+    }
     case "changes": {
       const days = clampInt(p.get("days"), 30, 1, 180);
       const since = new Date(Date.now() - days * 86400_000).toISOString();

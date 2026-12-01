@@ -41,7 +41,6 @@ export function Volume({ zoneId }: { zoneId: string }) {
     <div className="flex flex-col gap-4">
       <div className="flex flex-wrap items-end justify-between gap-3">
         <div>
-          <Text variant="heading" size="lg" as="h1">{tr("Consumo e volumetria")}</Text>
           <Text variant="secondary" size="sm">{tr("Banda e volume por recurso, IP e hora. Leitura direta da Cloudflare; nada é gravado no painel.")}</Text>
         </div>
         <Select label={tr("Período")} value={hours} items={{ "6": tr("6 horas"), "24": tr("24 horas"), "72": tr("3 dias"), "168": tr("7 dias") }} onValueChange={(v) => setHours(String(v))} />

@@ -32,11 +32,12 @@ import { Reports } from "./Reports";
 import { SocPage } from "./Soc";
 import { TrustedPage } from "./Trusted";
 import { Noc } from "./Noc";
+import { Volume } from "./Volume";
 import { Explorer } from "./Explorer";
 import { ImportPage } from "./Import";
 import { tr, getLang, setLang } from "./i18n";
 
-type Tab = "executive" | "targets" | "trusted" | "soc" | "reports" | "overview" | "incidents" | "advanced" | "events" | "timeline" | "map" | "graph" | "actions" | "hunting" | "explorer" | "ip" | "traffic" | "rules" | "dns" | "settings" | "posture" | "noc" | "health";
+type Tab = "executive" | "targets" | "trusted" | "soc" | "reports" | "overview" | "incidents" | "advanced" | "events" | "timeline" | "map" | "graph" | "actions" | "hunting" | "explorer" | "ip" | "traffic" | "rules" | "dns" | "settings" | "posture" | "noc" | "volume" | "health";
 type Mod = { value: Tab; label: string; icon: React.ElementType };
 const MODULE_GROUPS: { label: string; items: Mod[] }[] = [
   { label: tr("Monitoramento"), items: [
@@ -64,6 +65,7 @@ const MODULE_GROUPS: { label: string; items: Mod[] }[] = [
   { label: tr("Proteção e infraestrutura"), items: [
     { value: "traffic", label: tr("Origem e desempenho"), icon: PulseIcon },
     { value: "noc", label: tr("Login e NOC"), icon: GaugeIcon },
+    { value: "volume", label: tr("Consumo e volumetria"), icon: ChartBarIcon },
     { value: "rules", label: tr("Configuração de regras"), icon: ShieldWarningIcon },
     { value: "dns", label: tr("DNS"), icon: DatabaseIcon },
     { value: "settings", label: tr("Configurações"), icon: SlidersHorizontalIcon },
@@ -163,7 +165,7 @@ function Panel() {
   const analyst = role?.role !== "viewer";
   const groups = useMemo(() => MODULE_GROUPS.map((g) => ({ ...g, items: g.items.filter((t) => t.value !== "health" || analyst) })), [analyst]);
   // Zona importada por CSV: sem API da Cloudflare, então ficam de fora as telas que dependem dela.
-  const CF_ONLY: Tab[] = ["traffic", "noc", "rules", "dns", "settings", "posture", "advanced"];
+  const CF_ONLY: Tab[] = ["traffic", "noc", "volume", "rules", "dns", "settings", "posture", "advanced"];
 
   useEffect(() => {
     const onExpired = () => setExpired(true);
@@ -395,6 +397,7 @@ function Panel() {
                 {tab === "settings" && <Settings zoneId={zone.id} />}
                 {tab === "posture" && <Posture zoneId={zone.id} />}
                 {tab === "noc" && <Noc zoneId={zone.id} zoneName={zone.name} />}
+                {tab === "volume" && <Volume zoneId={zone.id} />}
               </div>
 
               <footer className="flex items-center gap-2 pt-4 text-kumo-subtle">

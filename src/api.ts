@@ -31,6 +31,7 @@ import { buildIncidentPdf, listIncidentFiles, snapshotEvidence } from "./respond
 import { tr, getLang } from "./i18n";
 import { isImportedZone } from "./imported";
 import { addImportZone, addRows, deleteBatchStep, deleteImportZoneStep, finishBatch, importOverview, renameImportZone, startBatch } from "./import";
+import { volumeReport } from "./volume";
 import { assertPdfBytes, buildReportModel, buildReportPdf, emailReport, loadReportCfg, persistReport, reportRateLimit, reportsView, saveReportCfg } from "./reports";
 import { brandingView, logoRow, MAX_LOGO_BYTES, removeLogo, setFont, uploadLogo } from "./branding";
 import { auditAccess, deleteFile, getRow, listReports, requireStorage, storageReady, streamFile, visibleTo } from "./storage";
@@ -92,7 +93,7 @@ function eventFilter(zoneId: string, p: URLSearchParams) {
 export async function handleApi(req: Request, env: Env, ctx: ExecutionContext, who: Principal): Promise<Response> {
   const path = new URL(req.url).pathname;
   const ttl = /^\/api\/(incidents|config|audit|write|alerts|cf-audit|intel|reports|settings|artifacts|trusted|activity|soc|import|search|reputation)/.test(path) || path.includes("/write/") || path.includes("/explore/saved") ? 0
-    : /\/(summary|hunting|targets|executive|actions|sankey|advanced|events\.csv|explore|explore\.csv|posture|noc|auth-abuse|timeline|graph|geo)$/.test(path) || path.startsWith("/api/ip/") ? TTL.report
+    : /\/(summary|hunting|targets|executive|actions|sankey|advanced|events\.csv|explore|explore\.csv|posture|noc|volume|auth-abuse|timeline|graph|geo)$/.test(path) || path.startsWith("/api/ip/") ? TTL.report
     : path.endsWith("/traffic") ? TTL.live
     : path === "/api/me" || req.method !== "GET" ? 0 : TTL.list;
   const res = !ttl ? await localize(await route(req, env, ctx, who))
@@ -504,7 +505,7 @@ async function route(req: Request, env: Env, ctx: ExecutionContext, who: Princip
   }
   const sub = parts[2] ?? "";
   const p = url.searchParams;
-  if (["write", "sync", "exposure", "advanced", "traffic", "posture", "noc"].includes(sub) && await isImportedZone(env, zoneId)) {
+  if (["write", "sync", "exposure", "advanced", "traffic", "posture", "noc", "volume"].includes(sub) && await isImportedZone(env, zoneId)) {
     return json({ error: tr("Zona importada por CSV: este recurso depende da API da Cloudflare e não está disponível para ela.") }, 409);
   }
 
@@ -592,6 +593,8 @@ async function route(req: Request, env: Env, ctx: ExecutionContext, who: Princip
       return json(await exposureView(env, zoneId));
     case "noc":
       return json(await nocSnapshot(env, zoneId));
+    case "volume":
+      return json(await volumeReport(env, zoneId, clampInt(p.get("hours"), 24, 1, 168)));
     case "auth-abuse":
       return json(await authAbuseReport(env, zoneId, clampInt(p.get("hours"), 6, 1, 24)));
     case "changes": {

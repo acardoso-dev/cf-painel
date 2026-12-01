@@ -105,3 +105,26 @@ describe("util", () => {
     expect(htmlEscape(`<a href="x">'&`)).toBe("&lt;a href=&quot;x&quot;&gt;&#39;&amp;");
   });
 });
+
+import { analyzeMailAuth } from "../shared/mailauth";
+describe("analyzeMailAuth", () => {
+  const T = (name: string, content: string) => ({ type: "TXT", name, content });
+  it("domínio bem configurado", () => {
+    const r = analyzeMailAuth([T("ex.com", '"v=spf1 include:_spf.google.com -all"'), T("_dmarc.ex.com", "v=DMARC1; p=reject; rua=mailto:r@ex.com"), T("g1._domainkey.ex.com", "v=DKIM1; k=rsa; p=abc")], "ex.com");
+    expect(r.spf.level).toBe("ok"); expect(r.dmarc.level).toBe("ok"); expect(r.dkim.selectors).toEqual(["g1"]); expect(r.score).toBe(100);
+  });
+  it("SPF permissivo e DMARC none", () => {
+    const r = analyzeMailAuth([T("ex.com", "v=spf1 +all"), T("_dmarc.ex.com", "v=DMARC1; p=none")], "ex.com");
+    expect(r.spf.level).toBe("bad"); expect(r.dmarc.level).toBe("bad"); expect(r.dmarc.issues.join(" ")).toMatch(/rua/);
+  });
+  it("dois SPF são inválidos", () => {
+    expect(analyzeMailAuth([T("ex.com", "v=spf1 -all"), T("ex.com", "v=spf1 ~all")], "ex.com").spf.level).toBe("bad");
+  });
+  it("sem registros", () => {
+    const r = analyzeMailAuth([], "ex.com"); expect(r.spf.level).toBe("none"); expect(r.dmarc.level).toBe("none"); expect(r.score).toBe(0);
+  });
+  it("quarantine com pct<100 é aviso", () => {
+    const r = analyzeMailAuth([T("_dmarc.ex.com", "v=DMARC1; p=quarantine; pct=50; rua=mailto:a@ex.com")], "ex.com");
+    expect(r.dmarc.level).toBe("warn");
+  });
+});

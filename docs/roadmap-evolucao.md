@@ -81,3 +81,12 @@ Estado de cada ideia: **protótipo** (já funciona no ambiente de dev, aguardand
 ## 15. Tela única "Tráfego e desempenho"
 **Feito:** os itens do menu "Origem e desempenho", "Login e NOC" e "Consumo e volumetria" viraram uma tela só, com três abas: Desempenho e origem, Login e abuso, Banda e volume. A aba escolhida é lembrada na sessão. Nenhuma consulta mudou, só a navegação (`web/src/TrafficHub.tsx`).
 **Próximo:** período único para as três abas (hoje só a primeira usa o seletor do topo) e atalho de uma aba para a outra a partir de um IP.
+
+## 16. Dados novos da API (DNS Analytics, Turnstile, autenticação de e-mail)
+**Feito (protótipo):**
+- **Consultas DNS** (aba DNS): `GET /api/zones/:id/dns-queries` lê `dnsAnalyticsAdaptiveGroups` por resposta, tipo e nome, com destaque para NXDOMAIN (enumeração de subdomínios).
+- **Turnstile** (aba em Tráfego e desempenho): `GET /api/zones/:id/turnstile` lê `turnstileAdaptiveGroups` no nível da conta (desafios emitidos, resolvidos, falhos, taxa de resolução).
+- **Autenticação de e-mail** (aba DNS): `GET /api/zones/:id/mail-auth` analisa SPF, DMARC e DKIM nos registros DNS já guardados no D1, sem consulta externa. Regras em `shared/mailauth.ts`, com testes.
+**Não validado:** as consultas de DNS e Turnstile usam os nomes de campo da documentação pública (`queryName`, `queryType`, `responseCode`, `eventType`) e nunca rodaram contra a API real; no dev usam dados fictícios. Se a Cloudflare recusar algum campo, a tela mostra a mensagem de erro dela.
+**Limites do SPF:** `include:` e `redirect=` não são seguidos, então o limite de 10 consultas é uma estimativa.
+**Próximo:** relatórios DMARC (`dmarcReportsSourcesAdaptiveGroups`, quem envia em nome do domínio; campos ainda desconhecidos, exige introspecção), alerta de NXDOMAIN alto e a varredura de introspecção por conta.

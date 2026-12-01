@@ -82,15 +82,15 @@ function eventFilter(zoneId: string, p: URLSearchParams) {
   if (path) { where.push("e.path LIKE ?"); args.push(`%${path}%`); }
   const q = p.get("q");
   if (q) {
-    where.push("(e.path LIKE ? OR e.query LIKE ? OR e.user_agent LIKE ? OR e.client_ip LIKE ? OR e.ray_name = ? OR e.description LIKE ?)");
-    args.push(`%${q}%`, `%${q}%`, `%${q}%`, `%${q}%`, q, `%${q}%`);
+    where.push("(e.path LIKE ? OR e.query LIKE ? OR e.user_agent LIKE ? OR e.client_ip LIKE ? OR e.ray_name = ? OR e.description LIKE ? OR e.host LIKE ?)");
+    args.push(`%${q}%`, `%${q}%`, `%${q}%`, `%${q}%`, q, `%${q}%`, `%${q}%`);
   }
   return { sql: where.join(" AND "), args };
 }
 
 export async function handleApi(req: Request, env: Env, ctx: ExecutionContext, who: Principal): Promise<Response> {
   const path = new URL(req.url).pathname;
-  const ttl = /^\/api\/(incidents|config|audit|write|alerts|cf-audit|intel|reports|settings|artifacts|trusted|activity|soc|import)/.test(path) || path.includes("/write/") || path.includes("/explore/saved") ? 0
+  const ttl = /^\/api\/(incidents|config|audit|write|alerts|cf-audit|intel|reports|settings|artifacts|trusted|activity|soc|import|search)/.test(path) || path.includes("/write/") || path.includes("/explore/saved") ? 0
     : /\/(summary|hunting|targets|executive|actions|sankey|advanced|events\.csv|explore|explore\.csv|posture|noc|auth-abuse|timeline|graph|geo)$/.test(path) || path.startsWith("/api/ip/") ? TTL.report
     : path.endsWith("/traffic") ? TTL.live
     : path === "/api/me" || req.method !== "GET" ? 0 : TTL.list;
@@ -109,6 +109,42 @@ async function route(req: Request, env: Env, ctx: ExecutionContext, who: Princip
 
   // GET /api/me
   if (parts[0] === "me") return json({ email: who.email, role: who.role, scope: allZones ? "all" : "restricted" });
+
+  // GET /api/search?q=&hours= — busca global: IP, ASN, caminho, host, regra, Ray ID, user-agent ou país em todas as zonas visíveis.
+  if (parts[0] === "search" && parts.length === 1) {
+    const q = (url.searchParams.get("q") ?? "").trim().slice(0, 120);
+    if (q.length < 2) return json({ q, zones: [], events: [], incidents: [], total: 0 });
+    const hours = clampInt(url.searchParams.get("hours"), 168, 1, 24 * 365);
+    const since = new Date(Date.now() - hours * 3600_000).toISOString();
+    const like = `%${q.replace(/[\\%_]/g, (c) => "\\" + c)}%`;
+    const asn = /^(as)?\d{1,10}$/i.test(q) ? q.replace(/^as/i, "") : null;
+    const isIp = /^[0-9a-f:.]+$/i.test(q) && /[.:]/.test(q);
+    const conds: string[] = [], args: (string | number)[] = [];
+    if (isIp) { conds.push("e.client_ip = ?", "e.client_ip LIKE ? ESCAPE '\\'"); args.push(q, like); }
+    if (asn) { conds.push("e.client_asn = ?"); args.push(asn); }
+    if (!isIp) {
+      for (const c of ["e.path", "e.query", "e.host", "e.user_agent", "e.description", "e.client_asn_desc"]) { conds.push(`${c} LIKE ? ESCAPE '\\'`); args.push(like); }
+      conds.push("e.ray_name = ?", "e.rule_id = ?"); args.push(q, q);
+      if (/^[a-z]{2}$/i.test(q)) { conds.push("e.country = ?"); args.push(q.toUpperCase()); }
+    }
+    const where = `e.datetime >= ? AND (${conds.join(" OR ")})`;
+    const [byZone, recent, incs] = await db.batch([
+      db.prepare(`SELECT e.zone_id, COUNT(*) AS n, COUNT(DISTINCT e.client_ip) AS ips, MAX(e.datetime) AS last_ts,
+                         SUM(CASE WHEN e.action IN ('block','managed_challenge','challenge','js_challenge') THEN 1 ELSE 0 END) AS blocked
+                    FROM security_events e WHERE ${where} GROUP BY e.zone_id ORDER BY n DESC`).bind(since, ...args),
+      db.prepare(`SELECT e.zone_id, e.datetime, e.action, e.source, e.client_ip, e.client_asn, e.country, e.host, e.method, e.path, e.description, e.ray_name
+                    FROM security_events e WHERE ${where} ORDER BY e.datetime DESC LIMIT 60`).bind(since, ...args),
+      db.prepare(`SELECT i.id, i.zone_id, i.title, i.severity, i.status, i.last_seen FROM incidents i
+                   WHERE (i.title LIKE ? ESCAPE '\\' OR i.corr_key LIKE ? ESCAPE '\\') ORDER BY i.last_seen DESC LIMIT 15`).bind(like, like),
+    ]);
+    const names = new Map((await db.prepare("SELECT id, name, status FROM zones").all<{ id: string; name: string; status: string }>()).results.map((z) => [z.id, z]));
+    const ok = (r: { zone_id: string }) => canSeeZone(allowed, r.zone_id) && names.has(r.zone_id);
+    const zones = (byZone.results as { zone_id: string; n: number; ips: number; last_ts: string; blocked: number }[]).filter(ok)
+      .map((r) => ({ ...r, zone: names.get(r.zone_id)!.name, imported: names.get(r.zone_id)!.status === "imported" }));
+    const events = (recent.results as { zone_id: string }[]).filter(ok).slice(0, 30).map((r) => ({ ...r, zone: names.get(r.zone_id)!.name }));
+    const incidents = (incs.results as { zone_id: string }[]).filter(ok).map((r) => ({ ...r, zone: names.get(r.zone_id)!.name }));
+    return json({ q, hours, zones, events, incidents, total: zones.reduce((a, z) => a + z.n, 0) });
+  }
 
   // GET /api/zones
   if (parts[0] === "zones" && parts.length === 1) {

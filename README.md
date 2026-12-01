@@ -39,6 +39,13 @@ Capturas com dados fictícios (domínio `exemplo.com.br`). Os módulos ficam na 
 
 ### Monitoramento
 
+**Busca global**: a caixa no topo da barra lateral procura IP, ASN, caminho, host, regra, Ray ID, user-agent e país em todos os domínios (Enter). O resultado mostra em quais domínios o termo apareceu, os eventos mais recentes e os incidentes relacionados; clicar abre o domínio já filtrado.
+
+![Busca global](docs/img/busca-global.png)
+
+![Busca global: destino](docs/img/busca-global-destino.png)
+
+
 **Filtros nas tabelas**: as tabelas ganham chips no estilo do Sentinel ("Campo: Qualquer ✕"), com seleção múltipla de valores, busca na lista e "Adicionar filtro". Em Eventos WAF o filtro é aplicado no servidor (ação, serviço, país, host e método); nas demais tabelas, nas colunas com poucos valores repetidos.
 
 

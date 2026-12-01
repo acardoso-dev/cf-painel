@@ -47,7 +47,8 @@ export function Volume({ zoneId }: { zoneId: string }) {
       </div>
       {loading && !data && <Loading />}
       {error && <ErrorBanner message={error} />}
-      {data && (
+      {data && !data.totals && <ErrorBanner message={(data as unknown as { error?: string }).error || tr("Resposta inesperada da Cloudflare.")} />}
+      {data && data.totals && (
         <>
           <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
             <Kpi label={tr("Requisições")} value={fmtN(data.totals.requests)} />

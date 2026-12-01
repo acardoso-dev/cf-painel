@@ -59,7 +59,9 @@ export async function volumeReport(env: Env, zoneId: string, hours = 24) {
   } else {
     const [a, b, c, d, t] = await Promise.all([
       q(env, zoneId, base, `g: httpRequestsAdaptiveGroups(filter: $f, limit: 15, orderBy: [sum_edgeResponseBytes_DESC]) { ${SUMS} dimensions { clientRequestHTTPHost clientRequestPath } }`),
-      q(env, zoneId, base, `g: httpRequestsAdaptiveGroups(filter: $f, limit: 15, orderBy: [sum_edgeResponseBytes_DESC]) { ${SUMS} dimensions { clientIP clientAsn clientCountryName } }`),
+      // clientAsn e clientCountryName não existem em todos os planos: se a Cloudflare recusar, repete só com o IP.
+      q(env, zoneId, base, `g: httpRequestsAdaptiveGroups(filter: $f, limit: 15, orderBy: [sum_edgeResponseBytes_DESC]) { ${SUMS} dimensions { clientIP clientAsn clientCountryName } }`)
+        .catch(() => q(env, zoneId, base, `g: httpRequestsAdaptiveGroups(filter: $f, limit: 15, orderBy: [sum_edgeResponseBytes_DESC]) { ${SUMS} dimensions { clientIP } }`)),
       q(env, zoneId, { ...base, OR: ["POST", "PUT", "PATCH"].map((m) => ({ clientRequestHTTPMethodName: m })) },
         `g: httpRequestsAdaptiveGroups(filter: $f, limit: 15, orderBy: [sum_edgeRequestBytes_DESC]) { ${SUMS} dimensions { clientRequestHTTPHost clientRequestPath clientRequestHTTPMethodName clientIP } }`),
       q(env, zoneId, base, `g: httpRequestsAdaptiveGroups(filter: $f, limit: 200, orderBy: [datetimeHour_ASC]) { count sum { edgeResponseBytes } dimensions { datetimeHour } }`),

@@ -11,6 +11,7 @@
 import type { Env } from "./env";
 import { tokenInfo } from "./cf";
 import { tr, tx, runWithLang } from "./i18n";
+import { htmlEscape } from "../shared/util";
 
 export const ALERT_TYPES = ["incident", "sla", "write", "token", "ingest", "drift", "exposure", "ct", "noc", "cfaudit"] as const;
 export type AlertType = (typeof ALERT_TYPES)[number] | "test";
@@ -201,7 +202,7 @@ export async function saveAlertCfg(env: Env, actor: string, body: any) {
 // ------------------------------------------------------------------ envio
 
 const clean = (s: unknown, n = 300) => String(s ?? "").replace(/[\u0000-\u001f\u007f]+/g, " ").trim().slice(0, n);
-const esc = (s: string) => s.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
+const esc = htmlEscape;
 
 async function postJson(url: string, body: unknown) {
   const r = await fetch(url, {

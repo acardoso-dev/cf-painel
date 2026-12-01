@@ -2,16 +2,13 @@
 // Tudo via GraphQL Analytics (httpRequestsAdaptiveGroups); nenhuma escrita no D1.
 
 import type { Env } from "./env";
-import { graphql } from "./cf";
+import { httpGroups as q } from "./cf";
+import { median } from "../shared/baseline";
 import { notify } from "./alerts";
 import { tr } from "./i18n";
 
 const LOGIN_PATH = ["login", "signin", "sign-in", "auth", "xmlrpc", "token", "session", "wp-login"];
 
-const q = (env: Env, zoneId: string, filter: Record<string, unknown>, body: string) =>
-  graphql<any>(env,
-    `query($z: string, $f: ZoneHttpRequestsAdaptiveGroupsFilter_InputObject) { viewer { zones(filter: { zoneTag: $z }) { ${body} } } }`,
-    { z: zoneId, f: filter }).then((d) => d?.viewer?.zones?.[0] ?? {});
 
 const windowFilter = (hours: number) => {
   const to = new Date(Date.now() - 60_000);
@@ -91,11 +88,11 @@ export async function nocSnapshot(env: Env, zoneId: string): Promise<NocSnapshot
   // a última hora cheia é a penúltima da lista (a última ainda está em andamento)
   const full = series.length >= 2 ? series[series.length - 2] : null;
   const base = series.slice(0, -2).map((s) => s.total).sort((a, b) => a - b);
-  const median = base.length ? base[Math.floor(base.length / 2)] : 0;
+  const med = median(base);
   const last = full ? { ...full, rate5xx: full.total ? full.e5xx / full.total : 0 } : null;
   return {
-    series, last, median,
-    spike: !!last && base.length >= 6 && last.total >= Math.max(500, 4 * median),
+    series, last, median: med,
+    spike: !!last && base.length >= 6 && last.total >= Math.max(500, 4 * med),
     highErrors: !!last && last.e5xx >= 50 && last.rate5xx >= 0.05,
   };
 }

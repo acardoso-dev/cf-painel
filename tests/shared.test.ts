@@ -82,3 +82,26 @@ describe("volumetria", () => {
   });
   it("sem dados suficientes não acusa", () => expect(byteSpikes([{ t: "a", bytes: 1e12 }])).toEqual([]));
 });
+
+import { clampInt, csvEscape, htmlEscape, toCsv } from "../shared/util";
+describe("util", () => {
+  it("clampInt respeita limites e padrão", () => {
+    expect(clampInt(null, 7, 1, 30)).toBe(7);
+    expect(clampInt("", 7, 1, 30)).toBe(7);
+    expect(clampInt("abc", 7, 1, 30)).toBe(7);
+    expect(clampInt("99", 7, 1, 30)).toBe(30);
+    expect(clampInt("0", 7, 1, 30)).toBe(1);
+    expect(clampInt("5.9", 7, 1, 30)).toBe(5);
+  });
+  it("csvEscape protege contra fórmula e dobra aspas", () => {
+    expect(csvEscape("=1+1")).toBe(`"'=1+1"`);
+    expect(csvEscape('a"b')).toBe(`"a""b"`);
+    expect(csvEscape(null)).toBe(`""`);
+  });
+  it("toCsv monta cabeçalho e linhas", () => {
+    expect(toCsv(["a", "b"], [{ a: 1, b: "x" }])).toBe(`a,b\n"1","x"`);
+  });
+  it("htmlEscape inclui aspas", () => {
+    expect(htmlEscape(`<a href="x">'&`)).toBe("&lt;a href=&quot;x&quot;&gt;&#39;&amp;");
+  });
+});

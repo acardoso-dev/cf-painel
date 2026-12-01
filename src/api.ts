@@ -113,7 +113,7 @@ async function route(req: Request, env: Env, ctx: ExecutionContext, who: Princip
   // GET /api/search?q=&hours= — busca global: IP, ASN, caminho, host, regra, Ray ID, user-agent ou país em todas as zonas visíveis.
   if (parts[0] === "search" && parts.length === 1) {
     const q = (url.searchParams.get("q") ?? "").trim().slice(0, 120);
-    if (q.length < 2) return json({ q, zones: [], events: [], incidents: [], total: 0 });
+    if (q.length < 2) return json({ q, zones: [], events: [], incidents: [], rules: [], dns: [], trusted: [], total: 0 });
     const hours = clampInt(url.searchParams.get("hours"), 168, 1, 24 * 365);
     const since = new Date(Date.now() - hours * 3600_000).toISOString();
     const like = `%${q.replace(/[\\%_]/g, (c) => "\\" + c)}%`;
@@ -128,7 +128,7 @@ async function route(req: Request, env: Env, ctx: ExecutionContext, who: Princip
       if (/^[a-z]{2}$/i.test(q)) { conds.push("e.country = ?"); args.push(q.toUpperCase()); }
     }
     const where = `e.datetime >= ? AND (${conds.join(" OR ")})`;
-    const [byZone, recent, incs] = await db.batch([
+    const [byZone, recent, incs, rulesQ, dnsQ, trustedQ] = await db.batch([
       db.prepare(`SELECT e.zone_id, COUNT(*) AS n, COUNT(DISTINCT e.client_ip) AS ips, MAX(e.datetime) AS last_ts,
                          SUM(CASE WHEN e.action IN ('block','managed_challenge','challenge','js_challenge') THEN 1 ELSE 0 END) AS blocked
                     FROM security_events e WHERE ${where} GROUP BY e.zone_id ORDER BY n DESC`).bind(since, ...args),
@@ -136,6 +136,13 @@ async function route(req: Request, env: Env, ctx: ExecutionContext, who: Princip
                     FROM security_events e WHERE ${where} ORDER BY e.datetime DESC LIMIT 60`).bind(since, ...args),
       db.prepare(`SELECT i.id, i.zone_id, i.title, i.severity, i.status, i.last_seen FROM incidents i
                    WHERE (i.title LIKE ? ESCAPE '\\' OR i.corr_key LIKE ? ESCAPE '\\') ORDER BY i.last_seen DESC LIMIT 15`).bind(like, like),
+      // Configuração coletada: regras do WAF, DNS e lista de confiáveis (o que o termo "toca" além dos eventos).
+      db.prepare(`SELECT r.zone_id, r.id, r.description, r.action, r.enabled, substr(r.expression, 1, 160) AS expression FROM rules r
+                   WHERE r.description LIKE ? ESCAPE '\\' OR r.expression LIKE ? ESCAPE '\\' OR r.id = ? LIMIT 15`).bind(like, like, q),
+      db.prepare(`SELECT d.zone_id, d.type, d.name, d.content, d.proxied FROM dns_records d
+                   WHERE d.name LIKE ? ESCAPE '\\' OR d.content LIKE ? ESCAPE '\\' OR d.comment LIKE ? ESCAPE '\\' LIMIT 15`).bind(like, like, like),
+      db.prepare(`SELECT t.id, t.type, t.value, t.category, t.name, t.owner FROM trusted t
+                   WHERE t.value LIKE ? ESCAPE '\\' OR t.name LIKE ? ESCAPE '\\' OR t.owner LIKE ? ESCAPE '\\' LIMIT 10`).bind(like, like, like),
     ]);
     const names = new Map((await db.prepare("SELECT id, name, status FROM zones").all<{ id: string; name: string; status: string }>()).results.map((z) => [z.id, z]));
     const ok = (r: { zone_id: string }) => canSeeZone(allowed, r.zone_id) && names.has(r.zone_id);
@@ -143,7 +150,10 @@ async function route(req: Request, env: Env, ctx: ExecutionContext, who: Princip
       .map((r) => ({ ...r, zone: names.get(r.zone_id)!.name, imported: names.get(r.zone_id)!.status === "imported" }));
     const events = (recent.results as { zone_id: string }[]).filter(ok).slice(0, 30).map((r) => ({ ...r, zone: names.get(r.zone_id)!.name }));
     const incidents = (incs.results as { zone_id: string }[]).filter(ok).map((r) => ({ ...r, zone: names.get(r.zone_id)!.name }));
-    return json({ q, hours, zones, events, incidents, total: zones.reduce((a, z) => a + z.n, 0) });
+    const rules = (rulesQ.results as { zone_id: string }[]).filter(ok).map((r) => ({ ...r, zone: names.get(r.zone_id)!.name }));
+    const dns = (dnsQ.results as { zone_id: string }[]).filter(ok).map((r) => ({ ...r, zone: names.get(r.zone_id)!.name }));
+    const trusted = allowed === null ? trustedQ.results : []; // a lista de confiáveis é global: só quem vê todas as zonas
+    return json({ q, hours, zones, events, incidents, rules, dns, trusted, total: zones.reduce((a, z) => a + z.n, 0) });
   }
 
   // GET /api/zones

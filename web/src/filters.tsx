@@ -87,3 +87,34 @@ export function FilterBar({ fields, value, onChange }: { fields: FilterField[]; 
     </div>
   );
 }
+
+// Conjuntos de filtros salvos ("Selected filter set"): guarda a combinação atual com um nome e a reaplica com um clique.
+// Protótipo: fica no navegador de cada usuário (localStorage); o plano é mover para o D1 para valer em qualquer dispositivo.
+export function SavedFilters<T extends object>({ storageKey, current, onApply }: { storageKey: string; current: T; onApply: (v: T) => void }) {
+  const read = (): { name: string; value: T }[] => { try { return JSON.parse(localStorage.getItem(storageKey) || "[]"); } catch { return []; } };
+  const [list, setList] = useState(read);
+  const [name, setName] = useState("");
+  const write = (l: { name: string; value: T }[]) => { setList(l); try { localStorage.setItem(storageKey, JSON.stringify(l)); } catch { /* sem storage */ } };
+  const empty = Object.keys(current).length === 0;
+  return (
+    <Popover>
+      <Popover.Trigger render={<Button size="xs" variant="ghost" icon={<FunnelIcon />} />}>{tr("Filtros salvos")}{list.length ? ` (${list.length})` : ""}</Popover.Trigger>
+      <Popover.Content className="w-72 p-2">
+        {list.length === 0 && <div className="px-2 py-1 text-sm text-kumo-subtle">{tr("Nenhum filtro salvo ainda.")}</div>}
+        {list.map((f) => (
+          <div key={f.name} className="flex items-center gap-1">
+            <button type="button" className="min-w-0 flex-1 cursor-pointer truncate rounded px-2 py-1 text-left text-sm hover:bg-kumo-control" onClick={() => onApply(f.value)}>{f.name}</button>
+            <button type="button" aria-label={tr("Remover filtro")} className="cursor-pointer rounded px-1.5 py-1 hover:bg-kumo-control" onClick={() => write(list.filter((x) => x.name !== f.name))}><XIcon size={12} /></button>
+          </div>
+        ))}
+        <form className="mt-2 flex gap-1 border-t border-kumo-hairline pt-2" onSubmit={(e) => {
+          e.preventDefault(); const n = name.trim(); if (!n || empty) return;
+          write([...list.filter((x) => x.name !== n), { name: n, value: current }].slice(-30)); setName("");
+        }}>
+          <Input size="xs" className="min-w-0 flex-1" aria-label={tr("Nome do filtro")} placeholder={empty ? tr("Aplique um filtro primeiro") : tr("Nome do filtro")} disabled={empty} value={name} onChange={(e) => setName(e.target.value)} />
+          <Button size="xs" type="submit" variant="secondary" disabled={empty || !name.trim()}>{tr("Salvar")}</Button>
+        </form>
+      </Popover.Content>
+    </Popover>
+  );
+}

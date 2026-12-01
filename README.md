@@ -70,7 +70,7 @@ Capturas com dados fictícios (domínio `exemplo.com.br`). Os módulos ficam na 
 
 ![Mapa-múndi](docs/img/mapa.png)
 
-**Grafo de ataque**: ASN → IP → evento (ação e regra) → host e caminho, em largura total.
+**Grafo de ataque**: ASN → IP → evento (ação e regra) → host e caminho, em largura total. Começa recolhido (só as origens): clique em um nó para expandir seus filhos; "Expandir tudo" e "Recolher tudo" ficam na barra.
 
 ![Grafo de ataque](docs/img/grafo.png)
 

@@ -3,10 +3,11 @@ import {
   Badge, Banner, Button, Dialog, Empty, Input, Select, Sidebar, Text, Toasty, TooltipProvider, useKumoToastManager, useSidebar,
 } from "@cloudflare/kumo";
 import {
-  ArrowsClockwiseIcon, ChartBarIcon, FilePdfIcon, ClockCounterClockwiseIcon, CodeIcon, CrosshairIcon, TargetIcon, PresentationChartIcon, DatabaseIcon, GearSixIcon, GraphIcon, HeartbeatIcon, ListMagnifyingGlassIcon, ListChecksIcon, MagnifyingGlassIcon, PulseIcon, ShieldWarningIcon, SirenIcon, SparkleIcon, TreeStructureIcon, UserFocusIcon, GaugeIcon, ShieldCheckeredIcon, SlidersHorizontalIcon, TableIcon, GlobeHemisphereWestIcon, GlobeIcon, LockKeyIcon, MoonIcon, ShieldCheckIcon, SignOutIcon, SunIcon, UploadSimpleIcon, WarningCircleIcon,
+  ArrowsClockwiseIcon, ChartBarIcon, FilePdfIcon, ClockCounterClockwiseIcon, CodeIcon, CrosshairIcon, TargetIcon, PresentationChartIcon, DatabaseIcon, GearSixIcon, GraphIcon, HeartbeatIcon, HourglassIcon, ListMagnifyingGlassIcon, ListChecksIcon, MagnifyingGlassIcon, PulseIcon, ShieldWarningIcon, SirenIcon, SparkleIcon, TreeStructureIcon, UserFocusIcon, GaugeIcon, ShieldCheckeredIcon, SlidersHorizontalIcon, TableIcon, GlobeHemisphereWestIcon, GlobeIcon, LockKeyIcon, MoonIcon, ShieldCheckIcon, SignOutIcon, SunIcon, UploadSimpleIcon, WarningCircleIcon,
 } from "@phosphor-icons/react";
 import { GlobalSearch } from "./GlobalSearch";
-import { ago, api, fmtN, logout, markFresh, setMe as setMeStore, type Filters, type Me, type Zone } from "./lib";
+import { ago, api, fmtN, logout, markFresh, renewSession, setMe as setMeStore, setSession, type Filters, type Me, type Zone } from "./lib";
+import SessionClock from "./SessionClock";
 import { Overview } from "./Overview";
 import { Events } from "./Events";
 import { Rules } from "./Rules";
@@ -157,6 +158,9 @@ function Panel() {
   const [budget, setBudget] = useState<BudgetInfo | null>(null);
   const [confirmLogout, setConfirmLogout] = useState(false);
   const [expired, setExpired] = useState(false);
+  // "idle_expired": ociosidade de 30min, dá pra confirmar presença. "session_expired": teto de 8h, só logar de novo.
+  const [appExpired, setAppExpired] = useState<"idle_expired" | "session_expired" | null>(null);
+  const [renewing, setRenewing] = useState(false);
   const [role, setRole] = useState<Me | null>(null);
   const analyst = role?.role !== "viewer";
   const groups = useMemo(() => MODULE_GROUPS.map((g) => ({ ...g, items: g.items.filter((t) => t.value !== "health" || analyst) })), [analyst]);
@@ -166,8 +170,31 @@ function Panel() {
   useEffect(() => {
     const onExpired = () => setExpired(true);
     window.addEventListener("panel:session-expired", onExpired);
-    return () => window.removeEventListener("panel:session-expired", onExpired);
+    const onAppExpired = (e: Event) => setAppExpired((e as CustomEvent<"idle_expired" | "session_expired">).detail);
+    window.addEventListener("panel:app-session-expired", onAppExpired);
+    return () => {
+      window.removeEventListener("panel:session-expired", onExpired);
+      window.removeEventListener("panel:app-session-expired", onAppExpired);
+    };
   }, []);
+
+  async function confirmPresence() {
+    setRenewing(true);
+    try {
+      await renewSession();
+      setAppExpired(null);
+      // Enquanto a ociosidade bloqueava as rotas, qualquer carga em andamento (zonas, orçamento) falhou
+      // com 401; repete agora para a tela não ficar presa no erro depois de confirmar presença.
+      api<BudgetInfo>("/api/usage").then(setBudget).catch(() => {});
+      loadZones().then((z) => {
+        if (zoneId || !z.length) return;
+        const fromHash = decodeURIComponent(location.hash.slice(1));
+        const pick = z.find((x) => x.name === fromHash) || z[0];
+        if (pick) setZoneId(pick.id);
+      });
+    } catch { /* já passou das 8h: o evento panel:app-session-expired troca para "session_expired" sozinho */ }
+    setRenewing(false);
+  }
 
   const loadZones = useCallback(async (fresh = false) => {
     try {
@@ -182,7 +209,7 @@ function Panel() {
   }, []);
 
   useEffect(() => {
-    api<Me>("/api/me").then((m) => { setMe(m.email); setMeStore(m); setRole(m); }).catch(() => {});
+    api<Me>("/api/me").then((m) => { setMe(m.email); setMeStore(m); setRole(m); setSession(m.session); }).catch(() => {});
     api<BudgetInfo>("/api/usage").then(setBudget).catch(() => {});
     loadZones().then((z) => {
       const fromHash = decodeURIComponent(location.hash.slice(1));
@@ -356,6 +383,7 @@ function Panel() {
                       {tr("Sincronizar")}
                     </Button>
                   ) : <Badge variant="neutral">{tr("Somente leitura")}</Badge>}
+                  <SessionClock />
                   <Button variant="ghost" icon={<SignOutIcon />} onClick={() => setConfirmLogout(true)}>{tr("Sair")}</Button>
                 </div>
               </header>
@@ -424,6 +452,31 @@ function Panel() {
           </Dialog.Description>
           <div className="mt-5 flex justify-end">
             <Button variant="primary" onClick={() => window.location.reload()}>{tr("Entrar novamente")}</Button>
+          </div>
+        </Dialog>
+      </Dialog.Root>
+
+      {/* Teto próprio do painel: 8h desde o login (session_expired) ou 30min de ociosidade (idle_expired). */}
+      <Dialog.Root open={appExpired === "idle_expired"} onOpenChange={() => { /* exige confirmar ou sair */ }}>
+        <Dialog size="sm" className="p-6">
+          <div className="flex items-center gap-2"><HourglassIcon size={20} /><Dialog.Title className="text-lg font-semibold">{tr("Sessão encerrada por inatividade")}</Dialog.Title></div>
+          <Dialog.Description className="mt-2 text-kumo-subtle">
+            {tr("Você ficou mais de 30 min sem usar o painel. Confirme que ainda está aqui para continuar, ou saia.")}
+          </Dialog.Description>
+          <div className="mt-5 flex justify-end gap-2">
+            <Button variant="secondary" icon={<SignOutIcon />} onClick={logout}>{tr("Sair")}</Button>
+            <Button variant="primary" loading={renewing} onClick={confirmPresence}>{tr("Continuar conectado")}</Button>
+          </div>
+        </Dialog>
+      </Dialog.Root>
+      <Dialog.Root open={appExpired === "session_expired"} onOpenChange={() => { /* não fecha: exige novo login */ }}>
+        <Dialog size="sm" className="p-6">
+          <div className="flex items-center gap-2"><LockKeyIcon size={20} /><Dialog.Title className="text-lg font-semibold">{tr("Sessão expirada (8h)")}</Dialog.Title></div>
+          <Dialog.Description className="mt-2 text-kumo-subtle">
+            {tr("Passaram-se 8h desde o login, o limite do painel. Entre novamente para continuar.")}
+          </Dialog.Description>
+          <div className="mt-5 flex justify-end">
+            <Button variant="primary" icon={<SignOutIcon />} onClick={logout}>{tr("Entrar novamente")}</Button>
           </div>
         </Dialog>
       </Dialog.Root>

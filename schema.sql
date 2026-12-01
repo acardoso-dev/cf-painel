@@ -487,3 +487,11 @@ CREATE TABLE IF NOT EXISTS import_rays (
   datetime TEXT NOT NULL,
   PRIMARY KEY (batch_id, ray_name)
 ) WITHOUT ROWID;
+-- Sessão do painel: expiração absoluta (8 h desde o login no Access) e por ociosidade (30 min sem chamadas).
+-- session_start vem do "iat" do token do Access (não muda com reload, só com um login novo); last_seen é
+-- atualizado a cada chamada autenticada e usado só para a ociosidade.
+CREATE TABLE IF NOT EXISTS user_activity (
+  email        TEXT PRIMARY KEY,
+  session_start TEXT NOT NULL,
+  last_seen    TEXT NOT NULL
+);

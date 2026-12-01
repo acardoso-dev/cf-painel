@@ -15,7 +15,8 @@ Estado de cada ideia: **protótipo** (já funciona no ambiente de dev, aguardand
 | 9 | Comparativo entre períodos | Protótipo (resumo executivo); relatório PDF = plano |
 | 10 | Relatório por domínio com destinatários próprios | Plano |
 | 11 | Saúde da coleta | Protótipo (atraso por zona, uso do Workers AI) |
-| 13 | Testes automatizados | Protótipo (`npm test`, 21 testes) |
+| 13 | Testes automatizados | Protótipo (`npm test`, 26 testes) |
+| 14 | Consumo e volumetria (banda, uploads grandes, picos) | Protótipo (dados fictícios no dev; consulta real à Cloudflare ainda não validada) |
 
 ## 1. Busca global ampliada
 **Feito:** atalhos `/` e Ctrl/Cmd+K, histórico local, seções de eventos, regras do WAF, DNS, lista de confiáveis e incidentes (`GET /api/search`). A lista de confiáveis só aparece para quem vê todas as zonas.
@@ -70,3 +71,9 @@ Estado de cada ideia: **protótipo** (já funciona no ambiente de dev, aguardand
 ## 13. Testes automatizados
 **Feito:** `npm test` (vitest) com 21 testes: leitor de CSV, datas, mascaramento de query, linha de base, reputação e classificador do Hunting.
 **Próximo:** testes de rotas com `@cloudflare/vitest-pool-workers` e D1 em memória; rodar `npm test` e `npm run typecheck` no CI do GitHub.
+
+## 14. Consumo e volumetria
+**Feito:** aba "Consumo e volumetria" (`GET /api/zones/:id/volume?hours=`). Lê `httpRequestsAdaptiveGroups` (bytes de resposta e de requisição) e mostra recursos e IPs que mais consomem banda, maiores envios (POST/PUT/PATCH) e banda por hora com picos acima de 3x a mediana. Só leitura, nada no D1. Sinais: concentra a banda (25%), envio grande (256 KB por requisição) e resposta grande (5 MB por requisição). Análise pura em `shared/volume.ts`, com testes.
+**Por que ficou fora dos Eventos:** `security_events` só guarda o que o WAF registrou; tráfego normal e volumoso não aparece lá e não há coluna de bytes.
+**Pendente para validar:** rodar as 5 consultas contra a API real (nomes de campos como `clientCountryName` e ordenação por `sum_edgeRequestBytes`) e ajustar limites com o tráfego real. Zonas de planos menores podem não expor todos os campos.
+**Próximo:** ligar um alerta de banda (hora acima de 3x a mediana ou um IP com mais de 50% da banda) e abrir a Investigação de IP a partir da linha; bytes por IP dentro do incidente.

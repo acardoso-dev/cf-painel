@@ -60,3 +60,25 @@ describe("reputation", () => {
     expect([...s]).toEqual(["1.2.3.4", "5.6.7.8"]);
   });
 });
+
+import { byteSpikes, flagVolume } from "../shared/volume";
+describe("volumetria", () => {
+  const MB = 1048576;
+  it("marca IP que concentra a banda", () => {
+    const f = flagVolume([{ key: "a", requests: 100, respBytes: 800 * MB, reqBytes: 0 }, { key: "b", requests: 100, respBytes: 100 * MB, reqBytes: 0 }], 1000 * MB);
+    expect(f[0].flags).toContain("concentrado");
+    expect(f[1].flags).not.toContain("concentrado");
+  });
+  it("marca envio grande por requisição", () => {
+    const f = flagVolume([{ key: "u", requests: 10, respBytes: MB, reqBytes: 100 * MB }], 100 * MB);
+    expect(f[0].flags).toContain("envio_grande");
+  });
+  it("ignora amostra muito pequena", () => {
+    expect(flagVolume([{ key: "x", requests: 2, respBytes: 900 * MB, reqBytes: 0 }], 900 * MB)[0].flags).toEqual([]);
+  });
+  it("acha pico de banda por hora", () => {
+    const s = Array.from({ length: 12 }, (_, i) => ({ t: `h${i}`, bytes: (i === 7 ? 900 : 100) * MB }));
+    expect(byteSpikes(s).map((x) => x.t)).toEqual(["h7"]);
+  });
+  it("sem dados suficientes não acusa", () => expect(byteSpikes([{ t: "a", bytes: 1e12 }])).toEqual([]));
+});

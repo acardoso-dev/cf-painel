@@ -2,7 +2,7 @@
 // MITRE, métricas de SOC, teste de fumaça, decodificador e simulação de impacto.
 
 import { useState } from "react";
-import { Badge, Banner, Button, Input, Select, Text, useKumoToastManager } from "@cloudflare/kumo";
+import { Badge, Banner, Button, Dialog, Input, Select, Text, useKumoToastManager } from "@cloudflare/kumo";
 import { InfoIcon, LockKeyIcon } from "@phosphor-icons/react";
 import { api, fmtDt, fmtN } from "./lib";
 import { DataTable, ErrorBanner, Kpi, Loading, Mono, Section, useAnalyst, useApi } from "./ui";
@@ -271,13 +271,74 @@ function Detection({ zoneId }: { zoneId: string }) {
 interface Metrics { incidents: number; mttdMin: number | null; mttaMin: number | null; mttrMin: number | null; bySeverity: Record<string, { total: number; open: number }>; openAging: Record<string, number>; slaAckMinutes: number; slaBreached: number }
 const mins = (m: number | null) => (m === null ? "—" : m < 120 ? `${m} min` : `${(m / 60).toFixed(1)} h`);
 
+interface Offender { client_ip: string; asn_desc: string | null; country: string | null; host: string | null; n: number; last: string }
+interface SampleEvent { datetime: string; zone_id: string; host: string; method: string; path: string; client_ip: string; country: string | null; action: string | null; edge_status: number | null; description: string | null; hunt_match: string | null }
+interface TechniqueDrilldown { techniqueId: string; since: string; total: number; offenders: Offender[]; sample: SampleEvent[] }
+
+function TechniqueModal({ tech, days, onClose }: { tech: { id: string; name: string; tactic: string } | null; days: number; onClose: () => void }) {
+  const { data, error, loading } = useApi(
+    () => (tech ? api<TechniqueDrilldown>(`/api/soc/mitre/technique?days=${days}&id=${encodeURIComponent(tech.id)}`) : Promise.resolve(null)),
+    [tech?.id, days],
+  );
+  return (
+    <Dialog.Root open={!!tech} onOpenChange={(open) => { if (!open) onClose(); }}>
+      <Dialog size="xl" className="w-full p-6">
+        {tech && (
+          <>
+            <Dialog.Title className="text-lg font-semibold">{tech.id} — {tech.name}</Dialog.Title>
+            <Dialog.Description className="mt-1 text-kumo-subtle">{tech.tactic} · {tr("últimos {0} dias", [String(days)])}</Dialog.Description>
+            <div className="mt-4 max-h-[70vh] overflow-y-auto">
+              {loading ? <Loading /> : error ? <ErrorBanner message={error} /> : !data || data.total === 0 ? (
+                <Text variant="secondary">{tr("Nenhum evento do WAF casou com essa técnica no período.")}</Text>
+              ) : (
+                <div className="flex flex-col gap-4">
+                  <Text size="sm" variant="secondary">{tr("{0} eventos no período.", [fmtN(data.total)])}</Text>
+                  <div>
+                    <Text size="sm" bold>{tr("Principais origens")}</Text>
+                    <DataTable rows={data.offenders} cols={[
+                      { key: "client_ip", label: "IP", render: (r) => <Mono>{r.client_ip || "—"}</Mono> },
+                      { key: "asn_desc", label: "ASN", render: (r) => r.asn_desc || "—" },
+                      { key: "country", label: tr("País"), render: (r) => r.country || "—" },
+                      { key: "host", label: "Host" },
+                      { key: "n", label: tr("Eventos"), num: true, render: (r) => fmtN(r.n) },
+                      { key: "last", label: tr("Último"), render: (r) => fmtDt(r.last) },
+                    ]} empty={tr("Sem dados.")} search={false} />
+                  </div>
+                  <div>
+                    <Text size="sm" bold>{tr("Amostra de eventos recentes")}</Text>
+                    <DataTable rows={data.sample} cols={[
+                      { key: "datetime", label: tr("Quando"), render: (r) => fmtDt(r.datetime) },
+                      { key: "host", label: "Host" },
+                      { key: "method", label: tr("Método") },
+                      { key: "path", label: tr("Caminho"), render: (r) => <Mono>{(r.path || "").slice(0, 60)}</Mono> },
+                      { key: "client_ip", label: "IP", render: (r) => <Mono>{r.client_ip || "—"}</Mono> },
+                      { key: "country", label: tr("País"), render: (r) => r.country || "—" },
+                      { key: "action", label: tr("Ação"), render: (r) => <Badge variant={r.action === "block" || r.action === "challenge" || r.action === "managed_challenge" ? "red" : "neutral"}>{r.action || "—"}</Badge> },
+                      { key: "edge_status", label: "HTTP", num: true },
+                      { key: "hunt_match", label: tr("Casou com"), render: (r) => r.hunt_match || r.description || "—" },
+                    ]} empty={tr("Sem amostra.")} search={false} />
+                  </div>
+                </div>
+              )}
+            </div>
+            <div className="mt-5 flex justify-end">
+              <Dialog.Close render={(p) => <Button {...p} variant="secondary">{tr("Fechar")}</Button>} />
+            </div>
+          </>
+        )}
+      </Dialog>
+    </Dialog.Root>
+  );
+}
+
 function Mitre({ days }: { days: number }) {
   const { data, error, loading } = useApi(() => api<{ total: number; tactics: { tactic: string; techniques: { id: string; name: string; count: number }[] }[] }>(`/api/soc/mitre?days=${days}`), [days]);
+  const [sel, setSel] = useState<{ id: string; name: string; tactic: string } | null>(null);
   if (loading) return <Loading />;
   if (error) return <ErrorBanner message={error} />;
   const max = Math.max(1, ...data!.tactics.flatMap((t) => t.techniques.map((x) => x.count)));
   return (
-    <Section title={tr("Mapa MITRE ATT&CK")} description={tr("Técnicas observadas nos eventos do WAF. A camada exportada abre no ATT&CK Navigator.")}
+    <Section title={tr("Mapa MITRE ATT&CK")} description={tr("Técnicas observadas nos eventos do WAF. Clique numa técnica para ver as origens e os eventos. A camada exportada abre no ATT&CK Navigator.")}
       right={<Button size="sm" variant="secondary" onClick={() => { window.location.href = `/api/soc/mitre.layer?days=${days}`; }}>{tr("Exportar camada (Navigator)")}</Button>}>
       <div className="grid gap-3" style={{ gridTemplateColumns: "repeat(auto-fit,minmax(180px,1fr))" }}>
         {data!.tactics.map((t) => (
@@ -285,7 +346,10 @@ function Mitre({ days }: { days: number }) {
             <Text size="sm" bold>{t.tactic}</Text>
             <div className="mt-1 flex flex-col gap-1">
               {t.techniques.map((x) => (
-                <div key={x.id} title={`${x.id} — ${x.count}`} className="rounded px-2 py-1 text-xs"
+                <div key={x.id} title={`${x.id} — ${x.count} (${tr("clique para detalhar")})`} role="button" tabIndex={0}
+                  onClick={() => setSel({ id: x.id, name: x.name, tactic: t.tactic })}
+                  onKeyDown={(e) => { if (e.key === "Enter" || e.key === " ") setSel({ id: x.id, name: x.name, tactic: t.tactic }); }}
+                  className="cursor-pointer rounded px-2 py-1 text-xs transition-all duration-150 hover:scale-[1.03] hover:shadow-md hover:ring-1 hover:ring-kumo-blue-text focus:outline-none focus:ring-1 focus:ring-kumo-blue-text"
                   style={{ background: x.count ? `rgba(239,68,68,${0.15 + 0.7 * (x.count / max)})` : "rgba(128,128,128,0.10)" }}>
                   {x.id} {x.name}{x.count ? ` · ${fmtN(x.count)}` : ""}
                 </div>
@@ -294,6 +358,7 @@ function Mitre({ days }: { days: number }) {
           </div>
         ))}
       </div>
+      <TechniqueModal tech={sel} days={days} onClose={() => setSel(null)} />
     </Section>
   );
 }

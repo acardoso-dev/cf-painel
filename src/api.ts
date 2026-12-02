@@ -21,7 +21,7 @@ import { alertsView, saveAlertCfg, testAlert } from "./alerts";
 import { reputationFor } from "./reputation";
 import { auditLog, bulkIpRules, createIpRule, createWafRule, previewWafRule, deleteIpRule, deleteWafRule, updateDns, updateSetting, updateWafRule, writeCatalog } from "./write";
 import { correlateAll, incidentDetail, listIncidents, sankeyReport, setVerdict, updateIncident } from "./incidents";
-import { addIocs, deleteIoc, listIocs, mitreHeatmap, navigatorLayer, parseIocText, playbook, retroHunt, simulateImpact, socMetrics, togglePlaybookStep } from "./soc";
+import { addIocs, deleteIoc, listIocs, mitreHeatmap, mitreTechniqueEvents, navigatorLayer, parseIocText, playbook, retroHunt, simulateImpact, socMetrics, togglePlaybookStep } from "./soc";
 import { syncThreatFeeds, threatFeedsStatus } from "./community-feed";
 import { addTrusted, deleteTrusted, importTrusted, listTrusted, trustedCsv, updateTrusted } from "./trusted";
 import { activityCsv, activityRows, activityUsers, logActivity } from "./activity";
@@ -263,7 +263,11 @@ async function route(req: Request, env: Env, ctx: ExecutionContext, who: Princip
     const sub = parts[1];
     const days = clampInt(url.searchParams.get("days"), 7, 1, 90);
     if (sub === "decode" && req.method === "POST") return json(decodeAll(String((await readJson()).input || "")));
-    if (sub === "mitre" && req.method === "GET") return json(await mitreHeatmap(env, allowed, days));
+    if (sub === "mitre" && req.method === "GET" && !parts[2]) return json(await mitreHeatmap(env, allowed, days));
+    if (sub === "mitre" && parts[2] === "technique" && req.method === "GET") {
+      const tid = String(url.searchParams.get("id") || "");
+      return json(await mitreTechniqueEvents(env, allowed, days, tid));
+    }
     if (sub === "mitre.layer" && req.method === "GET") {
       return new Response(JSON.stringify(await navigatorLayer(env, allowed, days)), { headers: { "Content-Type": "application/json", "Content-Disposition": 'attachment; filename="waf-attack-layer.json"', "Cache-Control": "no-store", "X-Content-Type-Options": "nosniff" } });
     }

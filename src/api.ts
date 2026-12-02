@@ -20,7 +20,7 @@ import { fetchAudit } from "./cfaudit";
 import { alertsView, saveAlertCfg, testAlert } from "./alerts";
 import { reputationFor } from "./reputation";
 import { auditLog, bulkIpRules, createIpRule, createWafRule, previewWafRule, deleteIpRule, deleteWafRule, updateDns, updateSetting, updateWafRule, writeCatalog } from "./write";
-import { correlateAll, incidentDetail, listIncidents, sankeyReport, setVerdict, updateIncident } from "./incidents";
+import { correlateAll, incidentAiPrompt, incidentDetail, listIncidents, sankeyReport, setVerdict, updateIncident } from "./incidents";
 import { addIocs, deleteIoc, listIocs, mitreHeatmap, mitreTechniqueEvents, navigatorLayer, parseIocText, playbook, retroHunt, simulateImpact, socMetrics, togglePlaybookStep } from "./soc";
 import { syncThreatFeeds, threatFeedsStatus } from "./community-feed";
 import { addTrusted, deleteTrusted, importTrusted, listTrusted, trustedCsv, updateTrusted } from "./trusted";
@@ -247,7 +247,7 @@ async function route(req: Request, env: Env, ctx: ExecutionContext, who: Princip
     if (parts.length === 2 && req.method === "PATCH") return updateIncident(env, id, who.email, await readBody());
     if (parts[2] === "files" && req.method === "GET") return json({ items: await listIncidentFiles(env, id) });
     if (parts[2] === "evidence" && req.method === "POST") { requireStorage(env); const f = await snapshotEvidence(env, id, who.email); await auditAccess(env, who.email, "report.generate", f); return json({ ok: true, file: f }); }
-    if (parts[2] === "report" && req.method === "POST") { requireStorage(env); const f = await buildIncidentPdf(env, id, who.email); await auditAccess(env, who.email, "report.generate", f); return json({ ok: true, file: f }); }
+    if (parts[2] === "report" && req.method === "POST") { requireStorage(env); const { file: f, ai } = await buildIncidentPdf(env, id, who.email); await auditAccess(env, who.email, "report.generate", f); return json({ ok: true, file: f, ai }); }
     if (parts[2] === "verdict" && req.method === "POST") return setVerdict(env, id, who.email, await readBody());
     return json({ error: tr("rota não encontrada") }, 404);
   }
@@ -296,10 +296,8 @@ async function route(req: Request, env: Env, ctx: ExecutionContext, who: Princip
       const id = Number((await readJson()).incident_id);
       const o = await db.prepare("SELECT zone_id FROM incidents WHERE id = ?").bind(id).first<{ zone_id: string }>();
       if (!o || !canSeeZone(allowed, o.zone_id)) return json({ error: tr("incidente não encontrado") }, 404);
-      const d: any = await incidentDetail(env, id);
-      const i = d.incident;
-      const txt = `Incidente ${i.severity}: ${i.title}\nJanela: ${i.first_seen} a ${i.last_seen}\nEventos: ${i.events}, mitigados ${i.mitigated}, expostos(2xx) ${i.exposed}\nTécnicas: ${i.techniques.join(", ")}\nHosts: ${i.hosts.slice(0, 8).join(", ")}\nIPs: ${i.ips.slice(0, 8).join(", ")}\nURIs: ${d.evidence.uris.slice(0, 8).map((u: any) => u.value).join(" | ")}\nUser-agents: ${d.evidence.uas.slice(0, 4).map((u: any) => u.value).join(" | ")}`;
-      return json(await aiSummary(env, txt, who.email));
+      const d = await incidentDetail(env, id);
+      return json(await aiSummary(env, incidentAiPrompt(d), who.email));
     }
     if (sub === "playbook" && Number(parts[2]) > 0) {
       const id = Number(parts[2]);

@@ -486,10 +486,14 @@ export function IncidentExtras({ incidentId, zoneId, ips }: { incidentId: number
       <Section title={tr("Simulação de impacto")} description={tr("Antes de bloquear, veja o que os IPs do incidente representam nos eventos retidos.")}>
         <SimulateInline zoneId={zoneId} field="ip" value={ips.slice(0, 20).join(",")} />
       </Section>
-      <Section title={tr("Evidências e relatório")} description={tr("Snapshot dos eventos em NDJSON com SHA-256 no R2 (feito também ao resolver) e relatório do incidente em PDF.")}
+      <Section title={tr("Evidências e relatório")} description={tr("Snapshot dos eventos em NDJSON com SHA-256 no R2 (feito também ao resolver), relatório do incidente em PDF (com logo e resumo por IA) e o resumo por IA em si.")}
         right={analyst ? <div className="flex gap-2">
           <Button size="sm" variant="secondary" loading={busy === "ev"} onClick={() => act("ev", () => post(`/api/incidents/${incidentId}/evidence`), tr("Evidências preservadas"))}>{tr("Preservar evidências")}</Button>
-          <Button size="sm" variant="primary" loading={busy === "pdf"} onClick={() => act("pdf", () => post(`/api/incidents/${incidentId}/report`), tr("Relatório gerado"))}>{tr("Gerar relatório PDF")}</Button></div> : undefined}>
+          <Button size="sm" variant="secondary" loading={busy === "ai"} onClick={async () => { const r = await act("ai", () => post<{ summary?: string; note?: string }>("/api/soc/ai", { incident_id: incidentId }), tr("Resumo gerado")); if (r && !isUnavail(r)) setAi(r as { summary?: string }); }}>{tr("Gerar resumo por IA")}</Button>
+          <Button size="sm" variant="primary" loading={busy === "pdf"} onClick={async () => {
+            const r = await act("pdf", () => post<{ file: FileItem; ai?: { summary?: string; note?: string } | Unavail }>(`/api/incidents/${incidentId}/report`), tr("Relatório gerado"));
+            if (r && !isUnavail(r) && (r as { ai?: unknown }).ai) setAi((r as { ai: { summary?: string; note?: string } | Unavail }).ai);
+          }}>{tr("Gerar relatório PDF")}</Button></div> : undefined}>
         {files.loading ? <Loading /> : files.error ? <ErrorBanner message={files.error} /> : (
           <DataTable rows={files.data!.items} empty={tr("Nenhum arquivo ainda. Exige o bucket R2 configurado.")} cols={[
             { key: "filename", label: tr("Arquivo") }, { key: "created_at", label: tr("Criado"), render: (r) => fmtDt(r.created_at) },
@@ -497,11 +501,11 @@ export function IncidentExtras({ incidentId, zoneId, ips }: { incidentId: number
             { key: "id", label: "", render: (r) => analyst ? <Button size="xs" variant="ghost" onClick={() => download(r.id)}>{tr("Baixar")}</Button> : null },
           ]} />
         )}
-      </Section>
-      <Section title={tr("Resumo por IA")} description={tr("Sugestão gerada por IA (Workers AI) com e-mails e IPs mascarados. Revise antes de usar.")}
-        right={analyst ? <Button size="sm" variant="secondary" loading={busy === "ai"} onClick={async () => { const r = await act("ai", () => post<{ summary?: string; note?: string }>("/api/soc/ai", { incident_id: incidentId }), tr("Resumo gerado")); if (r && !isUnavail(r)) setAi(r as { summary?: string }); }}>{tr("Gerar resumo")}</Button> : undefined}>
-        <AiUsage refresh={n} />
-        {ai && (isUnavail(ai) ? <PlanNotice d={ai} /> : <div className="whitespace-pre-wrap text-sm">{ai.summary}<div className="mt-2"><Badge variant="neutral">{ai.note}</Badge></div></div>)}
+        <div className="mt-3 border-t border-kumo-line pt-3">
+          <Text size="sm" variant="secondary">{tr("Resumo por IA (Workers AI, com e-mails e IPs mascarados). Gerado também — e incluído no PDF — ao clicar em \"Gerar relatório PDF\". Revise antes de usar.")}</Text>
+          <AiUsage refresh={n} />
+          {ai && (isUnavail(ai) ? <PlanNotice d={ai} /> : <div className="whitespace-pre-wrap text-sm">{ai.summary}<div className="mt-2"><Badge variant="neutral">{ai.note}</Badge></div></div>)}
+        </div>
       </Section>
     </div>
   );

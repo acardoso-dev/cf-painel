@@ -401,8 +401,25 @@ export async function incidentDetail(env: Env, id: number) {
 const STATUS = ["new", "active", "resolved"];
 const CLASS = ["true_positive", "false_positive", "informational", ""];
 const VERDICT = ["malicious", "suspicious", "clean", ""];
-const STATUS_PT: Record<string, string> = { new: tr("Novo"), active: tr("Em andamento"), resolved: tr("Resolvido") };
-const CLASS_PT: Record<string, string> = { true_positive: tr("Verdadeiro positivo"), false_positive: tr("Falso positivo"), informational: tr("Informativo"), "": tr("sem classificação") };
+export const STATUS_PT: Record<string, string> = { new: tr("Novo"), active: tr("Em andamento"), resolved: tr("Resolvido") };
+export const CLASS_PT: Record<string, string> = { true_positive: tr("Verdadeiro positivo"), false_positive: tr("Falso positivo"), informational: tr("Informativo"), "": tr("sem classificação") };
+
+/** Texto-base (PII mascarado pelo chamador) usado para pedir o resumo por IA de um incidente. */
+export function incidentAiPrompt(d: Awaited<ReturnType<typeof incidentDetail>>): string {
+  if (!d) return "";
+  const i: any = d.incident;
+  return [
+    `Incidente ${i.severity}: ${i.title}`,
+    `Zona: ${i.zone_name} | Status: ${STATUS_PT[i.status] || i.status} | Classificação: ${i.classification ? CLASS_PT[i.classification] || i.classification : "—"}`,
+    `Janela: ${i.first_seen} a ${i.last_seen}`,
+    `Eventos: ${i.events}, mitigados ${i.mitigated}, expostos(2xx) ${i.exposed}`,
+    `Técnicas: ${i.techniques.join(", ") || "—"}`,
+    `Hosts: ${i.hosts.slice(0, 8).join(", ") || "—"}`,
+    `IPs: ${i.ips.slice(0, 8).join(", ") || "—"}`,
+    `URIs: ${(d.evidence.uris as any[]).slice(0, 8).map((u) => u.value).join(" | ") || "—"}`,
+    `User-agents: ${(d.evidence.uas as any[]).slice(0, 4).map((u) => u.value).join(" | ") || "—"}`,
+  ].join("\n");
+}
 
 export async function updateIncident(env: Env, id: number, actor: string, body: any) {
   const db = env.DB;

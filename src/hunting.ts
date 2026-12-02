@@ -41,6 +41,11 @@ export const SENSITIVE_PATHS = [
   "phpmyadmin", "adminer",
   // Exposição de backups
   "backup.zip", "site.zip", "database.sql", "dump.sql", ".sql.gz", ".sql", ".tar.gz", ".bak", ".old", ".swp",
+  // CVEs de exploração em massa 2023–2025 (F5, SharePoint, Confluence, MOVEit, GoAnywhere, CrushFTP, GeoServer, Docker/K8s)
+  "tmui/login.jsp", "autodiscover.json", "_layouts/15/toolpane.aspx", "_layouts/15/spinstall0.aspx",
+  "setupadministrator.action", "createrssfeed.action", "moveitisapi", "guestaccess.aspx", "human.aspx",
+  "goanywhere", "lic_response.xml", "crushftp", "webinterface/function", "geoserver/web", "geoserver/wms",
+  "containers/json", "images/json",
 ] as const;
 
 /** Arquivos que guardam credenciais e segredos (T1552.001). */
@@ -142,6 +147,36 @@ export const LOGIN_PATHS = [
   "session", "sso", "saml", "password", "senha", "entrar",
 ] as const;
 
+/** Domínios de callback OAST, usados para provar SSRF/RCE "cego" (sem resposta direta) (T1190). */
+export const OAST_DOMAINS = [
+  "burpcollaborator.net", "oastify.com", "interact.sh", "interactsh.com", "dnslog.cn", "ceye.io",
+  "webhook.site", "canarytokens.com", "canarytokens.net", "requestbin.net", "pipedream.net",
+  "beeceptor.com", "bxss.me", "xss.ht", "postman-echo.com/get",
+] as const;
+
+/** NoSQL injection e prototype pollution (T1190). */
+export const NOSQLI_PATTERNS = [
+  "$ne", "$gt", "$lt", "$gte", "$lte", "$regex", "$where", "$or[", "$and[", "$exists",
+  "__proto__", "constructor.prototype", "constructor[prototype]",
+] as const;
+
+/** CRLF / injeção de cabeçalho HTTP (T1190). */
+export const CRLF_PATTERNS = ["%0d%0a", "%0d%0d%0a", "%0aset-cookie", "%0alocation:", "\\r\\n"] as const;
+
+/** Parâmetros clássicos de open redirect (sinal mais fraco — frequente em phishing/exfiltração). */
+export const OPEN_REDIRECT_PARAMS = [
+  "?redirect=http", "?redirect=//", "?redirecturl=http", "?url=http", "?next=http", "?return=http",
+  "?returnurl=http", "?dest=http", "?destination=http", "?continue=http",
+] as const;
+
+/** SSTI genérico: expressão de template com referência a objetos internos (não só o PoC `{{7*7}}`). */
+const RX_SSTI = /\{\{[^}]*(?:class|self|config|request|lipsum|cycler|joiner|namespace|__)[^}]*\}\}|\$\{[^}]*(?:t\(|getruntime|exec|class)[^}]*\}|<%=.*%>/i;
+
+/** Web shell "estrutural": script em pasta de upload, ou extensão dupla (ex.: foto.jpg.php). */
+const RX_WEBSHELL_STRUCT =
+  /\/(?:uploads?|images?|img|media|assets|files|attachments?|tmp|cache)\/[^/?#]*\.(?:php\d?|phtml|jsp|jspx|asp|aspx|ashx|asmx|cfm)(?:[?#.]|$)/i;
+const RX_DOUBLE_EXT = /\.(?:jpg|jpeg|png|gif|pdf|txt|docx?|xlsx?|zip|csv)\.(?:php\d?|phtml|jsp|jspx|asp|aspx|ashx)(?:[?#.]|$)/i;
+
 // ---------------------------------------------------------------- casamento
 
 const WORD = /^[a-z0-9_]+$/;
@@ -175,6 +210,10 @@ const mObf = matcher(OBFUSCATION);
 const mScanner = matcher(SCANNER_UAS);
 const mGeneric = matcher(GENERIC_CLIENT_UAS);
 const mLogin = matcher(LOGIN_PATHS);
+const mOast = matcher(OAST_DOMAINS);
+const mNosqli = matcher(NOSQLI_PATTERNS);
+const mCrlf = matcher(CRLF_PATTERNS);
+const mOpenRedirect = matcher(OPEN_REDIRECT_PARAMS);
 
 function safeDecode(s: string): string {
   try { return decodeURIComponent(s.replace(/\+/g, " ")); } catch { return s; }
@@ -208,13 +247,17 @@ export const FLAG = {
   L7DDOS: 2097152,
   IP_SCAN: 4194304,
   BAD_HOST: 8388608,
+  OAST: 16777216,
+  NOSQLI: 33554432,
+  CRLF: 67108864,
+  OPEN_REDIRECT: 134217728,
 } as const;
 
 /** Flags que indicam ameaça por si só (usadas no modo econômico e na triagem). */
 export const THREAT_MASK =
   FLAG.TRAVERSAL | FLAG.SENSITIVE | FLAG.PAYLOAD | FLAG.SCANNER_UA | FLAG.SECRETS | FLAG.CLOUD_META | FLAG.WEBSHELL |
   FLAG.REMOTE_SVC | FLAG.FINGERPRINT | FLAG.CMD_EXEC | FLAG.XSS | FLAG.DOWNLOAD | FLAG.OBFUSCATION | FLAG.ATTACK_SCORE |
-  FLAG.LEAKED_CRED | FLAG.TOR | FLAG.L7DDOS | FLAG.IP_SCAN;
+  FLAG.LEAKED_CRED | FLAG.TOR | FLAG.L7DDOS | FLAG.IP_SCAN | FLAG.OAST | FLAG.NOSQLI | FLAG.CRLF;
 
 export const TACTICS = [
   "Reconnaissance", "Initial Access", "Execution", "Persistence", "Defense Evasion", "Credential Access", "Collection", "Impact",
@@ -315,10 +358,10 @@ export function classify(
   hit(FLAG.SENSITIVE, mSensitive(uri, tUri), "path");
   hit(FLAG.SECRETS, mSecret(uri, tUri), "segredo");
   hit(FLAG.CLOUD_META, mCloud(uri, tUri), "metadata");
-  hit(FLAG.WEBSHELL, mShell(uri, tUri), "webshell");
+  hit(FLAG.WEBSHELL, mShell(uri, tUri) ?? (RX_WEBSHELL_STRUCT.test(uri) || RX_DOUBLE_EXT.test(uri) ? "estrutural" : null), "webshell");
   hit(FLAG.REMOTE_SVC, mRemote(uri, tUri), "acesso-remoto");
   hit(FLAG.FINGERPRINT, mFinger(uri, tUri), "versao");
-  hit(FLAG.PAYLOAD, mPayload(uri, tUri), "payload");
+  hit(FLAG.PAYLOAD, mPayload(uri, tUri) ?? (RX_SSTI.test(uri) ? "ssti" : null), "payload");
   const cmd = mCommand(uri, tUri);
   hit(FLAG.CMD_EXEC, cmd, "comando");
   hit(FLAG.XSS, mXss(uri, tUri), "xss");
@@ -327,6 +370,10 @@ export function classify(
   hit(FLAG.SCANNER_UA, mScanner(uaL, tUa), "ua");
   if (!(flags & FLAG.SCANNER_UA)) hit(FLAG.GENERIC_UA, mGeneric(uaL, tUa), "client");
   hit(FLAG.LOGIN, mLogin((path || "").toLowerCase(), terms((path || "").toLowerCase())), "login");
+  hit(FLAG.OAST, mOast(uri, tUri), "oast");
+  hit(FLAG.NOSQLI, mNosqli(uri, tUri), "nosqli");
+  hit(FLAG.CRLF, mCrlf(rawUri, terms(rawUri)), "crlf");
+  hit(FLAG.OPEN_REDIRECT, mOpenRedirect(uri, tUri), "redirect");
 
   // Sinais do WAF. Pontuação de 1 a 99: quanto menor, mais provável o ataque (1–20 ataque, 21–50 provável).
   const wafNote: string[] = [];
@@ -369,6 +416,7 @@ export function classify(
   if (flags & FLAG.TOR) t.add("T1090.003");
   if (flags & FLAG.LEAKED_CRED) { t.add("T1078"); t.add("T1110.004"); t.add("T1110"); }
   if (flags & FLAG.L7DDOS) t.add("T1499.002");
+  if (flags & (FLAG.OAST | FLAG.NOSQLI | FLAG.CRLF)) t.add("T1190");
   // T1110.001/.003, T1499 e T1595.001 dependem de volume e de vários hosts: são decididos por agregação.
   return { flags, techniques: [...t], matches };
 }

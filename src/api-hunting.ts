@@ -108,8 +108,8 @@ export async function huntingReport(env: Env, zoneId: string, p: URLSearchParams
   }).join(",\n            ");
 
   const THREAT_ROW = `(COALESCE(e.hunt_flags,0) & ${THREAT_MASK}) > 0`;
-  const CRIT_FLAGS = FLAG.PAYLOAD | FLAG.TRAVERSAL | FLAG.ATTACK_SCORE | FLAG.CMD_EXEC | FLAG.WEBSHELL | FLAG.XSS;
-  const EXPOSE_FLAGS = FLAG.SENSITIVE | FLAG.PAYLOAD | FLAG.TRAVERSAL | FLAG.SECRETS | FLAG.CLOUD_META | FLAG.WEBSHELL | FLAG.CMD_EXEC;
+  const CRIT_FLAGS = FLAG.PAYLOAD | FLAG.TRAVERSAL | FLAG.ATTACK_SCORE | FLAG.CMD_EXEC | FLAG.WEBSHELL | FLAG.XSS | FLAG.OAST | FLAG.NOSQLI | FLAG.CRLF;
+  const EXPOSE_FLAGS = FLAG.SENSITIVE | FLAG.PAYLOAD | FLAG.TRAVERSAL | FLAG.SECRETS | FLAG.CLOUD_META | FLAG.WEBSHELL | FLAG.CMD_EXEC | FLAG.OAST | FLAG.NOSQLI;
 
   const [techRow, triage, probes, uaRows, brute, bursts, samples, pending, coverage, scoreRows, botRows, ja4Rows, leakedRows, sourceRows] = await db.batch([
     db.prepare(`SELECT COUNT(*) AS total, ${techCols} FROM security_events e WHERE ${b.sql}`).bind(...b.args),

@@ -121,17 +121,22 @@ export function requireAnalyst(p: Principal) {
   if (p.role !== "analyst") throw new Forbidden();
 }
 
-/** M2: no máximo uma ação manual pesada (sincronizar/correlacionar) a cada N minutos por usuário. */
-export async function manualRateLimit(env: Env, p: Principal, minutes = 5) {
+/**
+ * M2: no máximo uma ação manual pesada (sincronizar/correlacionar) a cada N minutos por usuário.
+ * `kind` isola o cooldown por ação — ações com minutos diferentes (ex.: sync-feeds, 60 min, por causa
+ * do limite da Spamhaus) não podem compartilhar a trava com o Retro-hunt/teste de fumaça (5 min),
+ * senão uma bloquearia a outra por muito mais tempo do que o esperado.
+ */
+export async function manualRateLimit(env: Env, p: Principal, minutes = 5, kind = "manual") {
   const id = `user:${p.email.toLowerCase()}`;
-  const row = await env.DB.prepare("SELECT last_run FROM sync_state WHERE zone_id = ? AND kind = 'manual'")
-    .bind(id).first<{ last_run: string | null }>();
+  const row = await env.DB.prepare("SELECT last_run FROM sync_state WHERE zone_id = ? AND kind = ?")
+    .bind(id, kind).first<{ last_run: string | null }>();
   const last = row?.last_run ? Date.parse(row.last_run) : 0;
   const wait = last + minutes * 60_000 - Date.now();
   if (wait > 0) {
     throw Object.assign(new Error(tr("Aguarde {0} min para uma nova sincronização manual. A coleta automática continua a cada 10 min.", [Math.ceil(wait / 60_000)])), { status: 429 });
   }
   await env.DB.prepare(
-    "INSERT INTO sync_state (zone_id, kind, last_run) VALUES (?, 'manual', ?) ON CONFLICT(zone_id, kind) DO UPDATE SET last_run = excluded.last_run",
-  ).bind(id, new Date().toISOString()).run();
+    "INSERT INTO sync_state (zone_id, kind, last_run) VALUES (?, ?, ?) ON CONFLICT(zone_id, kind) DO UPDATE SET last_run = excluded.last_run",
+  ).bind(id, kind, new Date().toISOString()).run();
 }

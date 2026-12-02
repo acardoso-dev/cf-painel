@@ -280,7 +280,7 @@ async function route(req: Request, env: Env, ctx: ExecutionContext, who: Princip
       if (req.method === "POST" && parts[2] === "import") { const b = await readJson(); return json(await addIocs(env, who.email, parseIocText(String(b.text || "")), /stix|pattern/.test(String(b.text || "")) ? "stix" : "csv")); }
       if (req.method === "POST" && parts[2] === "hunt") { await manualRateLimit(env, who); return json(await retroHunt(env, allowed)); }
       // Spamhaus pede no máximo 1 download automático/hora: 60 min de rate-limit mesmo no botão manual.
-      if (req.method === "POST" && parts[2] === "sync-feeds") { await manualRateLimit(env, who, 60); return json(await syncThreatFeeds(env)); }
+      if (req.method === "POST" && parts[2] === "sync-feeds") { await manualRateLimit(env, who, 60, "manual-feeds"); return json(await syncThreatFeeds(env)); }
       if (req.method === "POST") { const b = await readJson(); return json(await addIocs(env, who.email, [{ type: String(b.type), value: String(b.value), note: b.note }], "manual")); }
       if (req.method === "DELETE" && Number(parts[2]) > 0) { await deleteIoc(env, Number(parts[2])); return json({ ok: true }); }
     }

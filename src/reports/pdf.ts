@@ -12,8 +12,8 @@ import type { Delta, Finding, ReportModel } from "./types";
 const W = 595.28, H = 841.89, M = 40, CW = W - 2 * M;
 const TOP = H - 50, BOTTOM = 50;
 
-const hex = (h: string): RGB => rgb(parseInt(h.slice(1, 3), 16) / 255, parseInt(h.slice(3, 5), 16) / 255, parseInt(h.slice(5, 7), 16) / 255);
-const C = {
+export const hex = (h: string): RGB => rgb(parseInt(h.slice(1, 3), 16) / 255, parseInt(h.slice(3, 5), 16) / 255, parseInt(h.slice(5, 7), 16) / 255);
+export const C = {
   ink: hex("#1f2933"), muted: hex("#66707a"), line: hex("#d9dee3"), zebra: hex("#f5f7f9"), head: hex("#e8edf2"), white: hex("#ffffff"),
   navy: hex("#0b1f33"), brand: hex("#f6821f"), green: hex("#1f9d55"), red: hex("#d64545"), amber: hex("#d9822b"), blue: hex("#2f6fdc"), gray: hex("#aab4be"),
   darkred: hex("#8e1b1b"),

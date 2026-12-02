@@ -37,6 +37,8 @@ export interface Env {
   ALERT_SLACK_WEBHOOK?: string;
   /** Opcional (secret): chave da API do Cert Spotter (sem ela, vale o limite anônimo). */
   CERTSPOTTER_API_KEY?: string;
+  /** Opcional (secret): Auth-Key grátis do ThreatFox (abuse.ch), criada em auth.abuse.ch. Sem ela, esse feed é pulado. */
+  THREATFOX_API_KEY?: string;
   /** Medidor da invocação atual (injetado em runtime, não é variável de ambiente). */
   METER?: import("./usage").Meter;
   /** Binding R2 (bucket PRIVADO) dos relatórios em PDF, anexos e logo. Opcional: sem ele, os relatórios só são gerados sob demanda. */

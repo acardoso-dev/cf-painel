@@ -142,6 +142,16 @@ function SimulatorTool({ zoneId }: { zoneId: string }) {
 
 // ------------------------------------------------------------------ IOCs
 interface Ioc { id: number; type: string; value: string; note: string | null; source: string; created_at: string; created_by: string; hits: number; last_hit: string | null }
+interface FeedStatus { synced: boolean; label: string; lastRun?: string; lastError?: string | null; fetched?: number; added?: number }
+interface FeedsStatus { "spamhaus-drop": FeedStatus; "spamhaus-asn": FeedStatus; threatfox: FeedStatus; threatfoxConfigured: boolean }
+
+const SOURCE_LABEL: Record<string, string> = { manual: tr("Manual"), csv: "CSV", stix: "STIX", "spamhaus-drop": "Spamhaus DROP", "spamhaus-asn": "Spamhaus ASN-DROP", threatfox: "ThreatFox" };
+
+function FeedLine({ f }: { f: FeedStatus }) {
+  if (!f.synced) return <div>{f.label}: {tr("ainda não sincronizado")}</div>;
+  if (f.lastError) return <div>{f.label}: <span className="text-kumo-red-text">{tr("falhou em {0} — {1}", [fmtDt(f.lastRun), f.lastError])}</span></div>;
+  return <div>{f.label}: {tr("{0} lidos, {1} novos na watchlist em {2}", [String(f.fetched ?? 0), String(f.added ?? 0), fmtDt(f.lastRun)])}</div>;
+}
 
 function Iocs() {
   const analyst = useAnalyst();
@@ -149,16 +159,30 @@ function Iocs() {
   const [n, setN] = useState(0);
   const [text, setText] = useState("");
   const [busy, setBusy] = useState(false);
-  const { data, error, loading } = useApi(() => api<{ items: Ioc[] }>("/api/soc/iocs"), [n]);
+  const { data, error, loading } = useApi(() => api<{ items: Ioc[]; feeds: FeedsStatus }>("/api/soc/iocs"), [n]);
   const act = async (fn: () => Promise<unknown>, ok: string) => {
     setBusy(true);
     try { await fn(); toast.add({ title: ok }); setN((x) => x + 1); } catch (e) { toast.add({ title: tr("Falha"), description: (e as Error).message }); } finally { setBusy(false); }
   };
+  const feeds = data?.feeds;
   return (
     <Section title={tr("Watchlist de IOCs")} description={tr("IP/CIDR, ASN, JA4, user-agent e caminho. Aceita CSV (tipo,valor,nota) ou STIX. Novos eventos geram alerta e o retro-hunt varre os últimos 7 dias.")}
-      right={analyst ? <Button size="sm" variant="secondary" loading={busy} onClick={() => act(() => post("/api/soc/iocs/hunt"), tr("Retro-hunt concluído"))}>{tr("Retro-hunt")}</Button> : undefined}>
+      right={analyst ? (
+        <div className="flex gap-2">
+          <Button size="sm" variant="secondary" loading={busy} onClick={() => act(() => post("/api/soc/iocs/sync-feeds"), tr("Feeds sincronizados"))}>{tr("Sincronizar feeds")}</Button>
+          <Button size="sm" variant="secondary" loading={busy} onClick={() => act(() => post("/api/soc/iocs/hunt"), tr("Retro-hunt concluído"))}>{tr("Retro-hunt")}</Button>
+        </div>
+      ) : undefined}>
       {loading ? <Loading /> : error ? (/403|todas as zonas/.test(error) ? <PlanNotice d={{ available: false, reason: "config", message: error }} /> : <ErrorBanner message={error} />) : (
         <div className="flex flex-col gap-3">
+          {feeds && (
+            <Banner variant="default" icon={<InfoIcon />} title={tr("Feeds de ameaça (Spamhaus DROP/ASN-DROP + ThreatFox)")}
+              description={<div className="flex flex-col gap-0.5">
+                <FeedLine f={feeds["spamhaus-drop"]} />
+                <FeedLine f={feeds["spamhaus-asn"]} />
+                {feeds.threatfoxConfigured ? <FeedLine f={feeds.threatfox} /> : <div>{tr("ThreatFox: defina o secret THREATFOX_API_KEY para habilitar (Auth-Key grátis em auth.abuse.ch)")}</div>}
+              </div>} />
+          )}
           {analyst && (
             <div className="flex flex-col gap-2">
               <textarea className="min-h-20 w-full rounded-md border border-kumo-line bg-transparent p-2 font-mono text-xs" aria-label={tr("IOCs para importar")}
@@ -169,6 +193,7 @@ function Iocs() {
           <DataTable rows={data!.items} search cols={[
             { key: "type", label: tr("Tipo"), render: (r) => <Badge variant="neutral">{r.type}</Badge> },
             { key: "value", label: tr("Valor"), render: (r) => <Mono>{r.value}</Mono> },
+            { key: "source", label: tr("Fonte"), render: (r) => <Badge variant={r.source === "manual" || r.source === "csv" || r.source === "stix" ? "neutral" : "info"}>{SOURCE_LABEL[r.source] ?? r.source}</Badge> },
             { key: "hits", label: tr("Eventos"), num: true, render: (r) => fmtN(r.hits) },
             { key: "last_hit", label: tr("Último"), render: (r) => fmtDt(r.last_hit) },
             { key: "note", label: tr("Nota") },

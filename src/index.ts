@@ -6,6 +6,7 @@ import { runAlertChecks, loadAlertCfg } from "./alerts";
 import { runNocChecks } from "./noc";
 import { runCfAuditChecks } from "./cfaudit";
 import { scanAllZones } from "./exposure";
+import { syncThreatFeeds } from "./community-feed";
 import type { Env } from "./env";
 import { accessToken, verifyAccess } from "./access";
 import { resolvePrincipal } from "./authz";
@@ -112,6 +113,8 @@ export default {
             if (new Date(event.scheduledTime).getUTCHours() === 7) {
               const ex = await scanAllZones(env).catch((e) => tr("erro: {0}", [(e as Error).message]));
               console.log("exposure", ex);
+              const feeds = await syncThreatFeeds(env).catch((e) => ({ error: (e as Error).message }));
+              console.log("threat-feeds", JSON.stringify(feeds));
             }
           }
         }

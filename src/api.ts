@@ -22,6 +22,7 @@ import { reputationFor } from "./reputation";
 import { auditLog, bulkIpRules, createIpRule, createWafRule, previewWafRule, deleteIpRule, deleteWafRule, updateDns, updateSetting, updateWafRule, writeCatalog } from "./write";
 import { correlateAll, incidentDetail, listIncidents, sankeyReport, setVerdict, updateIncident } from "./incidents";
 import { addIocs, deleteIoc, listIocs, mitreHeatmap, navigatorLayer, parseIocText, playbook, retroHunt, simulateImpact, socMetrics, togglePlaybookStep } from "./soc";
+import { syncThreatFeeds, threatFeedsStatus } from "./community-feed";
 import { addTrusted, deleteTrusted, importTrusted, listTrusted, trustedCsv, updateTrusted } from "./trusted";
 import { activityCsv, activityRows, activityUsers, logActivity } from "./activity";
 import { aiUsage } from "./aiguard";
@@ -271,9 +272,11 @@ async function route(req: Request, env: Env, ctx: ExecutionContext, who: Princip
     if (sub === "simulate" && req.method === "POST") { const b = await readJson(); return json(await simulateImpact(env, allowed, String(b.zone_id || ""), b)); }
     if (sub === "iocs") {
       if (!allZones) throw new Forbidden(tr("A watchlist de IOCs é global: exige acesso a todas as zonas."));
-      if (req.method === "GET") return json({ items: await listIocs(env) });
+      if (req.method === "GET") return json({ items: await listIocs(env), feeds: await threatFeedsStatus(env) });
       if (req.method === "POST" && parts[2] === "import") { const b = await readJson(); return json(await addIocs(env, who.email, parseIocText(String(b.text || "")), /stix|pattern/.test(String(b.text || "")) ? "stix" : "csv")); }
       if (req.method === "POST" && parts[2] === "hunt") { await manualRateLimit(env, who); return json(await retroHunt(env, allowed)); }
+      // Spamhaus pede no máximo 1 download automático/hora: 60 min de rate-limit mesmo no botão manual.
+      if (req.method === "POST" && parts[2] === "sync-feeds") { await manualRateLimit(env, who, 60); return json(await syncThreatFeeds(env)); }
       if (req.method === "POST") { const b = await readJson(); return json(await addIocs(env, who.email, [{ type: String(b.type), value: String(b.value), note: b.note }], "manual")); }
       if (req.method === "DELETE" && Number(parts[2]) > 0) { await deleteIoc(env, Number(parts[2])); return json({ ok: true }); }
     }

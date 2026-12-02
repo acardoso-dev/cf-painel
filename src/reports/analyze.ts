@@ -45,15 +45,15 @@ export function catOf(r: R): CategoryId {
   const has = (b: number) => (f & b) !== 0;
   const tok = String(r.ptok ?? "");
   const src = String(r.src ?? "").toLowerCase();
-  if (num(r.sq) || SQLI_TOK.has(tok)) return "sqli";
-  if (num(r.rc) || has(FLAG.CMD_EXEC) || has(FLAG.WEBSHELL) || has(FLAG.DOWNLOAD) || (has(FLAG.PAYLOAD) && !SSRF_TOK.has(tok))) return "rce";
+  if (num(r.sq) || SQLI_TOK.has(tok) || has(FLAG.NOSQLI)) return "sqli";
+  if (num(r.rc) || has(FLAG.CMD_EXEC) || has(FLAG.WEBSHELL) || has(FLAG.DOWNLOAD) || has(FLAG.CRLF) || (has(FLAG.PAYLOAD) && !SSRF_TOK.has(tok))) return "rce";
   if (num(r.xs) || has(FLAG.XSS)) return "xss";
-  if (has(FLAG.CLOUD_META) || SSRF_TOK.has(tok)) return "ssrf";
+  if (has(FLAG.CLOUD_META) || has(FLAG.OAST) || SSRF_TOK.has(tok)) return "ssrf";
   if (has(FLAG.TRAVERSAL)) return "traversal";
   if (has(FLAG.LEAKED_CRED) || has(FLAG.LOGIN)) return "auth";
   if (has(FLAG.RATE_LIMIT) || has(FLAG.L7DDOS) || src.includes("ratelimit") || src.includes("l7ddos")) return "ratelimit";
   if (has(FLAG.SCANNER_UA) || has(FLAG.IP_SCAN) || has(FLAG.BOT_LOW) || has(FLAG.TOR) || has(FLAG.GENERIC_UA) || /bot|uablock/.test(src)) return "bots";
-  if (has(FLAG.SENSITIVE) || has(FLAG.SECRETS) || has(FLAG.REMOTE_SVC) || has(FLAG.FINGERPRINT) || has(FLAG.OBFUSCATION)) return "recon";
+  if (has(FLAG.SENSITIVE) || has(FLAG.SECRETS) || has(FLAG.REMOTE_SVC) || has(FLAG.FINGERPRINT) || has(FLAG.OBFUSCATION) || has(FLAG.OPEN_REDIRECT)) return "recon";
   if (src.includes("waf") || src.includes("managed")) return "managed";
   return "other";
 }

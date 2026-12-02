@@ -153,6 +153,30 @@ export async function navigatorLayer(env: Env, allowed: string[] | null, days: n
   };
 }
 
+/** Drill-down de uma técnica do mapa: top ofensores e amostra dos eventos que casaram. */
+export async function mitreTechniqueEvents(env: Env, allowed: string[] | null, days: number, techniqueId: string) {
+  if (!/^T\d{4}(\.\d{3})?$/.test(techniqueId)) throw bad(tr("Técnica inválida."));
+  const zs = (await env.DB.prepare("SELECT id FROM zones").all<{ id: string }>()).results.map((z) => z.id).filter((z) => !allowed || allowed.includes(z));
+  const since = new Date(Date.now() - days * 86400_000).toISOString();
+  const zph = inList(zs);
+  // "mitre" é uma lista separada por vírgula (ex.: "T1190,T1059"); casa o token inteiro, não substring.
+  const match = `','||mitre||',' LIKE ?`;
+  const pat = `%,${techniqueId},%`;
+  const [offenders, sample, total] = await Promise.all([
+    env.DB.prepare(
+      `SELECT client_ip, MAX(client_asn_desc) AS asn_desc, MAX(country) AS country, MAX(host) AS host, COUNT(*) AS n, MAX(datetime) AS last
+         FROM security_events WHERE zone_id IN (${zph}) AND datetime >= ? AND ${match}
+         GROUP BY client_ip ORDER BY n DESC LIMIT 15`).bind(...zs, since, pat).all<{ client_ip: string; asn_desc: string | null; country: string | null; host: string | null; n: number; last: string }>(),
+    env.DB.prepare(
+      `SELECT datetime, zone_id, host, method, path, client_ip, country, action, edge_status, description, hunt_match
+         FROM security_events WHERE zone_id IN (${zph}) AND datetime >= ? AND ${match}
+         ORDER BY datetime DESC LIMIT 50`).bind(...zs, since, pat).all(),
+    env.DB.prepare(
+      `SELECT COUNT(*) AS n FROM security_events WHERE zone_id IN (${zph}) AND datetime >= ? AND ${match}`).bind(...zs, since, pat).first<{ n: number }>(),
+  ]);
+  return { techniqueId, since, total: total?.n ?? 0, offenders: offenders.results, sample: sample.results };
+}
+
 // ------------------------------------------------------------------ Simulação de impacto
 const SIM_FIELDS: Record<string, string> = { ip: "client_ip", asn: "client_asn", country: "country", host: "host", path: "path", user_agent: "user_agent", method: "method" };
 

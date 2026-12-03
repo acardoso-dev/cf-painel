@@ -128,7 +128,7 @@ export async function threatFeedsStatus(env: Env) {
  * essas linhas de uma sincronização anterior, remove — ficam só no R2 a partir de agora. Idempotente
  * (sem linhas, é um DELETE vazio); roda sempre no início de syncThreatFeeds.
  */
-async function purgeLegacyFeedIocs(env: Env) {
+export async function purgeLegacyFeedIocs(env: Env) {
   const sources = Object.keys(FEED_LABELS);
   const ids = (await env.DB.prepare(`SELECT id FROM iocs WHERE source IN (${inList(sources)})`).bind(...sources).all<{ id: number }>()).results.map((r) => r.id);
   if (!ids.length) return;

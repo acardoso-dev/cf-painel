@@ -2446,4 +2446,8 @@ export const EN: Record<string, string> = {
     "Feeds still download normally, but the result isn't available for checking — uncomment [[r2_buckets]] in wrangler.toml and deploy.",
   "R2 (REPORTS) não configurado": "R2 (REPORTS) not configured",
   "R2 (REPORTS) não configurado: feed baixado mas não fica disponível para checagem.": "R2 (REPORTS) not configured: feed downloaded but not available for checking.",
+
+  // Grafo de ataque: zoom com botões, além da roda do mouse
+  "Aumentar zoom": "Zoom in",
+  "Diminuir zoom": "Zoom out",
 };

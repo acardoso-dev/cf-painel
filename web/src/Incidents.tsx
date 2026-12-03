@@ -1,5 +1,5 @@
 // Fila e página de incidentes, no espírito do Microsoft Defender XDR.
-import { IncidentExtras } from "./Soc";
+import { IncidentChat, IncidentExtras } from "./Soc";
 import { KanbanBoard } from "./Kanban";
 import { useMemo, useState } from "react";
 import {
@@ -32,6 +32,9 @@ const techList = (t: string | string[]) => (Array.isArray(t) ? t : String(t || "
 const patch = (id: number, body: Record<string, unknown>) =>
   api(`/api/incidents/${id}`, { method: "PATCH", body: JSON.stringify(body), headers: { "Content-Type": "application/json" } });
 
+const bulkPatch = (ids: number[], body: Record<string, unknown>) =>
+  api<{ ok: boolean; changed: number; denied: number[]; total: number }>("/api/incidents/bulk", { method: "PATCH", body: JSON.stringify({ ids, ...body }), headers: { "Content-Type": "application/json" } });
+
 export function Incidents({ zoneId, dark, onInvestigate, onFilter }: {
   zoneId: string; dark: boolean; onInvestigate: (ip: string) => void; onFilter: (f: Filters, hours?: number) => void;
 }) {
@@ -42,6 +45,9 @@ export function Incidents({ zoneId, dark, onInvestigate, onFilter }: {
   const [reload, setReload] = useState(0);
   const [busy, setBusy] = useState(false);
   const [view, setView] = useState<"list" | "kanban">(() => { try { return localStorage.getItem("incidents-view") === "kanban" ? "kanban" : "list"; } catch { return "list"; } });
+  const [sel, setSel] = useState<Set<number>>(new Set());
+  const [bulkStatus, setBulkStatus] = useState("active");
+  const [bulkBusy, setBulkBusy] = useState(false);
   const toasts = useKumoToastManager();
 
   const { data, error, loading } = useApi(
@@ -70,6 +76,19 @@ export function Incidents({ zoneId, dark, onInvestigate, onFilter }: {
   const rows = data || [];
   const open = rows.filter((r) => r.status !== "resolved");
   const bySev = (s: string) => open.filter((r) => r.severity === s).length;
+  const toggleSel = (id: number) => setSel((s) => { const n = new Set(s); n.has(id) ? n.delete(id) : n.add(id); return n; });
+  const applyBulk = async () => {
+    setBulkBusy(true);
+    try {
+      const r = await bulkPatch([...sel], { status: bulkStatus });
+      toasts.add({ title: tr("Ação em lote concluída"), description: tr("{0} de {1} incidente(s) atualizado(s).", [r.changed, r.total]) });
+      setSel(new Set()); setReload((x) => x + 1);
+    } catch (e) { toasts.add({ title: tr("Falha na ação em lote"), description: (e as Error).message }); }
+    finally { setBulkBusy(false); }
+  };
+  const exportCsv = () => {
+    window.location.href = `/api/incidents.csv${qs({ zone: zoneId, status: status === "all" ? "" : status, kind: kind === "all" ? "" : kind, days: 30 })}`;
+  };
 
   return (
     <div className="flex flex-col gap-4">
@@ -92,8 +111,20 @@ export function Incidents({ zoneId, dark, onInvestigate, onFilter }: {
         <Select aria-label={tr("Tipo")} size="sm" className="w-44" value={kind} onValueChange={(v) => setKind(String(v))}
           items={{ all: "IP e campanhas", ip: tr("Por IP"), campaign: "Campanhas" }} />
         <div className="flex-1" />
+        {view === "list" && <Button size="sm" variant="secondary" onClick={exportCsv}>{tr("Exportar CSV")}</Button>}
         {analyst && <Button size="sm" variant="secondary" icon={<ArrowsClockwiseIcon />} loading={busy} onClick={correlate}>{tr("Correlacionar agora")}</Button>}
       </div>
+
+      {view === "list" && analyst && sel.size > 0 && (
+        <Banner variant="default" title={tr("{0} incidente(s) selecionado(s)", [sel.size])} description={
+          <div className="mt-1 flex flex-wrap items-center gap-2">
+            <Select aria-label={tr("Novo status")} size="sm" className="w-44" value={bulkStatus} onValueChange={(v) => setBulkStatus(String(v))}
+              items={{ new: STATUS_PT.new, active: STATUS_PT.active, resolved: STATUS_PT.resolved }} />
+            <Button size="sm" variant="primary" loading={bulkBusy} onClick={applyBulk}>{tr("Aplicar a todos")}</Button>
+            <Button size="sm" variant="secondary" onClick={() => setSel(new Set())}>{tr("Limpar seleção")}</Button>
+          </div>
+        } />
+      )}
 
       {error ? <ErrorBanner message={error} /> : loading && !data ? <Loading /> : rows.length === 0 ? (
         <LayerCard>
@@ -108,6 +139,9 @@ export function Incidents({ zoneId, dark, onInvestigate, onFilter }: {
             rows={rows}
             onRow={(r) => setSelected(r.id)}
             cols={[
+              ...(analyst ? [{ key: "sel", label: "", filter: false, render: (r: Incident) => (
+                <input type="checkbox" checked={sel.has(r.id)} onClick={(e) => e.stopPropagation()} onChange={() => toggleSel(r.id)} />
+              ) }] : []),
               { key: "severity", label: tr("Severidade"), render: (r) => <SeverityBadge s={r.severity} /> },
               { key: "title", label: tr("Incidente"), className: "max-w-[30rem] whitespace-normal", render: (r) => (
                 <div>
@@ -355,6 +389,7 @@ function IncidentPage({ id, dark, onBack, onOpen, onInvestigate, onFilter }: {
             ]} />
           </Section>
           <IncidentExtras incidentId={inc.id} zoneId={inc.zone_id} ips={inc.ips} />
+          <IncidentChat incidentId={inc.id} />
         </>
       )}
 

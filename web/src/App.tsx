@@ -3,7 +3,7 @@ import {
   Badge, Banner, Button, Dialog, Empty, Input, Select, Sidebar, Text, Toasty, TooltipProvider, useKumoToastManager, useSidebar,
 } from "@cloudflare/kumo";
 import {
-  ArrowsClockwiseIcon, ChartBarIcon, FilePdfIcon, ClockCounterClockwiseIcon, CodeIcon, CrosshairIcon, TargetIcon, PresentationChartIcon, DatabaseIcon, GearSixIcon, GraphIcon, HeartbeatIcon, HourglassIcon, ListMagnifyingGlassIcon, ListChecksIcon, MagnifyingGlassIcon, PulseIcon, ShieldWarningIcon, SirenIcon, SparkleIcon, TreeStructureIcon, UserFocusIcon, GaugeIcon, ShieldCheckeredIcon, SlidersHorizontalIcon, TableIcon, GlobeHemisphereWestIcon, GlobeIcon, LockKeyIcon, MoonIcon, ShieldCheckIcon, SignOutIcon, SunIcon, UploadSimpleIcon, WarningCircleIcon,
+  ArrowsClockwiseIcon, BinocularsIcon, ChartBarIcon, FilePdfIcon, ClockCounterClockwiseIcon, CodeIcon, CrosshairIcon, TargetIcon, PresentationChartIcon, DatabaseIcon, GearSixIcon, GraphIcon, HeartbeatIcon, HourglassIcon, ListMagnifyingGlassIcon, ListChecksIcon, MagnifyingGlassIcon, PulseIcon, ShieldWarningIcon, SirenIcon, SparkleIcon, TreeStructureIcon, UserFocusIcon, GaugeIcon, ShieldCheckeredIcon, SlidersHorizontalIcon, TableIcon, GlobeHemisphereWestIcon, GlobeIcon, LockKeyIcon, MoonIcon, ShieldCheckIcon, SignOutIcon, SunIcon, UploadSimpleIcon, WarningCircleIcon,
 } from "@phosphor-icons/react";
 import { GlobalSearch } from "./GlobalSearch";
 import { ago, api, fmtN, logout, markFresh, renewSession, setMe as setMeStore, setSession, type Filters, type Me, type Zone } from "./lib";
@@ -22,6 +22,7 @@ import { Executive } from "./Executive";
 import { Investigate } from "./Investigate";
 import { Timeline } from "./Timeline";
 import { AttackGraph } from "./AttackGraph";
+import { Coverage } from "./Coverage";
 import { WorldMap } from "./WorldMap";
 import { Health, INGEST_LABEL, type BudgetInfo } from "./Health";
 import { ErrorBanner } from "./ui";
@@ -36,7 +37,7 @@ import { Explorer } from "./Explorer";
 import { ImportPage } from "./Import";
 import { tr, getLang, setLang } from "./i18n";
 
-type Tab = "executive" | "targets" | "trusted" | "soc" | "reports" | "overview" | "incidents" | "advanced" | "events" | "timeline" | "map" | "graph" | "actions" | "hunting" | "explorer" | "ip" | "traffic" | "rules" | "dns" | "settings" | "posture" | "health";
+type Tab = "executive" | "targets" | "trusted" | "soc" | "reports" | "overview" | "incidents" | "advanced" | "events" | "timeline" | "map" | "graph" | "coverage" | "actions" | "hunting" | "explorer" | "ip" | "traffic" | "rules" | "dns" | "settings" | "posture" | "health";
 type Mod = { value: Tab; label: string; icon: React.ElementType };
 const MODULE_GROUPS: { label: string; items: Mod[] }[] = [
   { label: tr("Monitoramento"), items: [
@@ -65,6 +66,7 @@ const MODULE_GROUPS: { label: string; items: Mod[] }[] = [
     { value: "traffic", label: tr("Tráfego e desempenho"), icon: PulseIcon },
     { value: "rules", label: tr("Configuração de regras"), icon: ShieldWarningIcon },
     { value: "dns", label: tr("DNS"), icon: DatabaseIcon },
+    { value: "coverage", label: tr("Cobertura e pontos cegos"), icon: BinocularsIcon },
     { value: "settings", label: tr("Configurações"), icon: SlidersHorizontalIcon },
     { value: "posture", label: tr("Postura"), icon: ShieldCheckeredIcon },
     { value: "health", label: tr("Saúde da ingestão"), icon: HeartbeatIcon },
@@ -410,6 +412,7 @@ function Panel() {
                 {tab === "timeline" && <Timeline zoneId={zone.id} hours={hours} onInvestigate={investigate} />}
                 {tab === "map" && <WorldMap zoneId={zone.id} hours={hours} onInvestigate={investigate} onFilter={goEvents} />}
                 {tab === "graph" && <AttackGraph zoneId={zone.id} hours={hours} dark={dark} onInvestigate={investigate} />}
+                {tab === "coverage" && <Coverage zoneId={zone.id} hours={hours} dark={dark} />}
                 {tab === "trusted" && <TrustedPage canEdit={role?.scope === "all"} />}
                 {tab === "soc" && <SocPage zoneId={zone.id} />}
                 {tab === "reports" && <Reports zoneId={zone.id} zoneName={zone.name} />}

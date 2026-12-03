@@ -2,7 +2,7 @@
 
 import { Activity } from "./Activity";
 import { useEffect, useState } from "react";
-import { Badge, Banner, Button, InputArea, Input, LayerCard, Tabs, Text, useKumoToastManager } from "@cloudflare/kumo";
+import { Badge, Banner, Button, InputArea, Input, LayerCard, Select, Tabs, Text, useKumoToastManager } from "@cloudflare/kumo";
 import { CheckCircleIcon, LockKeyIcon, WarningIcon } from "@phosphor-icons/react";
 import { api, fmtDt } from "./lib";
 import { DataTable, ErrorBanner, Loading, Mono, useApi } from "./ui";
@@ -150,23 +150,66 @@ const ACTION_PT: Record<string, string> = {
 };
 const short = (s: string) => { try { const v = JSON.parse(s); return v === null ? "—" : typeof v === "string" ? v : JSON.stringify(v); } catch { return s; } };
 
+const pretty = (s: string) => { try { return JSON.stringify(JSON.parse(s), null, 2); } catch { return s; } };
+
 function Audit() {
   const { data, error, loading } = useApi(() => api<AuditRow[]>("/api/audit?days=90"), []);
+  const [actor, setActor] = useState("");
+  const [action, setAction] = useState("");
+  const [result, setResult] = useState("");
+  const [open, setOpen] = useState<AuditRow | null>(null);
   if (loading && !data) return <Loading />;
   if (error) return <ErrorBanner message={error} />;
+  const rows = data || [];
+  const actors = [...new Set(rows.map((r) => r.actor))].sort();
+  const actions = [...new Set(rows.map((r) => r.action))].sort();
+  const filtered = rows.filter((r) =>
+    (!actor || r.actor === actor) && (!action || r.action === action) &&
+    (!result || (result === "ok" ? r.result === "ok" : r.result !== "ok")));
+  const pending = filtered.length === 0 && (actor || action || result);
+
   return (
-    <LayerCard className="overflow-hidden p-0">
-      <DataTable<AuditRow> rows={data || []} search empty={tr("Nenhuma alteração registrada nos últimos 90 dias.")} cols={[
-        { key: "at", label: tr("Quando"), render: (r) => <span className="whitespace-nowrap">{fmtDt(r.at)}</span> },
-        { key: "actor", label: tr("Quem") },
-        { key: "action", label: tr("O quê"), render: (r) => ACTION_PT[r.action] || r.action },
-        { key: "zone_name", label: tr("Zona"), render: (r) => r.zone_name || "—" },
-        { key: "target", label: tr("Alvo"), render: (r) => <Mono>{r.target}</Mono> },
-        { key: "before", label: tr("Antes"), render: (r) => <span className="line-clamp-2 max-w-56 font-mono text-xs">{short(r.before)}</span> },
-        { key: "after", label: tr("Depois"), render: (r) => <span className="line-clamp-2 max-w-56 font-mono text-xs">{short(r.after)}</span> },
-        { key: "result", label: tr("Resultado"), render: (r) => r.result === "ok" ? <Badge variant="success" appearance="dot">{tr("ok")}</Badge> : <span className="text-kumo-danger text-xs">{r.result}</span> },
-      ]} />
-    </LayerCard>
+    <div className="flex flex-col gap-3">
+      <div className="flex flex-wrap items-center gap-2">
+        <Select aria-label={tr("Quem")} size="sm" className="w-44" value={actor || "all"} onValueChange={(v) => setActor(v === "all" ? "" : String(v))}
+          items={{ all: tr("Todos os autores"), ...Object.fromEntries(actors.map((a) => [a, a])) }} />
+        <Select aria-label={tr("O quê")} size="sm" className="w-56" value={action || "all"} onValueChange={(v) => setAction(v === "all" ? "" : String(v))}
+          items={{ all: tr("Todas as ações"), ...Object.fromEntries(actions.map((a) => [a, ACTION_PT[a] || a])) }} />
+        <Select aria-label={tr("Resultado")} size="sm" className="w-40" value={result || "all"} onValueChange={(v) => setResult(v === "all" ? "" : String(v))}
+          items={{ all: tr("Qualquer resultado"), ok: tr("Só sucesso"), erro: tr("Só erro") }} />
+        {(actor || action || result) && <Button size="sm" variant="secondary" onClick={() => { setActor(""); setAction(""); setResult(""); }}>{tr("Limpar filtros")} ✕</Button>}
+      </div>
+      <LayerCard className="overflow-hidden p-0">
+        <DataTable<AuditRow> rows={filtered} search onRow={(r) => setOpen(r)}
+          empty={pending ? tr("Nenhum registro com esses filtros.") : tr("Nenhuma alteração registrada nos últimos 90 dias.")} cols={[
+          { key: "at", label: tr("Quando"), render: (r) => <span className="whitespace-nowrap">{fmtDt(r.at)}</span> },
+          { key: "actor", label: tr("Quem") },
+          { key: "action", label: tr("O quê"), render: (r) => ACTION_PT[r.action] || r.action },
+          { key: "zone_name", label: tr("Zona"), render: (r) => r.zone_name || "—" },
+          { key: "target", label: tr("Alvo"), render: (r) => <Mono>{r.target}</Mono> },
+          { key: "before", label: tr("Antes"), render: (r) => <span className="line-clamp-2 max-w-56 font-mono text-xs">{short(r.before)}</span> },
+          { key: "after", label: tr("Depois"), render: (r) => <span className="line-clamp-2 max-w-56 font-mono text-xs">{short(r.after)}</span> },
+          { key: "result", label: tr("Resultado"), render: (r) => r.result === "ok" ? <Badge variant="success" appearance="dot">{tr("ok")}</Badge> : <span className="text-kumo-danger text-xs">{r.result}</span> },
+        ]} />
+      </LayerCard>
+      {open && (
+        <LayerCard>
+          <LayerCard.Secondary className="flex flex-wrap items-center justify-between gap-2">
+            <span>{tr("Detalhe do registro #{0}", [open.id])}</span>
+            <Button size="sm" variant="secondary" onClick={() => setOpen(null)}>{tr("Fechar")} ✕</Button>
+          </LayerCard.Secondary>
+          <LayerCard.Primary className="flex flex-col gap-3">
+            <Text size="sm"><b>{tr("Quando")}:</b> {fmtDt(open.at)} · <b>{tr("Quem")}:</b> {open.actor} · <b>{tr("Zona")}:</b> {open.zone_name || "—"}</Text>
+            <Text size="sm"><b>{tr("Ação")}:</b> {ACTION_PT[open.action] || open.action} · <b>{tr("Alvo")}:</b> <Mono>{open.target}</Mono></Text>
+            <Text size="sm"><b>{tr("Resultado")}:</b> {open.result === "ok" ? <Badge variant="success" appearance="dot">{tr("ok")}</Badge> : <span className="text-kumo-danger">{open.result}</span>}</Text>
+            <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+              <div><Text size="xs" variant="secondary">{tr("Antes")}</Text><pre className="mt-1 max-h-64 overflow-auto rounded bg-kumo-surface-hover p-2 text-xs">{pretty(open.before)}</pre></div>
+              <div><Text size="xs" variant="secondary">{tr("Depois")}</Text><pre className="mt-1 max-h-64 overflow-auto rounded bg-kumo-surface-hover p-2 text-xs">{pretty(open.after)}</pre></div>
+            </div>
+          </LayerCard.Primary>
+        </LayerCard>
+      )}
+    </div>
   );
 }
 

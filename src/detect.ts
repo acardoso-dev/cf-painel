@@ -148,6 +148,33 @@ export async function aiSummary(env: Env, text: string, who: string): Promise<an
   }
 }
 
+/** Chat multi-turno sobre um incidente: o contexto (incidentAiPrompt) entra como mensagem de sistema,
+ * e o histórico da conversa (já mascarado) é reenviado a cada turno — o Workers AI não guarda estado entre chamadas. */
+export async function aiChat(env: Env, context: string, history: { role: "user" | "assistant"; text: string }[], who: string): Promise<any | Unavailable> {
+  if (!env.AI) return unavailable("config", tr("Recurso ausente: o binding do Workers AI (AI) não está configurado."), tr("Descomente [ai] no wrangler.toml e faça o deploy."));
+  if (!Array.isArray(history) || history.length === 0) return unavailable("config", tr("Nenhuma pergunta enviada."));
+  if (history.length > 20) return unavailable("config", tr("Conversa longa demais; abra um novo chat."));
+  const L = aiLimits(env);
+  const ctx = maskPii(String(context).slice(0, L.maxInputChars));
+  const turns = history.slice(-12).map((m) => ({ role: m.role === "assistant" ? "assistant" as const : "user" as const, content: maskPii(String(m.text || "").slice(0, 2000)) }));
+  const inputLen = ctx.length + turns.reduce((n, m) => n + m.content.length, 0);
+  let slot;
+  try { slot = await reserve(env, who, inputLen); }
+  catch (e) { if (e instanceof AiBlocked) return unavailable("config", e.message, tr("O limite protege contra gasto acima da franquia gratuita. Ajuste AI_DAILY_NEURONS ou defina AI_UNLIMITED=true só se quiser pagar por uso.")); throw e; }
+  try {
+    const r: any = await env.AI.run(L.model, { messages: [
+      { role: "system", content: `Você é analista de SOC respondendo perguntas sobre um incidente específico. Responda em português, curto e direto, só com base nos dados abaixo. Se a pergunta pedir algo que não está nos dados, diga que não há essa informação — não invente.\n\nDados do incidente:\n${ctx}` },
+      ...turns,
+    ], max_tokens: L.maxOutputTokens });
+    const u = r?.usage;
+    await slot.settle(u && Number.isFinite(u.prompt_tokens) ? estimateNeurons(L.model, u.prompt_tokens, u.completion_tokens || 0) : null);
+    return { available: true, reply: String(r?.response ?? r?.result ?? "").slice(0, 3000), note: tr("Resposta gerada por IA, com dados mascarados. Revise antes de usar.") };
+  } catch (e) {
+    await slot.release().catch(() => {});
+    return planError(e, "Workers AI") ?? unavailable("config", tr("Falha ao chamar a IA: {0}", [(e as Error).message.slice(0, 160)]));
+  }
+}
+
 // ------------------------------------------------------------------ Teste de fumaça do WAF
 const PROBES: { name: string; path: string; ua?: string }[] = [
   { name: "XSS", path: "/?q=%3Cscript%3Ealert(1)%3C/script%3E" },

@@ -510,3 +510,53 @@ export function IncidentExtras({ incidentId, zoneId, ips }: { incidentId: number
     </div>
   );
 }
+
+// ------------------------------------------------------------------ chat com IA sobre o incidente
+
+interface ChatMsg { role: "user" | "assistant"; text: string }
+
+/** Chat multi-turno sobre um incidente: cada pergunta reenvia o histórico (o Workers AI não guarda
+ * estado) junto com o contexto do incidente, montado no servidor. Não persiste entre recarregamentos. */
+export function IncidentChat({ incidentId }: { incidentId: number }) {
+  const [msgs, setMsgs] = useState<ChatMsg[]>([]);
+  const [q, setQ] = useState("");
+  const [busy, setBusy] = useState(false);
+  const [notice, setNotice] = useState<Unavail | null>(null);
+
+  const send = async () => {
+    const text = q.trim();
+    if (!text || busy) return;
+    const next = [...msgs, { role: "user" as const, text }];
+    setMsgs(next); setQ(""); setBusy(true); setNotice(null);
+    try {
+      const r = await post<{ available: true; reply: string; note?: string } | Unavail>("/api/soc/chat", { incident_id: incidentId, messages: next });
+      if (isUnavail(r)) setNotice(r);
+      else setMsgs((m) => [...m, { role: "assistant", text: r.reply }]);
+    } catch (e) {
+      setNotice({ available: false, reason: "config", message: (e as Error).message });
+    } finally { setBusy(false); }
+  };
+
+  return (
+    <Section title={tr("Perguntar à IA sobre este incidente")}
+      description={tr("Chat com o mesmo contexto do resumo por IA (dados mascarados). Não substitui investigação própria — revise antes de usar.")}>
+      <div className="flex flex-col gap-2">
+        {msgs.length === 0 && <Text size="sm" variant="secondary">{tr("Ex.: \"quais IPs tiveram mais eventos?\", \"essa técnica já apareceu em outro incidente?\"")}</Text>}
+        <div className="flex max-h-80 flex-col gap-2 overflow-y-auto">
+          {msgs.map((m, i) => (
+            <div key={i} className={`max-w-[90%] rounded-lg p-2 text-sm whitespace-pre-wrap ${m.role === "user" ? "self-end bg-kumo-brand text-white" : "self-start bg-kumo-surface-hover"}`}>
+              {m.text}
+            </div>
+          ))}
+          {busy && <div className="self-start rounded-lg bg-kumo-surface-hover p-2 text-sm text-kumo-subtle">{tr("Pensando…")}</div>}
+        </div>
+        {notice && <PlanNotice d={notice} />}
+        <div className="flex gap-2">
+          <Input className="flex-1" placeholder={tr("Pergunte sobre este incidente…")} value={q}
+            onChange={(e) => setQ(e.target.value)} onKeyDown={(e) => { if (e.key === "Enter" && !e.shiftKey) { e.preventDefault(); send(); } }} disabled={busy} />
+          <Button size="sm" variant="primary" loading={busy} onClick={send} disabled={!q.trim()}>{tr("Enviar")}</Button>
+        </div>
+      </div>
+    </Section>
+  );
+}

@@ -15,6 +15,7 @@ import { expireIpRules } from "./write";
 import { handleApi } from "./api";
 import { syncAllConfig, syncAllEvents } from "./sync";
 import { correlateAll } from "./incidents";
+import { autoTrustLogin } from "./panelTrust";
 import { runScheduledReports } from "./reports";
 import { enforceStorage, flushUsage, getBudget, limits, Meter, meteredDb } from "./usage";
 
@@ -50,6 +51,11 @@ export default {
     if (!who) return withHeaders(new Response("403 — acesso negado (Cloudflare Access)", { status: 403 }));
 
     const url = new URL(req.url);
+    // Uma vez por carregamento de página (não a cada chamada de API): confia automaticamente no IP de
+    // quem acabou de logar, na regra de WAF "Bloquear este painel" (se existir e usar desafio gerenciado).
+    if (url.pathname === "/" && !who.dev) {
+      ctx.waitUntil(autoTrustLogin(rawEnv, url.hostname, who.email, req.headers.get("CF-Connecting-IP")));
+    }
     if (!url.pathname.startsWith("/api/")) return withHeaders(await rawEnv.ASSETS.fetch(req));
 
     // Proteção simples contra CSRF nas rotas que alteram estado.

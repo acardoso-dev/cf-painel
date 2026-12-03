@@ -81,11 +81,24 @@ export async function accessLogins(env: Env, allowed: string[] | null): Promise<
       if (prev && l.country && prev.c !== l.country && t - prev.t < 2 * 3600_000 && l.allowed !== false) travel.push({ user: u, from: prev.c, to: l.country, at: l.created_at, minutes: Math.round((t - prev.t) / 60000) });
       if (l.country) lastSeen.set(u, { c: l.country, t });
     }
+    // Base de confiança para o bloqueio por IP/ASN do painel (ver Rules.tsx): últimos 19 IPs distintos
+    // de login COM sucesso, mais recente primeiro. Não inclui ASN (o log do Access não traz essa coluna;
+    // o usuário pode completar com ASN manualmente ao montar a regra).
+    const okLogins = logs.filter((l) => l.allowed !== false && l.ip_address);
+    const seenIp = new Set<string>();
+    const recentLogins: { user: string; ip: string; country: string | null; at: string }[] = [];
+    for (const l of okLogins) {
+      if (seenIp.has(l.ip_address)) continue;
+      seenIp.add(l.ip_address);
+      recentLogins.push({ user: l.user_email || "?", ip: l.ip_address, country: l.country ?? null, at: l.created_at });
+      if (recentLogins.length >= 19) break;
+    }
     return {
       available: true, total: logs.length, failures: fails.length,
       users: [...byUser.entries()].map(([user, x]) => ({ user, n: x.n, fails: x.fails, countries: [...x.countries], ips: x.ips.size, last: x.last })).sort((a, b) => b.fails - a.fails).slice(0, 30),
       impossibleTravel: travel.slice(0, 20),
       recentFailures: fails.slice(0, 20).map((l) => ({ user: l.user_email, ip: l.ip_address, app: l.app_domain, country: l.country, at: l.created_at })),
+      recentLogins,
     };
   } catch (e) {
     return planError(e, tr("logs de login do Access")) ?? unavailable("config", tr("Não foi possível ler os logs do Access: {0}", [(e as Error).message.slice(0, 160)]),

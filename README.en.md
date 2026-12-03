@@ -499,6 +499,14 @@ Off by default. To turn it on:
 
 Safeguards: analysts only and only on released zones; confirmation with before → after; closed lists of values; trusted-inventory IPs cannot be blocked; up to 30 changes per hour per user; IP rules with an expiry are removed by the cron; everything goes to the audit log. To turn it off right away: `ALLOW_WRITE = "false"` and deploy.
 
+## Locking down the panel itself by IP/ASN (WAF)
+
+In **Rules configuration → New WAF rule**, the "Lock down this panel (trusted IP/ASN only)" template builds a real Cloudflare WAF rule (not a Worker-level mechanism) restricting access to the panel's host to a list of trusted IPs/ASNs. The "Recent logins" card on the same screen shows the last 19 distinct IPs with a successful Cloudflare Access login, as a starting point for filling that list in.
+
+- **Default action: managed challenge, not block.** A WAF rule is evaluated before Access authentication — if the action were "Block", a new IP of yours (switched network, mobile data, VPN) would be blocked before it could even log in, with no chance to "learn" that IP. With managed challenge, anyone not on the list gets a captcha instead of being locked out.
+- **Auto-trust**: on every authenticated page load, the Worker checks whether a `managed_challenge` rule marked "Panel auto-trust" exists for the current host and, if the IP that just logged in isn't on the list yet, adds it automatically (a PATCH to just the expression, preserving any ASN condition). It never touches a rule whose action is "Block". Capped at 30 IPs per rule; every addition is logged to the Audit trail (`panel_trust.auto_add`).
+- The Cloudflare dashboard remains the safety net: any rule created here can still be edited or removed there if something doesn't go as expected.
+
 ## Security
 
 - **Authentication:** Cloudflare Access in front and the Worker revalidates the JWT (RS256, `aud`, `iss`, `exp`) on every request, including static files. Fails closed without `ACCESS_AUD`.

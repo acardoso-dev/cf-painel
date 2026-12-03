@@ -499,6 +499,14 @@ Desligada por padrão. Para ligar:
 
 Proteções: só analistas e nas zonas liberadas; confirmação com antes → depois; listas fechadas de valores; IPs do inventário confiável não podem ser bloqueados; até 30 alterações por hora por usuário; regras de IP com validade são removidas pelo cron; tudo vai para a auditoria. Para desligar na hora: `ALLOW_WRITE = "false"` e deploy.
 
+## Bloqueio do próprio painel por IP/ASN (WAF)
+
+Em **Configuração de regras → Nova regra do WAF**, o modelo "Bloquear este painel (só IP/ASN de confiança)" monta uma regra de WAF real na Cloudflare (não um mecanismo do Worker) restringindo o acesso ao host do painel a uma lista de IPs/ASNs de confiança. O card "Últimos logins" na mesma tela mostra os últimos 19 IPs distintos com login OK no Cloudflare Access, pra servir de ponto de partida ao preencher a lista.
+
+- **Ação padrão: desafio gerenciado, não bloqueio.** Uma regra de WAF é avaliada antes da autenticação do Access — se a ação fosse "Bloquear", um IP novo seu (rede trocada, 4G, VPN) seria barrado antes mesmo de conseguir logar, sem chance de "aprender" esse IP. Com desafio gerenciado, quem não está na lista recebe um captcha em vez de ficar trancado de fora.
+- **Auto-confiança**: a cada carregamento de página autenticado, o Worker verifica se existe uma regra com ação `managed_challenge` marcada como "Auto-confiança do painel" para o host atual e, se o IP de quem logou ainda não está na lista, acrescenta-o automaticamente (PATCH só na expressão, preservando qualquer condição de ASN). Nunca mexe numa regra com ação "Bloquear". Teto de 30 IPs por regra; cada adição vai para a Auditoria (`panel_trust.auto_add`).
+- O dashboard da Cloudflare continua sendo a rede de segurança: qualquer regra criada por aqui pode ser editada ou removida por lá se algo sair do esperado.
+
 ## Segurança
 
 - **Autenticação:** Cloudflare Access na frente e o Worker revalida o JWT (RS256, `aud`, `iss`, `exp`) em toda requisição, inclusive arquivos estáticos. Falha fechado sem `ACCESS_AUD`.

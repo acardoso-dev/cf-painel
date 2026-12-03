@@ -508,3 +508,13 @@ CREATE TABLE IF NOT EXISTS user_activity (
   session_start TEXT NOT NULL,
   last_seen    TEXT NOT NULL
 );
+-- Zonas removidas manualmente do painel (token perdeu acesso aos recursos dela, mesmo que /zones ainda a
+-- liste — permissão por recurso é separada da listagem). Impede que a sincronização periódica a traga de
+-- volta sozinha; some da lista se o analista "permitir de novo" (apaga a linha daqui).
+CREATE TABLE IF NOT EXISTS zone_blocklist (
+  zone_id    TEXT PRIMARY KEY,
+  name       TEXT,
+  reason     TEXT,
+  blocked_at TEXT NOT NULL,
+  blocked_by TEXT
+);

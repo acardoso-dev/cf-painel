@@ -423,6 +423,8 @@ export async function trafficReport(env: Env, zoneId: string, hours: number) {
 
 export async function healthReport(env: Env) {
   const db = env.DB;
+  const blocklist = (await db.prepare("SELECT zone_id, name, reason, blocked_at, blocked_by FROM zone_blocklist ORDER BY blocked_at DESC")
+    .all<{ zone_id: string; name: string | null; reason: string | null; blocked_at: string; blocked_by: string | null }>()).results;
   // Todas as consultas abaixo usam índices ou tabelas pequenas: a aba de saúde não pode, ela mesma, gastar a cota.
   const since14 = new Date(Date.now() - 14 * 86400_000).toISOString().slice(0, 10);
   const [zones, daily, usage, pending, totals, approx] = await db.batch([
@@ -452,6 +454,7 @@ export async function healthReport(env: Env) {
     },
     budget,
     zones: zones.results,
+    blocklist,
     daily: daily.results,
     usage: usage.results,
     pendingClassification: (pending.results[0] as any)?.n ?? 0,

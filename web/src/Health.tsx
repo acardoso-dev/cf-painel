@@ -1,10 +1,18 @@
-import { useMemo } from "react";
-import { Badge, Banner, Grid, LayerCard, Meter, Text } from "@cloudflare/kumo";
-import { CheckCircleIcon, InfoIcon, WarningCircleIcon, WarningIcon } from "@phosphor-icons/react";
+import { useMemo, useState } from "react";
+import { Badge, Banner, Button, Dialog, Grid, LayerCard, Meter, Text, useKumoToastManager } from "@cloudflare/kumo";
+import { CheckCircleIcon, InfoIcon, TrashIcon, WarningCircleIcon, WarningIcon } from "@phosphor-icons/react";
 import { ago, api, fmtDt, fmtN } from "./lib";
 import { DataTable, ErrorBanner, Kpi, Loading, Mono, Section, useApi } from "./ui";
 import { MultiSeries } from "./charts";
 import { tr, tx } from "./i18n";
+
+const send = <T,>(method: string, path: string, body?: unknown) =>
+  api<T>(path, { method, headers: { "Content-Type": "application/json" }, body: body === undefined ? undefined : JSON.stringify(body) });
+
+/** Erros de 401/403 da Cloudflare: token sem acesso aos recursos da zona (DNS/WAF/settings), mesmo que /zones ainda a liste. */
+const UNAUTHORIZED = /\b(401|403|9109|10000)\b|authoriz|authent/i;
+const isUnauthorized = (events_error: string | null, config_error: string | null) =>
+  UNAUTHORIZED.test(events_error ?? "") || UNAUTHORIZED.test(config_error ?? "");
 
 export interface BudgetInfo {
   limits: { readsPerDay: number; writesPerDay: number; maxDbBytes: number; share: number; subrequests: number; maxEventsPerRun: number; maxLagHours: number; minKeepHours: number };
@@ -20,6 +28,7 @@ interface HealthData {
     id: string; name: string; plan: string | null; events_last_run: string | null; events_last_ts: string | null; events_error: string | null;
     config_last_run: string | null; config_error: string | null; oldest: string | null; newest: string | null; last14d: number;
   }[];
+  blocklist: { zone_id: string; name: string | null; reason: string | null; blocked_at: string; blocked_by: string | null }[];
   daily: { day: string; zone: string; n: number }[];
   usage: { day: string; rows_read: number; rows_written: number; events_in: number; events_skipped: number; events_deleted: number; db_size: number | null; notes: string | null }[];
   pendingClassification: number;
@@ -39,8 +48,40 @@ function meterTone(p: number) {
 }
 
 export function Health({ dark }: { dark: boolean }) {
-  const { data, error, loading } = useApi(() => api<HealthData>("/api/health"), []);
+  const toast = useKumoToastManager();
+  const [n, setN] = useState(0);
+  const { data, error, loading } = useApi(() => api<HealthData>("/api/health"), [n]);
   const { data: ai } = useApi(() => api<{ provider: string; limits: { neurons: number | null; usd: number | null }; used: { neurons: number | null; usd: number | null; calls: number; blocked: number } }>("/api/soc/ai.usage").catch(() => null), []);
+  const [del, setDel] = useState<{ id: string; name: string } | null>(null);
+  const [busy, setBusy] = useState("");
+  const [progress, setProgress] = useState("");
+
+  async function runDelete() {
+    if (!del) return;
+    const d = del;
+    setBusy("delete"); setProgress(tr("Removendo…"));
+    let total = 0;
+    try {
+      for (let guard = 0; guard < 5000; guard++) {
+        const r = await send<{ done: boolean; removed: number }>("DELETE", `/api/zones/${d.id}`);
+        total += r.removed;
+        setProgress(tr("{0} evento(s) removido(s)…", [fmtN(total)]));
+        if (r.done) break;
+      }
+      toast.add({ title: tr("Zona removida"), description: tr("{0} evento(s) apagado(s) do D1.", [fmtN(total)]) });
+      setDel(null);
+    } catch (e) { toast.add({ title: tr("Falha ao remover"), description: `${(e as Error).message} — ${tr("pode tentar de novo: continua de onde parou.")}` }); }
+    finally { setBusy(""); setProgress(""); setN((x) => x + 1); }
+  }
+
+  async function unblock(zoneId: string) {
+    setBusy("unblock");
+    try {
+      await send("DELETE", `/api/zones/${zoneId}/block`);
+      toast.add({ title: tr("Zona liberada"), description: tr("A próxima sincronização volta a trazê-la, se o token enxergar.") });
+    } catch (e) { toast.add({ title: tr("Falha ao liberar"), description: (e as Error).message }); }
+    finally { setBusy(""); setN((x) => x + 1); }
+  }
 
   const charts = useMemo(() => {
     if (!data) return null;
@@ -153,9 +194,43 @@ export function Health({ dark }: { dark: boolean }) {
             { key: "oldest", label: tr("Mais antigo guardado"), render: (z) => <span className="whitespace-nowrap">{fmtDt(z.oldest)}</span> },
             { key: "err", label: tr("Observação"), className: "max-w-96 whitespace-normal", render: (z) => (z.events_error || z.config_error)
               ? <Text variant={isGap(z.events_error) && !z.config_error ? "secondary" : "error"} size="xs">{[z.events_error, z.config_error].filter(Boolean).join(" | ")}</Text> : "—" },
+            { key: "action", label: "", render: (z) => isUnauthorized(z.events_error, z.config_error)
+              ? <Button size="xs" variant="ghost" icon={<TrashIcon />} disabled={!!busy} onClick={() => setDel({ id: z.id, name: z.name })}>{tr("Remover zona")}</Button> : null },
           ]}
         />
       </Section>
+
+      {data.blocklist.length > 0 && (
+        <LayerCard>
+          <LayerCard.Secondary className="flex items-center gap-2"><TrashIcon /> {tr("Zonas removidas manualmente")}</LayerCard.Secondary>
+          <LayerCard.Primary>
+            <div className="flex flex-col gap-2">
+              {data.blocklist.map((b) => (
+                <div key={b.zone_id} className="flex flex-wrap items-center gap-3 border-b border-kumo-hairline pb-2 text-sm last:border-0 last:pb-0">
+                  <span className="min-w-0 flex-1 truncate font-medium">{b.name || b.zone_id}</span>
+                  <span className="text-xs text-kumo-subtle">{tr("removida em {0} por {1}", [fmtDt(b.blocked_at), b.blocked_by || "—"])}</span>
+                  <Button size="xs" variant="ghost" disabled={!!busy} onClick={() => unblock(b.zone_id)}>{tr("Permitir de novo")}</Button>
+                </div>
+              ))}
+            </div>
+            <div className="mt-2"><Text size="xs" variant="secondary">{tr("Enquanto estiver aqui, a sincronização periódica não traz a zona de volta sozinha, mesmo que o token volte a enxergá-la.")}</Text></div>
+          </LayerCard.Primary>
+        </LayerCard>
+      )}
+
+      <Dialog.Root open={!!del} onOpenChange={(o) => { if (!o && busy !== "delete") setDel(null); }}>
+        <Dialog size="sm" className="p-6">
+          <Dialog.Title className="text-lg font-semibold">{tr("Remover esta zona do painel?")}</Dialog.Title>
+          <Dialog.Description className="mt-2 text-kumo-subtle">
+            {tr("{0}: o token não consegue mais ler DNS/regras/configurações dela. Remover apaga do D1 tudo que é dessa zona (eventos, DNS, regras, incidentes, relatórios e arquivos) e bloqueia a zona para a sincronização não trazê-la de volta sozinha. Não dá para desfazer os dados apagados; dá para permitir a zona de novo depois, na lista abaixo da tabela.", [del?.name ?? ""])}
+          </Dialog.Description>
+          {busy === "delete" && <Banner variant="default" title={progress} />}
+          <div className="mt-5 flex justify-end gap-2">
+            <Button variant="secondary" disabled={busy === "delete"} onClick={() => setDel(null)}>{tr("Cancelar")}</Button>
+            <Button variant="destructive" icon={<TrashIcon />} loading={busy === "delete"} onClick={runDelete}>{tr("Remover")}</Button>
+          </div>
+        </Dialog>
+      </Dialog.Root>
 
       <LayerCard>
         <LayerCard.Secondary className="flex items-center gap-2"><InfoIcon /> {tr("Proteções e configuração do coletor")}</LayerCard.Secondary>

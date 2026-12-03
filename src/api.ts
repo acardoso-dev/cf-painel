@@ -34,6 +34,7 @@ import { buildIncidentPdf, listIncidentFiles, snapshotEvidence } from "./respond
 import { tr, getLang } from "./i18n";
 import { isImportedZone } from "./imported";
 import { addImportZone, addRows, deleteBatchStep, deleteImportZoneStep, finishBatch, importOverview, renameImportZone, startBatch } from "./import";
+import { purgeZoneStep, unblockZone } from "./zonecleanup";
 import { volumeReport } from "./volume";
 import { dnsQueries, mailAuthReport, turnstileReport } from "./extras";
 import { clampInt, toCsv } from "../shared/util";
@@ -517,6 +518,15 @@ async function route(req: Request, env: Env, ctx: ExecutionContext, who: Princip
 
   // GET /api/health
   if (parts[0] === "health") { requireAnalyst(who); return json(await healthReport(env)); }
+
+  // Zona sem acesso via token (DNS/WAF/settings dando 401/403, mesmo que /zones ainda a liste): remover
+  // do painel e apagar os dados locais dela, ou desfazer o bloqueio para a sincronização trazê-la de volta.
+  if (parts[0] === "zones" && /^[a-f0-9]{32}$/.test(parts[1] || "")) {
+    requireAnalyst(who);
+    if (!allZones) throw new Forbidden(tr("Remover uma zona exige acesso a todas as zonas."));
+    if (req.method === "DELETE" && parts[2] === "block") return json(await unblockZone(env, who, parts[1]));
+    if (req.method === "DELETE" && !parts[2]) return json(await purgeZoneStep(env, who, parts[1]));
+  }
   if (parts[0] === "usage") return json(await getBudget(env, env.DB));
 
   // GET /api/ip/:ip  (investigação entre todas as zonas no escopo)

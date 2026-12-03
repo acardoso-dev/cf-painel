@@ -127,7 +127,7 @@ Screenshots with fictional data (domain `exemplo.com.br`), taken in the Portugue
 
 ![Posture: changes](../img/postura-mudancas.png)
 
-**Ingestion health**: collection per zone, D1 quotas and ingestion mode.
+**Ingestion health**: collection per zone, D1 quotas and ingestion mode. When the token loses access to a zone's resources (DNS, rules, settings start returning 401/403, even if `/zones` still lists it), its row shows an "error" status with a "Remove zone" button: it deletes everything in D1 that belongs to that zone (events, DNS, rules, incidents, reports and files) and blocks the id so periodic sync won't bring it back on its own. The zone can be allowed again afterward, in the "Manually removed zones" list right below the table.
 
 ![Ingestion health](../img/saude.png)
 

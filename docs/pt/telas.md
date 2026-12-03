@@ -128,7 +128,7 @@ Capturas com dados fictícios (domínio `exemplo.com.br`). Os módulos ficam na 
 
 ![Postura: mudanças](../img/postura-mudancas.png)
 
-**Saúde da ingestão**: Coleta por zona, cotas do D1 e modo de ingestão.
+**Saúde da ingestão**: Coleta por zona, cotas do D1 e modo de ingestão. Quando o token perde acesso aos recursos de uma zona (DNS, regras, configurações voltam 401/403, mesmo que `/zones` ainda a liste), a linha dela aparece com situação "erro" e um botão "Remover zona": apaga do D1 tudo que é dessa zona (eventos, DNS, regras, incidentes, relatórios e arquivos) e bloqueia o id para a sincronização não trazê-la de volta sozinha. Dá para permitir a zona de novo depois, na lista "Zonas removidas manualmente" logo abaixo da tabela.
 
 ![Saúde da ingestão](../img/saude.png)
 

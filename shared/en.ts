@@ -2421,4 +2421,20 @@ export const EN: Record<string, string> = {
   "teto configurável em AI_DAILY_USD_EXTERNAL": "cap configurable via AI_DAILY_USD_EXTERNAL",
   "Provedor: {0}. Modelo: {1}. O contador é do painel; a franquia/teto é da conta inteira e zera às 00:00 UTC.":
     "Provider: {0}. Model: {1}. The counter belongs to the panel; the allocation/cap applies to the whole account and resets at 00:00 UTC.",
+
+  // Remover zona sem acesso via token (purge + blocklist)
+  "Zonas removidas manualmente": "Manually removed zones",
+  "removida em {0} por {1}": "removed on {0} by {1}",
+  "Permitir de novo": "Allow again",
+  "Enquanto estiver aqui, a sincronização periódica não traz a zona de volta sozinha, mesmo que o token volte a enxergá-la.":
+    "While it's here, periodic sync won't bring the zone back on its own, even if the token regains access to it.",
+  "Remover esta zona do painel?": "Remove this zone from the panel?",
+  "{0}: o token não consegue mais ler DNS/regras/configurações dela. Remover apaga do D1 tudo que é dessa zona (eventos, DNS, regras, incidentes, relatórios e arquivos) e bloqueia a zona para a sincronização não trazê-la de volta sozinha. Não dá para desfazer os dados apagados; dá para permitir a zona de novo depois, na lista abaixo da tabela.":
+    "{0}: the token can no longer read its DNS/rules/settings. Removing it deletes everything from D1 that belongs to this zone (events, DNS, rules, incidents, reports and files) and blocks the zone so sync won't bring it back on its own. The deleted data can't be undone; you can allow the zone again afterward, in the list below the table.",
+  "zona não está na lista de bloqueadas": "zone is not in the blocklist",
+  "Esta é uma zona importada (CSV); use a remoção de zona importada, não esta.": "This is an imported zone (CSV); use the imported-zone removal instead of this one.",
+  "removida manualmente pelo analista (sem acesso via token)": "manually removed by the analyst (no access via token)",
+  "A próxima sincronização volta a trazê-la, se o token enxergar.": "The next sync will bring it back, if the token can see it.",
+  "Zona liberada": "Zone unblocked",
+  "Falha ao liberar": "Failed to unblock",
 };

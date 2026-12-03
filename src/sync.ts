@@ -39,6 +39,11 @@ function allowedList(env: Env): string[] {
   return (env.ALLOWED_ZONES ?? "").split(",").map((s) => s.trim().toLowerCase()).filter(Boolean);
 }
 
+async function blockedZoneIds(db: D1Database): Promise<Set<string>> {
+  const rows = (await db.prepare("SELECT zone_id FROM zone_blocklist").all<{ zone_id: string }>()).results;
+  return new Set(rows.map((r) => r.zone_id));
+}
+
 async function sha(s: string): Promise<string> {
   const d = await crypto.subtle.digest("SHA-1", new TextEncoder().encode(s));
   return [...new Uint8Array(d)].map((b) => b.toString(16).padStart(2, "0")).join("");
@@ -59,6 +64,10 @@ export async function syncZones(env: Env): Promise<Zone[]> {
   let zones = await getAll<Zone>(env, "/zones", 50);
   const allow = allowedList(env);
   if (allow.length) zones = zones.filter((z) => allow.includes(z.name.toLowerCase()));
+  // Zonas removidas manualmente pelo analista (token sem acesso aos recursos dela) não voltam sozinhas,
+  // mesmo que /zones ainda as liste — permissão por recurso (DNS, WAF, settings) é separada da listagem.
+  const blocked = await blockedZoneIds(env.DB);
+  if (blocked.size) zones = zones.filter((z) => !blocked.has(z.id));
 
   const ts = nowIso();
   // Upsert que só escreve quando algo mudou (o WHERE evita linhas escritas à toa a cada hora).
@@ -74,6 +83,10 @@ export async function syncZones(env: Env): Promise<Zone[]> {
   if (zones.length) {
     const ph = zones.map(() => "?").join(",");
     stmts.push(env.DB.prepare(`DELETE FROM zones WHERE status IS NOT 'imported' AND id NOT IN (${ph})`).bind(...zones.map((z) => z.id)));
+  }
+  if (blocked.size) {
+    const ph = [...blocked].map(() => "?").join(",");
+    stmts.push(env.DB.prepare(`DELETE FROM zones WHERE id IN (${ph})`).bind(...blocked));
   }
   await runBatches(env.DB, stmts);
   return zones;

@@ -208,10 +208,12 @@ export async function deleteBatchStep(env: Env, who: Principal, batchId: number)
 
 // ---------------------------------------------------------------- remover a zona importada (tudo)
 
-const ZONE_TABLES = [
+// Reaproveitado por zonecleanup.ts para apagar zonas da Cloudflare sem acesso (não só as importadas).
+export const ZONE_TABLES = [
   "zone_settings", "dns_records", "rulesets", "rules", "ip_access_rules", "sync_state", "ingest_daily", "config_hash", "ip_rule_expiry",
   "config_changes", "exposure_scan", "ct_names", "ct_state", "saved_queries", "ioc_hits", "approvals", "probe_results",
 ];
+export const ZONE_DELETE_CHUNK = DELETE_CHUNK;
 
 /**
  * Apaga a zona importada e tudo que tem o zone_id dela: eventos, lotes, incidentes (e anexos), relatórios (D1 e R2).

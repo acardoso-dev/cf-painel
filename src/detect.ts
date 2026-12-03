@@ -4,8 +4,9 @@ import type { Env } from "./env";
 import { tr } from "./i18n";
 import { cfFetchJson } from "./cf";
 import { notify } from "./alerts";
-import { aiLimits, AiBlocked, estimateNeurons, reserve } from "./aiguard";
+import { aiLimits, AiBlocked, estimateNeurons, estimateUsd, reserve } from "./aiguard";
 import { unavailable, planError, type Unavailable } from "./avail";
+import { callLlm, LlmError, SECRET_OF, type ChatMessage } from "./llm";
 
 const bad = (m: string, status = 400) => Object.assign(new Error(m), { status });
 const inList = (ids: string[]) => ids.map(() => "?").join(",") || "''";
@@ -141,49 +142,66 @@ export async function anomalies(env: Env, allowed: string[] | null, notifyNew = 
 // ------------------------------------------------------------------ IA
 const maskPii = (s: string) => s.replace(/[\w.+-]+@[\w-]+\.[\w.-]+/g, "[email]").replace(/\b(\d{1,3}\.\d{1,3}\.\d{1,3})\.\d{1,3}\b/g, "$1.x").replace(/Bearer\s+[\w.-]+/gi, "Bearer [token]");
 
+/** Diz se o provedor de IA configurado está pronto para chamar (binding do Workers AI, ou secret do provedor pago). */
+function aiUnavailableReason(env: Env, L: ReturnType<typeof aiLimits>): Unavailable | null {
+  if (L.provider === "workers-ai") {
+    if (!env.AI) return unavailable("config", tr("Recurso ausente: o binding do Workers AI (AI) não está configurado."), tr("Descomente [ai] no wrangler.toml e faça o deploy."));
+    return null;
+  }
+  const secretKey = SECRET_OF[L.provider]!;
+  if (!(env as any)[secretKey]) return unavailable("config", tr("Recurso ausente: o secret {0} não está configurado.", [secretKey]), tr("Configurações do painel → IA → defina o provedor {0} e grave o secret com wrangler.", [L.provider]));
+  return null;
+}
+
+const estimateCost = (L: ReturnType<typeof aiLimits>, inTok: number, outTok: number) =>
+  L.provider === "workers-ai" ? estimateNeurons(L.model, inTok, outTok) : estimateUsd(L.model, inTok, outTok);
+
 export async function aiSummary(env: Env, text: string, who: string): Promise<any | Unavailable> {
-  if (!env.AI) return unavailable("config", tr("Recurso ausente: o binding do Workers AI (AI) não está configurado."), tr("Descomente [ai] no wrangler.toml e faça o deploy."));
   const L = aiLimits(env);
+  const reason = aiUnavailableReason(env, L); if (reason) return reason;
   const prompt = maskPii(String(text).slice(0, L.maxInputChars));
   let slot;
   try { slot = await reserve(env, who, prompt.length); }
-  catch (e) { if (e instanceof AiBlocked) return unavailable("config", e.message, tr("O limite protege contra gasto acima da franquia gratuita. Ajuste AI_DAILY_NEURONS ou defina AI_UNLIMITED=true só se quiser pagar por uso.")); throw e; }
+  catch (e) { if (e instanceof AiBlocked) return unavailable("config", e.message, tr("O limite protege contra gasto acima do previsto. Ajuste as configurações de IA ou defina AI_UNLIMITED=true só se quiser pagar por uso.")); throw e; }
+  const messages: ChatMessage[] = [
+    { role: "system", content: "Você é analista de SOC. Resuma o incidente em português, em até 8 linhas: o que aconteceu, risco e próximos passos. Não invente fatos além dos dados fornecidos." },
+    { role: "user", content: prompt }];
   try {
-    const r: any = await env.AI.run(L.model, { messages: [
-      { role: "system", content: "Você é analista de SOC. Resuma o incidente em português, em até 8 linhas: o que aconteceu, risco e próximos passos. Não invente fatos além dos dados fornecidos." },
-      { role: "user", content: prompt }], max_tokens: L.maxOutputTokens });
-    const u = r?.usage;
-    await slot.settle(u && Number.isFinite(u.prompt_tokens) ? estimateNeurons(L.model, u.prompt_tokens, u.completion_tokens || 0) : null);
-    return { available: true, summary: String(r?.response ?? r?.result ?? "").slice(0, 3000), note: tr("Sugestão gerada por IA, com dados mascarados. Revise antes de usar.") };
+    const r = await callLlm(env, L.provider, L.model, messages, L.maxOutputTokens);
+    await slot.settle(r.inTokens ? estimateCost(L, r.inTokens, r.outTokens) : null);
+    return { available: true, summary: r.text.slice(0, 3000), note: tr("Sugestão gerada por IA, com dados mascarados. Revise antes de usar.") };
   } catch (e) {
     await slot.release().catch(() => {});
+    if (e instanceof LlmError) return unavailable("config", tr("Falha ao chamar a IA ({0}): {1}", [L.provider, e.message.slice(0, 160)]));
     return planError(e, "Workers AI") ?? unavailable("config", tr("Falha ao chamar a IA: {0}", [(e as Error).message.slice(0, 160)]));
   }
 }
 
-/** Chat multi-turno sobre um incidente: o contexto (incidentAiPrompt) entra como mensagem de sistema,
- * e o histórico da conversa (já mascarado) é reenviado a cada turno — o Workers AI não guarda estado entre chamadas. */
+/** Chat multi-turno sobre um incidente (ou sobre resultados de busca): o contexto entra como mensagem de
+ * sistema, e o histórico da conversa (já mascarado) é reenviado a cada turno — nenhum provedor guarda
+ * estado entre chamadas aqui. */
 export async function aiChat(env: Env, context: string, history: { role: "user" | "assistant"; text: string }[], who: string): Promise<any | Unavailable> {
-  if (!env.AI) return unavailable("config", tr("Recurso ausente: o binding do Workers AI (AI) não está configurado."), tr("Descomente [ai] no wrangler.toml e faça o deploy."));
+  const L = aiLimits(env);
+  const reason = aiUnavailableReason(env, L); if (reason) return reason;
   if (!Array.isArray(history) || history.length === 0) return unavailable("config", tr("Nenhuma pergunta enviada."));
   if (history.length > 20) return unavailable("config", tr("Conversa longa demais; abra um novo chat."));
-  const L = aiLimits(env);
   const ctx = maskPii(String(context).slice(0, L.maxInputChars));
-  const turns = history.slice(-12).map((m) => ({ role: m.role === "assistant" ? "assistant" as const : "user" as const, content: maskPii(String(m.text || "").slice(0, 2000)) }));
+  const turns: ChatMessage[] = history.slice(-12).map((m) => ({ role: m.role === "assistant" ? "assistant" : "user", content: maskPii(String(m.text || "").slice(0, 2000)) }));
   const inputLen = ctx.length + turns.reduce((n, m) => n + m.content.length, 0);
   let slot;
   try { slot = await reserve(env, who, inputLen); }
-  catch (e) { if (e instanceof AiBlocked) return unavailable("config", e.message, tr("O limite protege contra gasto acima da franquia gratuita. Ajuste AI_DAILY_NEURONS ou defina AI_UNLIMITED=true só se quiser pagar por uso.")); throw e; }
+  catch (e) { if (e instanceof AiBlocked) return unavailable("config", e.message, tr("O limite protege contra gasto acima do previsto. Ajuste as configurações de IA ou defina AI_UNLIMITED=true só se quiser pagar por uso.")); throw e; }
+  const messages: ChatMessage[] = [
+    { role: "system", content: `Você é analista de SOC respondendo perguntas sobre os dados abaixo. Responda em português, curto e direto, só com base neles. Se a pergunta pedir algo que não está nos dados, diga que não há essa informação — não invente.\n\nDados:\n${ctx}` },
+    ...turns,
+  ];
   try {
-    const r: any = await env.AI.run(L.model, { messages: [
-      { role: "system", content: `Você é analista de SOC respondendo perguntas sobre um incidente específico. Responda em português, curto e direto, só com base nos dados abaixo. Se a pergunta pedir algo que não está nos dados, diga que não há essa informação — não invente.\n\nDados do incidente:\n${ctx}` },
-      ...turns,
-    ], max_tokens: L.maxOutputTokens });
-    const u = r?.usage;
-    await slot.settle(u && Number.isFinite(u.prompt_tokens) ? estimateNeurons(L.model, u.prompt_tokens, u.completion_tokens || 0) : null);
-    return { available: true, reply: String(r?.response ?? r?.result ?? "").slice(0, 3000), note: tr("Resposta gerada por IA, com dados mascarados. Revise antes de usar.") };
+    const r = await callLlm(env, L.provider, L.model, messages, L.maxOutputTokens);
+    await slot.settle(r.inTokens ? estimateCost(L, r.inTokens, r.outTokens) : null);
+    return { available: true, reply: r.text.slice(0, 3000), note: tr("Resposta gerada por IA, com dados mascarados. Revise antes de usar.") };
   } catch (e) {
     await slot.release().catch(() => {});
+    if (e instanceof LlmError) return unavailable("config", tr("Falha ao chamar a IA ({0}): {1}", [L.provider, e.message.slice(0, 160)]));
     return planError(e, "Workers AI") ?? unavailable("config", tr("Falha ao chamar a IA: {0}", [(e as Error).message.slice(0, 160)]));
   }
 }

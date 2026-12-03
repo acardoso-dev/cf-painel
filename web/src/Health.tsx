@@ -40,7 +40,7 @@ function meterTone(p: number) {
 
 export function Health({ dark }: { dark: boolean }) {
   const { data, error, loading } = useApi(() => api<HealthData>("/api/health"), []);
-  const { data: ai } = useApi(() => api<{ limits: { neurons: number | null }; used: { neurons: number; calls: number; blocked: number } }>("/api/soc/ai.usage").catch(() => null), []);
+  const { data: ai } = useApi(() => api<{ provider: string; limits: { neurons: number | null; usd: number | null }; used: { neurons: number | null; usd: number | null; calls: number; blocked: number } }>("/api/soc/ai.usage").catch(() => null), []);
 
   const charts = useMemo(() => {
     if (!data) return null;
@@ -104,7 +104,16 @@ export function Health({ dark }: { dark: boolean }) {
           <Badge variant="neutral">{fmtN(b.usage.events_in)} {tr("eventos gravados hoje")}</Badge>
           {b.usage.events_skipped > 0 && <Badge variant="warning">{fmtN(b.usage.events_skipped)} {tr("descartados (modo econômico)")}</Badge>}
           {b.usage.events_deleted > 0 && <Badge variant="neutral">{fmtN(b.usage.events_deleted)} {tr("removidos pela limpeza")}</Badge>}
-          {ai && <Badge variant={ai.limits.neurons && ai.used.neurons / ai.limits.neurons > 0.85 ? "warning" : "neutral"}>{tr("Workers AI hoje:")} {fmtN(Math.round(ai.used.neurons))} neurons · {fmtN(ai.used.calls)} {tr("chamadas")}{ai.used.blocked > 0 ? ` · ${ai.used.blocked} ${tr("bloqueadas")}` : ""}</Badge>}
+          {ai && ai.provider === "workers-ai" && (
+            <Badge variant={ai.limits.neurons && (ai.used.neurons ?? 0) / ai.limits.neurons > 0.85 ? "warning" : "neutral"}>
+              {tr("Workers AI hoje:")} {fmtN(Math.round(ai.used.neurons ?? 0))} neurons · {fmtN(ai.used.calls)} {tr("chamadas")}{ai.used.blocked > 0 ? ` · ${ai.used.blocked} ${tr("bloqueadas")}` : ""}
+            </Badge>
+          )}
+          {ai && ai.provider !== "workers-ai" && (
+            <Badge variant={ai.limits.usd && (ai.used.usd ?? 0) / ai.limits.usd > 0.85 ? "warning" : "neutral"}>
+              {tr("IA ({0}) hoje:", [ai.provider])} US$ {(ai.used.usd ?? 0).toFixed(4)} · {fmtN(ai.used.calls)} {tr("chamadas")}{ai.used.blocked > 0 ? ` · ${ai.used.blocked} ${tr("bloqueadas")}` : ""}
+            </Badge>
+          )}
           <Badge variant="outline">{fmtN(b.usage.d1_queries)} {tr("consultas ·")} {fmtN(b.usage.api_calls)} {tr("chamadas à API")}</Badge>
         </div>
         {b.usage.notes && <div className="mt-3"><Text variant="secondary" size="sm">{tr("Última nota:")} {tx(b.usage.notes)}</Text></div>}

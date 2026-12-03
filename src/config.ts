@@ -8,7 +8,7 @@ import { tr } from "./i18n";
 
 const IP_RE = /^(?:\d{1,3}(?:\.\d{1,3}){3}|[0-9a-fA-F:]{2,39})$/;
 
-type Kind = "list-ip" | "int" | "entries" | "json-acl";
+type Kind = "list-ip" | "int" | "entries" | "json-acl" | "enum" | "text";
 
 export interface ConfigDef {
   key: keyof Env & string;
@@ -17,8 +17,10 @@ export interface ConfigDef {
   kind: Kind;
   min?: number;
   max?: number;
+  /** Só para kind "enum": valores aceitos. */
+  options?: string[];
   def: string;
-  group: "hunting" | "dados" | "acesso";
+  group: "hunting" | "dados" | "acesso" | "ia";
 }
 
 export const CONFIG_DEFS: ConfigDef[] = [
@@ -34,6 +36,12 @@ export const CONFIG_DEFS: ConfigDef[] = [
   { key: "ZONE_ACL", group: "acesso", kind: "json-acl", def: "",
     label: tr("Zonas por usuário ou grupo"),
     help: tr("JSON. Ex.: {\"group:soc\": [\"*\"], \"ana@empresa.com\": [\"exemplo.com\"]}. Vazio = todos veem todas as zonas.") },
+  { key: "AI_PROVIDER", group: "ia", kind: "enum", def: "workers-ai", options: ["workers-ai", "anthropic", "openai", "gemini"],
+    label: tr("Provedor de IA"),
+    help: tr("Workers AI é grátis até a franquia diária. Os outros são pagos e exigem o secret da respectiva API (Configurações do painel → IA mostra se já está gravado).") },
+  { key: "AI_MODEL", group: "ia", kind: "text", def: "", max: 200,
+    label: tr("Modelo de IA"),
+    help: tr("Nome exato do modelo no provedor escolhido. Vazio usa o padrão sugerido: Workers AI @cf/meta/llama-3.1-8b-instruct-fp8-fast · Anthropic claude-haiku-4-5 · OpenAI gpt-4o-mini · Gemini gemini-2.0-flash.") },
 ];
 
 const defOf = (k: string) => CONFIG_DEFS.find((d) => d.key === k);
@@ -85,6 +93,15 @@ export function normalize(def: ConfigDef, input: unknown, who: Principal): strin
   const v = String(input ?? "").trim();
   if (v.length > 20_000) throw bad("Valor grande demais.");
   switch (def.kind) {
+    case "enum": {
+      if (v && !(def.options ?? []).includes(v)) throw bad(tr("Use um dos valores: {0}.", [(def.options ?? []).join(", ")]));
+      return v || def.def;
+    }
+    case "text": {
+      if (v.length > (def.max ?? 200)) throw bad(tr("Use até {0} caracteres.", [def.max ?? 200]));
+      if (v && !/^[\w./:@-]+$/.test(v)) throw bad(tr("Use só letras, números e . / : @ - _."));
+      return v;
+    }
     case "int": {
       const n = Number(v);
       if (!Number.isInteger(n) || n < (def.min ?? 0) || n > (def.max ?? 1e9)) throw bad(tr("Use um número inteiro entre {0} e {1}.", [def.min, def.max]));

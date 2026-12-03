@@ -29,6 +29,7 @@ import { activityCsv, activityRows, activityUsers, logActivity } from "./activit
 import { aiUsage } from "./aiguard";
 import { decodeAll } from "./decoder";
 import { accessLogins, aiChat, aiSummary, anomalies, baselineAnomalies, pageShield, probeHistory, runProbes, wafCoverage } from "./detect";
+import { globalSearch, searchAiPrompt } from "./search";
 import { buildIncidentPdf, listIncidentFiles, snapshotEvidence } from "./respond";
 import { tr, getLang } from "./i18n";
 import { isImportedZone } from "./imported";
@@ -136,54 +137,9 @@ async function route(req: Request, env: Env, ctx: ExecutionContext, who: Princip
   }
 
   // GET /api/search?q=&hours= — busca global: IP, ASN, caminho, host, regra, Ray ID, user-agent ou país em todas as zonas visíveis.
-  if (parts[0] === "search" && parts.length === 1) {
-    const q = (url.searchParams.get("q") ?? "").trim().slice(0, 120);
-    if (q.length < 2) return json({ q, zones: [], events: [], incidents: [], rules: [], dns: [], trusted: [], total: 0 });
+  if (parts[0] === "search" && parts.length === 1 && req.method === "GET") {
     const hours = clampInt(url.searchParams.get("hours"), 168, 1, 24 * 365);
-    const since = new Date(Date.now() - hours * 3600_000).toISOString();
-    const like = `%${q.replace(/[\\%_]/g, (c) => "\\" + c)}%`;
-    const asn = /^(as)?\d{1,10}$/i.test(q) ? q.replace(/^as/i, "") : null;
-    const isIp = /^[0-9a-f:.]+$/i.test(q) && /[.:]/.test(q);
-    const conds: string[] = [], args: (string | number)[] = [];
-    if (isIp) { conds.push("e.client_ip = ?", "e.client_ip LIKE ? ESCAPE '\\'"); args.push(q, like); }
-    if (asn) { conds.push("e.client_asn = ?"); args.push(asn); }
-    if (!isIp) {
-      for (const c of ["e.path", "e.query", "e.host", "e.user_agent", "e.description", "e.client_asn_desc"]) { conds.push(`${c} LIKE ? ESCAPE '\\'`); args.push(like); }
-      conds.push("e.ray_name = ?", "e.rule_id = ?"); args.push(q, q);
-      if (/^[a-z]{2}$/i.test(q)) { conds.push("e.country = ?"); args.push(q.toUpperCase()); }
-    }
-    // B4: zona entra na cláusula WHERE (não só no filtro pós-consulta) para que um usuário com escopo
-    // restrito nunca force uma varredura completa das zonas que ele não pode ver.
-    const zoneCond = allowed === null ? "" : allowed.length ? ` AND e.zone_id IN (${allowed.map(() => "?").join(",")})` : " AND 0";
-    const zoneArgs = allowed === null ? [] : allowed;
-    const where = `e.datetime >= ? AND (${conds.join(" OR ")})${zoneCond}`;
-    await guardReport(env, db, allowed, hours, 2); // mesma cota de leitura do D1 usada pelos outros relatórios.
-    const [byZone, recent, incs, rulesQ, dnsQ, trustedQ] = await db.batch([
-      db.prepare(`SELECT e.zone_id, COUNT(*) AS n, COUNT(DISTINCT e.client_ip) AS ips, MAX(e.datetime) AS last_ts,
-                         SUM(CASE WHEN e.action IN ('block','managed_challenge','challenge','js_challenge') THEN 1 ELSE 0 END) AS blocked
-                    FROM security_events e WHERE ${where} GROUP BY e.zone_id ORDER BY n DESC`).bind(since, ...args, ...zoneArgs),
-      db.prepare(`SELECT e.zone_id, e.datetime, e.action, e.source, e.client_ip, e.client_asn, e.country, e.host, e.method, e.path, e.description, e.ray_name
-                    FROM security_events e WHERE ${where} ORDER BY e.datetime DESC LIMIT 60`).bind(since, ...args, ...zoneArgs),
-      db.prepare(`SELECT i.id, i.zone_id, i.title, i.severity, i.status, i.last_seen FROM incidents i
-                   WHERE (i.title LIKE ? ESCAPE '\\' OR i.corr_key LIKE ? ESCAPE '\\') ORDER BY i.last_seen DESC LIMIT 15`).bind(like, like),
-      // Configuração coletada: regras do WAF, DNS e lista de confiáveis (o que o termo "toca" além dos eventos).
-      db.prepare(`SELECT r.zone_id, r.id, r.description, r.action, r.enabled, substr(r.expression, 1, 160) AS expression FROM rules r
-                   WHERE r.description LIKE ? ESCAPE '\\' OR r.expression LIKE ? ESCAPE '\\' OR r.id = ? LIMIT 15`).bind(like, like, q),
-      db.prepare(`SELECT d.zone_id, d.type, d.name, d.content, d.proxied FROM dns_records d
-                   WHERE d.name LIKE ? ESCAPE '\\' OR d.content LIKE ? ESCAPE '\\' OR d.comment LIKE ? ESCAPE '\\' LIMIT 15`).bind(like, like, like),
-      db.prepare(`SELECT t.id, t.type, t.value, t.category, t.name, t.owner FROM trusted t
-                   WHERE t.value LIKE ? ESCAPE '\\' OR t.name LIKE ? ESCAPE '\\' OR t.owner LIKE ? ESCAPE '\\' LIMIT 10`).bind(like, like, like),
-    ]);
-    const names = new Map((await db.prepare("SELECT id, name, status FROM zones").all<{ id: string; name: string; status: string }>()).results.map((z) => [z.id, z]));
-    const ok = (r: { zone_id: string }) => canSeeZone(allowed, r.zone_id) && names.has(r.zone_id);
-    const zones = (byZone.results as { zone_id: string; n: number; ips: number; last_ts: string; blocked: number }[]).filter(ok)
-      .map((r) => ({ ...r, zone: names.get(r.zone_id)!.name, imported: names.get(r.zone_id)!.status === "imported" }));
-    const events = (recent.results as { zone_id: string }[]).filter(ok).slice(0, 30).map((r) => ({ ...r, zone: names.get(r.zone_id)!.name }));
-    const incidents = (incs.results as { zone_id: string }[]).filter(ok).map((r) => ({ ...r, zone: names.get(r.zone_id)!.name }));
-    const rules = (rulesQ.results as { zone_id: string }[]).filter(ok).map((r) => ({ ...r, zone: names.get(r.zone_id)!.name }));
-    const dns = (dnsQ.results as { zone_id: string }[]).filter(ok).map((r) => ({ ...r, zone: names.get(r.zone_id)!.name }));
-    const trusted = allowed === null ? trustedQ.results : []; // a lista de confiáveis é global: só quem vê todas as zonas
-    return json({ q, hours, zones, events, incidents, rules, dns, trusted, total: zones.reduce((a, z) => a + z.n, 0) });
+    return json(await globalSearch(env, allowed, url.searchParams.get("q") ?? "", hours));
   }
 
   // GET /api/zones
@@ -285,6 +241,17 @@ async function route(req: Request, env: Env, ctx: ExecutionContext, who: Princip
     if (t.length > 25_000) throw Object.assign(new Error("corpo grande demais"), { status: 413 });
     try { return JSON.parse(t || "{}"); } catch { throw Object.assign(new Error(tr("JSON inválido")), { status: 400 }); }
   };
+  // POST /api/search/ask { q, hours, question } — pergunta em linguagem natural sobre o mesmo resultado
+  // da busca global, respondida pela IA configurada (Configurações do painel → IA). Reaproveita aiChat:
+  // uma pergunta, sem histórico anterior, com o resultado da busca como contexto.
+  if (parts[0] === "search" && parts[1] === "ask" && req.method === "POST") {
+    const b = await readJson();
+    const hours = clampInt(b.hours, 168, 1, 24 * 365);
+    const question = String(b.question || "").trim().slice(0, 500);
+    if (question.length < 3) return json({ error: tr("Pergunta curta demais.") }, 400);
+    const result = await globalSearch(env, allowed, String(b.q || ""), hours);
+    return json(await aiChat(env, searchAiPrompt(result), [{ role: "user", text: question }], who.email));
+  }
   // SOC: IOCs, MITRE, simulação, métricas, playbooks e decodificador
   if (parts[0] === "soc") {
     const sub = parts[1];
@@ -348,7 +315,8 @@ async function route(req: Request, env: Env, ctx: ExecutionContext, who: Princip
   if (parts[0] === "config") {
     requireAnalyst(who);
     if (parts.length === 1 && req.method === "GET") {
-      return json({ items: await listConfig(env, env.RAW_ENV ?? env), write: writeCatalog(env), me: { email: who.email, scope: allZones ? "all" : "restricted" } });
+      const secrets = { anthropic: !!env.ANTHROPIC_API_KEY, openai: !!env.OPENAI_API_KEY, gemini: !!env.GEMINI_API_KEY };
+      return json({ items: await listConfig(env, env.RAW_ENV ?? env), write: writeCatalog(env), me: { email: who.email, scope: allZones ? "all" : "restricted" }, aiSecrets: secrets });
     }
     if (parts.length === 2 && req.method === "PUT") return json(await saveConfig(env, who, parts[1], (await readJson()).value));
     if (parts.length === 2 && req.method === "DELETE") return json(await resetConfig(env, who, parts[1]));

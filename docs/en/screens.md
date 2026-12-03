@@ -6,7 +6,7 @@ Screenshots with fictional data (domain `exemplo.com.br`), taken in the Portugue
 
 ### Monitoring
 
-**Global search**: the box at the top of the sidebar looks for IP, ASN, path, host, rule, Ray ID, user agent and country across all domains (Enter). Results show which domains it appeared in, the latest events and related incidents; clicking opens the domain already filtered.
+**Global search**: the box at the top of the sidebar looks for IP, ASN, path, host, rule, Ray ID, user agent and country across all domains (Enter). Results show which domains it appeared in, the latest events and related incidents; clicking opens the domain already filtered. With a result on screen, "Ask AI about this result" takes a free-text question (e.g. "does this look like a brute-force attack?") and answers from only what the search found — using the same provider and spending guard configured under [Detection and response](detection-response.md).
 
 ![Global search](../img/busca-global.png)
 

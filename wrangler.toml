@@ -64,8 +64,20 @@ BACKFILL_HOURS = "72"
 [observability]
 enabled = true
 
-# Resumo por IA (Workers AI). A trava de gasto vem ligada: 8000 Neurons/dia (80% da franquia gratuita),
-# 100 chamadas/dia e 20 por usuário. Para mudar, defina em [vars]: AI_DAILY_NEURONS, AI_DAILY_CALLS,
-# AI_USER_DAILY_CALLS, AI_MAX_OUTPUT_TOKENS. AI_UNLIMITED = "true" remove os limites (cobra acima da franquia).
+# Resumo e chat por IA (resumo de incidente, chat multi-turno, "Perguntar à IA" na busca global).
+# Provedor padrão: Workers AI, grátis até a franquia (binding [ai] abaixo). A trava de gasto vem ligada:
+# 8000 Neurons/dia (80% da franquia gratuita), 100 chamadas/dia e 20 por usuário. Para mudar, defina em
+# [vars]: AI_DAILY_NEURONS, AI_DAILY_CALLS, AI_USER_DAILY_CALLS, AI_MAX_OUTPUT_TOKENS. AI_UNLIMITED =
+# "true" remove os limites (cobra acima da franquia/teto).
+#
+# Para usar Anthropic (Claude), OpenAI ou Gemini em vez do Workers AI: troque o provedor em
+# Configurações do painel → IA (ou defina AI_PROVIDER em [vars]: "anthropic" | "openai" | "gemini") e
+# grave SÓ o secret do provedor escolhido — nunca em [vars], sempre como secret:
+#   npx wrangler secret put ANTHROPIC_API_KEY
+#   npx wrangler secret put OPENAI_API_KEY
+#   npx wrangler secret put GEMINI_API_KEY
+# Esses provedores são pagos: o gasto diário em US$ tem um teto próprio (AI_DAILY_USD_EXTERNAL, padrão
+# 2.00), separado da franquia grátis do Workers AI acima. AI_MODEL (vazio = sugestão automática por
+# provedor) também é configurável pelo painel.
 [ai]
 binding = "AI"

@@ -13,11 +13,14 @@ import { CfAudit } from "./CfAudit";
 import { tr } from "./i18n";
 
 interface Item {
-  key: string; label: string; help: string; kind: "list-ip" | "int" | "entries" | "json-acl";
-  min?: number; max?: number; group: "hunting" | "dados" | "acesso";
+  key: string; label: string; help: string; kind: "list-ip" | "int" | "entries" | "json-acl" | "enum" | "text";
+  min?: number; max?: number; options?: string[]; group: "hunting" | "dados" | "acesso" | "ia";
   value: string; source: "painel" | "wrangler" | "padrão"; updated_at: string | null; updated_by: string | null;
 }
-interface ConfigData { items: Item[]; write: Catalog; me: { email: string; scope: "all" | "restricted" } }
+interface ConfigData {
+  items: Item[]; write: Catalog; me: { email: string; scope: "all" | "restricted" };
+  aiSecrets: { anthropic: boolean; openai: boolean; gemini: boolean };
+}
 interface AuditRow { id: number; at: string; actor: string; zone_name: string | null; action: string; target: string; before: string; after: string; result: string }
 
 const SOURCE: Record<Item["source"], { label: string; variant: "blue" | "neutral" | "outline" }> = {
@@ -47,7 +50,7 @@ function Field({ it, locked, onSaved }: { it: Item; locked?: string; onSaved: ()
     } catch (e) { setErr((e as Error).message); } finally { setBusy(false); }
   };
 
-  const multi = it.kind !== "int";
+  const multi = it.kind === "list-ip" || it.kind === "entries" || it.kind === "json-acl";
   return (
     <div className="flex flex-col gap-2 border-b border-kumo-hairline pb-5 last:border-0 last:pb-0">
       <div className="flex flex-wrap items-center gap-2">
@@ -59,6 +62,11 @@ function Field({ it, locked, onSaved }: { it: Item; locked?: string; onSaved: ()
       {multi ? (
         <InputArea aria-label={it.label} value={v} onValueChange={setV} disabled={!!locked} minRows={it.kind === "json-acl" ? 6 : 4} maxRows={16}
           className={it.kind === "json-acl" ? "font-mono text-[13px]" : ""} variant={err ? "error" : "default"} />
+      ) : it.kind === "enum" ? (
+        <Select aria-label={it.label} className="w-60" value={v || it.options?.[0]} disabled={!!locked}
+          onValueChange={(val) => setV(String(val))} items={Object.fromEntries((it.options ?? []).map((o) => [o, o]))} />
+      ) : it.kind === "text" ? (
+        <Input aria-label={it.label} className="w-72" value={v} disabled={!!locked} onChange={(e) => setV(e.target.value)} />
       ) : (
         <Input aria-label={it.label} className="w-40" type="number" min={it.min} max={it.max} value={v} disabled={!!locked} onChange={(e) => setV(e.target.value)} />
       )}
@@ -213,6 +221,29 @@ function Audit() {
   );
 }
 
+function AiSecretsCard({ secrets }: { secrets: ConfigData["aiSecrets"] }) {
+  const rows: { provider: string; label: string; secret: string; configured: boolean }[] = [
+    { provider: "anthropic", label: "Anthropic (Claude)", secret: "ANTHROPIC_API_KEY", configured: secrets.anthropic },
+    { provider: "openai", label: "OpenAI", secret: "OPENAI_API_KEY", configured: secrets.openai },
+    { provider: "gemini", label: "Google Gemini", secret: "GEMINI_API_KEY", configured: secrets.gemini },
+  ];
+  return (
+    <LayerCard>
+      <LayerCard.Secondary>{tr("Provedores pagos: status do secret")}</LayerCard.Secondary>
+      <LayerCard.Primary className="flex flex-col gap-3">
+        <Text variant="secondary" size="sm">{tr("Workers AI não precisa de secret (usa o binding [ai]). Para usar outro provedor acima, grave o secret correspondente e só então troque o \"Provedor de IA\".")}</Text>
+        {rows.map((r) => (
+          <div key={r.provider} className="flex flex-wrap items-center gap-2 border-b border-kumo-hairline pb-2 last:border-0 last:pb-0">
+            <Text bold>{r.label}</Text>
+            {r.configured ? <Badge variant="success" appearance="dot">{tr("secret gravado")}</Badge> : <Badge variant="outline">{tr("secret ausente")}</Badge>}
+            <Mono className="text-xs text-kumo-secondary">npx wrangler secret put {r.secret}</Mono>
+          </div>
+        ))}
+      </LayerCard.Primary>
+    </LayerCard>
+  );
+}
+
 export function PanelSettings() {
   const [tab, setTab] = useState("hunting");
   const [reload, setReload] = useState(0);
@@ -232,16 +263,17 @@ export function PanelSettings() {
       <div className="overflow-x-auto">
         <Tabs variant="underline" value={tab} onValueChange={(v) => setTab(String(v))} tabs={[
           { value: "hunting", label: tr("Hunting e incidentes") }, { value: "dados", label: tr("Dados") },
-          { value: "acesso", label: tr("Acesso") }, { value: "alerts", label: tr("Alertas") }, { value: "appearance", label: tr("Aparência dos relatórios") }, { value: "write", label: tr("Edição na Cloudflare") }, { value: "audit", label: tr("Auditoria") }, { value: "activity", label: tr("Atividade dos usuários") }, { value: "cfaudit", label: tr("Audit Cloudflare") },
+          { value: "acesso", label: tr("Acesso") }, { value: "ia", label: tr("IA") }, { value: "alerts", label: tr("Alertas") }, { value: "appearance", label: tr("Aparência dos relatórios") }, { value: "write", label: tr("Edição na Cloudflare") }, { value: "audit", label: tr("Auditoria") }, { value: "activity", label: tr("Atividade dos usuários") }, { value: "cfaudit", label: tr("Audit Cloudflare") },
         ]} />
       </div>
-      {(tab === "hunting" || tab === "dados" || tab === "acesso") && (
+      {(tab === "hunting" || tab === "dados" || tab === "acesso" || tab === "ia") && (
         <LayerCard>
           <LayerCard.Primary className="flex flex-col gap-5">
             {group(tab).map((it) => <Field key={it.key} it={it} locked={tab === "acesso" ? lockAccess : undefined} onSaved={() => setReload((n) => n + 1)} />)}
           </LayerCard.Primary>
         </LayerCard>
       )}
+      {tab === "ia" && <AiSecretsCard secrets={data.aiSecrets} />}
       {tab === "alerts" && <AlertsTab canEdit={data.me.scope === "all"} />}
       {tab === "appearance" && <Appearance canEdit={data.me.scope === "all"} />}
       {tab === "write" && <WriteStatus w={data.write} />}

@@ -3,7 +3,7 @@
 
 import { useEffect, useMemo, useRef, useState } from "react";
 import { Button, Input, Select, Text } from "@cloudflare/kumo";
-import { ArrowsInIcon, ArrowsOutIcon, CornersOutIcon, MagnifyingGlassIcon, MinusSquareIcon, PlusSquareIcon, XIcon } from "@phosphor-icons/react";
+import { ArrowsInIcon, ArrowsOutIcon, CornersOutIcon, MagnifyingGlassIcon, MagnifyingGlassMinusIcon, MagnifyingGlassPlusIcon, MinusSquareIcon, PlusSquareIcon, XIcon } from "@phosphor-icons/react";
 import { actionClass, api, fmtN, qs } from "./lib";
 import { actionColor } from "./charts";
 import { ErrorBanner, Loading, Mono, useApi } from "./ui";
@@ -157,13 +157,21 @@ export function AttackGraph({ zoneId, hours, dark, onInvestigate }: { zoneId: st
   const expandable = (info.kids.size > 0);
   const allExpanded = expandable && [...info.kids.keys()].every((k) => expanded.has(k));
 
-  const onWheel = (e: React.WheelEvent) => {
-    const r = box.current!.getBoundingClientRect();
-    const px = e.clientX - r.left, py = e.clientY - r.top;
+  // Zoom em torno de um ponto da tela (px,py): mantém esse ponto fixo no grafo enquanto a escala muda.
+  const zoomAt = (px: number, py: number, factor: number) => {
     setView((v) => {
-      const k = Math.min(3, Math.max(0.2, v.k * (e.deltaY < 0 ? 1.12 : 1 / 1.12)));
+      const k = Math.min(3, Math.max(0.2, v.k * factor));
       return { k, x: px - ((px - v.x) / v.k) * k, y: py - ((py - v.y) / v.k) * k };
     });
+  };
+  const onWheel = (e: React.WheelEvent) => {
+    const r = box.current!.getBoundingClientRect();
+    zoomAt(e.clientX - r.left, e.clientY - r.top, e.deltaY < 0 ? 1.12 : 1 / 1.12);
+  };
+  // Botões +/- (sem precisar do scroll do mouse, útil em trackpad/touch): zoom centrado na área visível.
+  const zoomButton = (factor: number) => {
+    const r = box.current?.getBoundingClientRect();
+    zoomAt(r ? r.width / 2 : 0, r ? r.height / 2 : 0, factor);
   };
 
   const line = (l: GLink) => {
@@ -187,6 +195,8 @@ export function AttackGraph({ zoneId, hours, dark, onInvestigate }: { zoneId: st
             onClick={() => { fitNext.current = true; setExpanded(new Set(info.kids.keys())); }}>{tr("Expandir tudo")}</Button>
           <Button size="sm" variant="secondary" icon={<MinusSquareIcon />} disabled={expanded.size === 0}
             onClick={() => { fitNext.current = true; setExpanded(new Set()); }}>{tr("Recolher tudo")}</Button>
+          <Button size="sm" variant="secondary" icon={<MagnifyingGlassMinusIcon />} aria-label={tr("Diminuir zoom")} onClick={() => zoomButton(1 / 1.3)} />
+          <Button size="sm" variant="secondary" icon={<MagnifyingGlassPlusIcon />} aria-label={tr("Aumentar zoom")} onClick={() => zoomButton(1.3)} />
           <Button size="sm" variant="secondary" icon={<CornersOutIcon />} onClick={fit}>{tr("Ajustar")}</Button>
           <Button size="sm" variant="secondary" icon={full ? <ArrowsInIcon /> : <ArrowsOutIcon />}
             onClick={() => (document.fullscreenElement ? document.exitFullscreen() : document.getElementById("attack-graph")?.requestFullscreen())}>
@@ -217,12 +227,21 @@ export function AttackGraph({ zoneId, hours, dark, onInvestigate }: { zoneId: st
               <div className="flex h-full items-center justify-center"><Text variant="secondary">{tr("Nenhum evento para montar o grafo neste período e filtro.")}</Text></div>
             ) : (
               <svg className="size-full select-none" role="img" aria-label={tr("Grafo de relacionamento entre ASN, IP, evento e alvo")}>
+                <style>{"@keyframes graph-flow { to { stroke-dashoffset: -24; } }"}</style>
                 <g transform={`translate(${view.x},${view.y}) scale(${view.k})`}>
                   {COLS.map((k, i) => <text key={k} x={COL_X(i)} y={18} className="text-kumo-subtle" fill="currentColor" fontSize={12} fontWeight={600}>{COL_LABEL[k]}</text>)}
                   {vis!.links.map((l) => {
                     const on = !lit || (lit.has(l.source) && lit.has(l.target));
-                    return <path key={`${l.source}>${l.target}`} d={line(l)} fill="none" stroke={dark ? "#94a3b8" : "#64748b"}
-                      strokeWidth={1 + (l.n / maxN) * 7} strokeOpacity={on ? (lit ? 0.75 : 0.32) : 0.05} />;
+                    const d = line(l);
+                    const w = 1 + (l.n / maxN) * 7;
+                    return (
+                      <g key={`${l.source}>${l.target}`}>
+                        <path d={d} fill="none" stroke={dark ? "#94a3b8" : "#64748b"} strokeWidth={w} strokeOpacity={on ? (lit ? 0.75 : 0.32) : 0.05} />
+                        {/* linha pontilhada "escoando" por cima, mesma espessura/opacidade de base — dá a sensação de tráfego fluindo pela ligação */}
+                        {on && <path d={d} fill="none" stroke={dark ? "#e2e8f0" : "#1e293b"} strokeWidth={Math.min(w, 2.5)} strokeOpacity={lit ? 0.8 : 0.45}
+                          strokeDasharray="2 10" strokeLinecap="round" style={{ animation: `graph-flow ${lit ? 1 : 1.8}s linear infinite` }} />}
+                      </g>
+                    );
                   })}
                   {[...lay.nodes.values()].map((n) => {
                     const on = !lit || lit.has(n.id); const c = KIND_COLOR(n.kind, n, dark); const isSel = sel === n.id;
@@ -250,6 +269,11 @@ export function AttackGraph({ zoneId, hours, dark, onInvestigate }: { zoneId: st
               </svg>
             )}
             <div className="pointer-events-none absolute bottom-2 left-3 text-[11px] text-kumo-subtle">{tr("Clique em um nó: expandir/recolher e ver detalhes · roda do mouse: zoom · arraste o fundo: mover")}</div>
+            <div className="absolute bottom-2 right-3 flex flex-col overflow-hidden rounded-md border border-kumo-line bg-kumo-base shadow-sm">
+              <button type="button" aria-label={tr("Aumentar zoom")} className="flex size-7 items-center justify-center text-kumo-default hover:bg-kumo-tint" onClick={() => zoomButton(1.3)}>+</button>
+              <div className="h-px bg-kumo-line" />
+              <button type="button" aria-label={tr("Diminuir zoom")} className="flex size-7 items-center justify-center text-kumo-default hover:bg-kumo-tint" onClick={() => zoomButton(1 / 1.3)}>−</button>
+            </div>
           </div>
 
           <aside className="hidden w-80 shrink-0 flex-col gap-3 overflow-y-auto rounded-lg border border-kumo-line bg-kumo-base p-4 lg:flex">

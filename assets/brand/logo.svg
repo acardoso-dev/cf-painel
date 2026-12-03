@@ -1,0 +1,22 @@
+<svg width="300" height="72" viewBox="0 0 300 72" xmlns="http://www.w3.org/2000/svg" role="img" aria-label="cf-painel">
+  <defs>
+    <linearGradient id="shield-l" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0%" stop-color="#fb923c"/>
+      <stop offset="100%" stop-color="#ea7317"/>
+    </linearGradient>
+  </defs>
+  <g transform="translate(4,4)">
+    <path d="M32 0 L55 9.5 V26 C55 43 45.5 53.5 32 58 C18.5 53.5 9 43 9 26 V9.5 Z"
+          fill="url(#shield-l)" stroke="#9a4a0c" stroke-width="1.2"/>
+    <g stroke="#fff7ed" stroke-width="2" fill="none" opacity="0.9">
+      <path d="M22 21 A14 14 0 0 1 42 21" stroke-linecap="round"/>
+      <path d="M18 16 A20 20 0 0 1 46 16" stroke-linecap="round" opacity="0.55"/>
+    </g>
+    <circle cx="32" cy="24" r="4.4" fill="#18181b"/>
+    <circle cx="32" cy="24" r="2.6" fill="#22c55e"/>
+    <path d="M23 35.5 L29.5 42 L42 28" fill="none" stroke="#18181b" stroke-width="4.2" stroke-linecap="round" stroke-linejoin="round"/>
+    <path d="M23 35.5 L29.5 42 L42 28" fill="none" stroke="#fff7ed" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/>
+  </g>
+  <text x="76" y="39" font-family="-apple-system,Segoe UI,Roboto,Helvetica,Arial,sans-serif" font-size="26" font-weight="700" fill="#18181b">cf-painel</text>
+  <text x="76" y="58" font-family="-apple-system,Segoe UI,Roboto,Helvetica,Arial,sans-serif" font-size="12" letter-spacing="2" fill="#71717a">WAF · DNS · SOC</text>
+</svg>

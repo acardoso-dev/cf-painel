@@ -2438,12 +2438,13 @@ export const EN: Record<string, string> = {
   "Zona liberada": "Zone unblocked",
   "Falha ao liberar": "Failed to unblock",
 
-  // Feeds de ameaça no R2 (em vez de milhares de IOCs no D1)
+  // Feed de ameaça (ThreatFox) no R2 (em vez de IOCs no D1)
   "IOC de feed de ameaça visto: {0}": "Threat-feed IOC seen: {0}",
-  "IP/CIDR, ASN, JA4, user-agent e caminho. Aceita CSV (tipo,valor,nota) ou STIX. Novos eventos geram alerta; o retro-hunt varre os últimos 7 dias dos IOCs manuais e os eventos recentes dos feeds de ameaça. Feeds de ameaça (Spamhaus/ThreatFox) ficam no R2, não aparecem nesta lista — veja o status abaixo.":
-    "IP/CIDR, ASN, JA4, user agent and path. Accepts CSV (type,value,note) or STIX. New events trigger an alert; retro-hunt sweeps the last 7 days for manual IOCs and recent events for threat feeds. Threat feeds (Spamhaus/ThreatFox) live in R2, not in this list — see the status below.",
+  "IP/CIDR, ASN, JA4, user-agent e caminho. Aceita CSV (tipo,valor,nota) ou STIX. Novos eventos geram alerta; o retro-hunt varre os últimos 7 dias dos IOCs manuais e os eventos recentes do feed de ameaça. O feed de ameaça (ThreatFox) fica no R2, não aparece nesta lista — veja o status abaixo.":
+    "IP/CIDR, ASN, JA4, user agent and path. Accepts CSV (type,value,note) or STIX. New events trigger an alert; retro-hunt sweeps the last 7 days for manual IOCs and recent events for the threat feed. The threat feed (ThreatFox) lives in R2, not in this list — see the status below.",
+  "Feed de ameaça (ThreatFox)": "Threat feed (ThreatFox)",
   "Os feeds baixam normalmente, mas o resultado não fica disponível para checagem — descomente [[r2_buckets]] no wrangler.toml e faça o deploy.":
-    "Feeds still download normally, but the result isn't available for checking — uncomment [[r2_buckets]] in wrangler.toml and deploy.",
+    "The feed still downloads normally, but the result isn't available for checking — uncomment [[r2_buckets]] in wrangler.toml and deploy.",
   "R2 (REPORTS) não configurado": "R2 (REPORTS) not configured",
   "R2 (REPORTS) não configurado: feed baixado mas não fica disponível para checagem.": "R2 (REPORTS) not configured: feed downloaded but not available for checking.",
 

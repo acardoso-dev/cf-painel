@@ -123,9 +123,9 @@ export function requireAnalyst(p: Principal) {
 
 /**
  * M2: no máximo uma ação manual pesada (sincronizar/correlacionar) a cada N minutos por usuário.
- * `kind` isola o cooldown por ação — ações com minutos diferentes (ex.: sync-feeds, 60 min, por causa
- * do limite da Spamhaus) não podem compartilhar a trava com o Retro-hunt/teste de fumaça (5 min),
- * senão uma bloquearia a outra por muito mais tempo do que o esperado.
+ * `kind` isola o cooldown por ação — ações com minutos diferentes (ex.: sync-feeds, 60 min, pra não
+ * bater a API do ThreatFox a cada clique) não podem compartilhar a trava com o Retro-hunt/teste de
+ * fumaça (5 min), senão uma bloquearia a outra por muito mais tempo do que o esperado.
  */
 export async function manualRateLimit(env: Env, p: Principal, minutes = 5, kind = "manual") {
   const id = `user:${p.email.toLowerCase()}`;

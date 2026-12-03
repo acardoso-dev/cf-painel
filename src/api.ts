@@ -273,14 +273,14 @@ async function route(req: Request, env: Env, ctx: ExecutionContext, who: Princip
       if (!allZones) throw new Forbidden(tr("A watchlist de IOCs é global: exige acesso a todas as zonas."));
       if (req.method === "GET") return json({ items: await listIocs(env), feeds: await threatFeedsStatus(env) });
       if (req.method === "POST" && parts[2] === "import") { const b = await readJson(); return json(await addIocs(env, who.email, parseIocText(String(b.text || "")), /stix|pattern/.test(String(b.text || "")) ? "stix" : "csv")); }
-      // Feeds de ameaça (Spamhaus/ThreatFox) não ficam mais no D1 — retroHunt cobre só os IOCs manuais;
-      // runFeedIocChecks cobre os feeds, mas desde a última checagem (não os 7 dias do retroHunt).
+      // O feed de ameaça (ThreatFox) não fica mais no D1 — retroHunt cobre só os IOCs manuais;
+      // runFeedIocChecks cobre o feed, mas desde a última checagem (não os 7 dias do retroHunt).
       if (req.method === "POST" && parts[2] === "hunt") {
         await manualRateLimit(env, who);
         const [manual, feeds] = await Promise.all([retroHunt(env, allowed), runFeedIocChecks(env)]);
         return json({ ...manual, feedAlerts: feeds });
       }
-      // Spamhaus pede no máximo 1 download automático/hora: 60 min de rate-limit mesmo no botão manual.
+      // 60 min de rate-limit mesmo no botão manual, pra não bater a API do ThreatFox a cada clique.
       if (req.method === "POST" && parts[2] === "sync-feeds") { await manualRateLimit(env, who, 60, "manual-feeds"); return json(await syncThreatFeeds(env)); }
       if (req.method === "POST") { const b = await readJson(); return json(await addIocs(env, who.email, [{ type: String(b.type), value: String(b.value), note: b.note }], "manual")); }
       if (req.method === "DELETE" && Number(parts[2]) > 0) { await deleteIoc(env, Number(parts[2])); return json({ ok: true }); }

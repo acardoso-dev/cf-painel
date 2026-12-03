@@ -143,7 +143,7 @@ function SimulatorTool({ zoneId }: { zoneId: string }) {
 // ------------------------------------------------------------------ IOCs
 interface Ioc { id: number; type: string; value: string; note: string | null; source: string; created_at: string; created_by: string; hits: number; last_hit: string | null }
 interface FeedStatus { synced: boolean; label: string; lastRun?: string; lastError?: string | null; fetched?: number; added?: number }
-interface FeedsStatus { "spamhaus-drop": FeedStatus; "spamhaus-asn": FeedStatus; threatfox: FeedStatus; threatfoxConfigured: boolean }
+interface FeedsStatus { "spamhaus-drop": FeedStatus; "spamhaus-asn": FeedStatus; threatfox: FeedStatus; threatfoxConfigured: boolean; r2Configured: boolean }
 
 const SOURCE_LABEL: Record<string, string> = { manual: tr("Manual"), csv: "CSV", stix: "STIX", "spamhaus-drop": "Spamhaus DROP", "spamhaus-asn": "Spamhaus ASN-DROP", threatfox: "ThreatFox" };
 
@@ -166,7 +166,7 @@ function Iocs() {
   };
   const feeds = data?.feeds;
   return (
-    <Section title={tr("Watchlist de IOCs")} description={tr("IP/CIDR, ASN, JA4, user-agent e caminho. Aceita CSV (tipo,valor,nota) ou STIX. Novos eventos geram alerta e o retro-hunt varre os últimos 7 dias.")}
+    <Section title={tr("Watchlist de IOCs")} description={tr("IP/CIDR, ASN, JA4, user-agent e caminho. Aceita CSV (tipo,valor,nota) ou STIX. Novos eventos geram alerta; o retro-hunt varre os últimos 7 dias dos IOCs manuais e os eventos recentes dos feeds de ameaça. Feeds de ameaça (Spamhaus/ThreatFox) ficam no R2, não aparecem nesta lista — veja o status abaixo.")}
       right={analyst ? (
         <div className="flex gap-2">
           <Button size="sm" variant="secondary" loading={busy} onClick={() => act(() => post("/api/soc/iocs/sync-feeds"), tr("Feeds sincronizados"))}>{tr("Sincronizar feeds")}</Button>
@@ -175,6 +175,10 @@ function Iocs() {
       ) : undefined}>
       {loading ? <Loading /> : error ? (/403|todas as zonas/.test(error) ? <PlanNotice d={{ available: false, reason: "config", message: error }} /> : <ErrorBanner message={error} />) : (
         <div className="flex flex-col gap-3">
+          {feeds && !feeds.r2Configured && (
+            <Banner variant="secondary" title={tr("R2 (REPORTS) não configurado")}
+              description={tr("Os feeds baixam normalmente, mas o resultado não fica disponível para checagem — descomente [[r2_buckets]] no wrangler.toml e faça o deploy.")} />
+          )}
           {feeds && (
             <Banner variant="default" icon={<InfoIcon />} title={tr("Feeds de ameaça (Spamhaus DROP/ASN-DROP + ThreatFox)")}
               description={<div className="flex flex-col gap-0.5">

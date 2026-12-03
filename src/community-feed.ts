@@ -10,11 +10,20 @@
 //    comunidade. Precisa de uma Auth-Key gratuita (criada em https://auth.abuse.ch/); sem a chave
 //    (env.THREATFOX_API_KEY), essa parte do sync é pulada sem erro.
 //
-// Nada disso toca no mecanismo de criação de regras do WAF (src/write.ts) — os IOCs só alimentam a
-// Watchlist (src/soc.ts), com os mesmos hits/alertas/retro-hunt de qualquer outro IOC.
+// Esses feeds somam milhares de entradas (hoje: ~1.850 faixas de IP + ~480 ASNs), e são genéricos —
+// não mudam por zona nem por evento. Gravá-los no D1 (como IOCs normais, um por linha) fazia a
+// checagem horária (runFeedIocChecks, mais abaixo) e a listagem da watchlist lerem milhares de linhas
+// por execução, consumindo boa parte da cota diária de leitura do D1 sem precisar. Em vez disso, cada
+// feed vira um JSON no R2 (bucket REPORTS, reaproveitado — nenhum bucket novo), e a checagem lê os
+// eventos recentes UMA vez (consulta já indexada por zona+data) e compara em memória contra o JSON.
+// Sem R2 configurado, os feeds continuam sincronizando (o download e o parse são o mesmo), só que o
+// resultado não fica disponível para checagem — a tela de Saúde/IOCs mostra isso no status do feed.
+//
+// IOCs cadastrados manualmente (ou via CSV/STIX) continuam no D1 normalmente — ver src/soc.ts.
 import type { Env } from "./env";
 import { tr } from "./i18n";
-import { addIocs } from "./soc";
+import { notify } from "./alerts";
+import { ip4 } from "./decoder";
 
 const SPAMHAUS_DROP_URLS = ["https://www.spamhaus.org/drop/drop_v4.json", "https://www.spamhaus.org/drop/drop_v6.json"];
 const SPAMHAUS_ASN_URL = "https://www.spamhaus.org/drop/asndrop.json";
@@ -26,6 +35,20 @@ export const FEED_LABELS: Record<string, string> = {
   "spamhaus-asn": "Spamhaus ASN-DROP",
   threatfox: "ThreatFox (abuse.ch)",
 };
+
+const FEED_R2_KEYS: Record<string, string> = {
+  "spamhaus-drop": "feeds/spamhaus-drop.json",
+  "spamhaus-asn": "feeds/spamhaus-asn.json",
+  threatfox: "feeds/threatfox.json",
+};
+
+const inList = (ids: string[]) => ids.map(() => "?").join(",") || "''";
+/** SQLite aceita até 999 parâmetros por consulta; fatia listas grandes (ASN-DROP, ThreatFox) com folga. */
+function chunks<T>(arr: T[], size: number): T[][] {
+  const out: T[][] = [];
+  for (let i = 0; i < arr.length; i += size) out.push(arr.slice(i, i + size));
+  return out;
+}
 
 // ---------------------------------------------------------------- parsing (puro, testável sem rede)
 interface SpamhausDropRow { cidr: string; sblid: string; rir: string | null }
@@ -97,17 +120,31 @@ async function readStatus(env: Env, kind: string) {
 
 export async function threatFeedsStatus(env: Env) {
   const [drop, asn, tf] = await Promise.all([readStatus(env, "spamhaus-drop"), readStatus(env, "spamhaus-asn"), readStatus(env, "threatfox")]);
-  return { "spamhaus-drop": drop, "spamhaus-asn": asn, threatfox: tf, threatfoxConfigured: !!env.THREATFOX_API_KEY };
+  return { "spamhaus-drop": drop, "spamhaus-asn": asn, threatfox: tf, threatfoxConfigured: !!env.THREATFOX_API_KEY, r2Configured: !!env.REPORTS };
 }
 
-// ---------------------------------------------------------------- sync (rede + ingestão)
-async function ingestBatches(env: Env, items: { type: string; value: string; note: string }[], source: string) {
-  let added = 0, skipped = 0;
-  for (let i = 0; i < items.length; i += 500) {
-    const r = await addIocs(env, "threat-feed", items.slice(i, i + 500), source);
-    added += r.added; skipped += r.skipped;
+/**
+ * Antes dessa mudança, cada feed virava IOCs normais no D1 (milhares de linhas). Se a conta ainda tem
+ * essas linhas de uma sincronização anterior, remove — ficam só no R2 a partir de agora. Idempotente
+ * (sem linhas, é um DELETE vazio); roda sempre no início de syncThreatFeeds.
+ */
+async function purgeLegacyFeedIocs(env: Env) {
+  const sources = Object.keys(FEED_LABELS);
+  const ids = (await env.DB.prepare(`SELECT id FROM iocs WHERE source IN (${inList(sources)})`).bind(...sources).all<{ id: number }>()).results.map((r) => r.id);
+  if (!ids.length) return;
+  for (const c of chunks(ids, 400)) {
+    await env.DB.batch([
+      env.DB.prepare(`DELETE FROM ioc_hits WHERE ioc_id IN (${inList(c.map(String))})`).bind(...c),
+      env.DB.prepare(`DELETE FROM iocs WHERE id IN (${inList(c.map(String))})`).bind(...c),
+    ]);
   }
-  return { added, skipped };
+}
+
+// ---------------------------------------------------------------- sync (rede + R2)
+async function writeFeedR2(env: Env, kind: string, payload: unknown): Promise<boolean> {
+  if (!env.REPORTS) return false;
+  await env.REPORTS.put(FEED_R2_KEYS[kind], JSON.stringify(payload), { httpMetadata: { contentType: "application/json" } });
+  return true;
 }
 
 async function syncSpamhausDrop(env: Env) {
@@ -119,10 +156,10 @@ async function syncSpamhausDrop(env: Env) {
       rows.push(...parseSpamhausDrop(await res.text()));
     }
     if (!rows.length) throw new Error(tr("A lista veio vazia ou num formato inesperado."));
-    const items = rows.map((r) => ({ type: "ip", value: r.cidr, note: `Spamhaus DROP (${r.sblid}${r.rir ? `, ${r.rir}` : ""})` }));
-    const { added } = await ingestBatches(env, items, "spamhaus-drop");
-    await recordSync(env, "spamhaus-drop", true, null, rows.length, added);
-    return { ok: true as const, fetched: rows.length, added };
+    const items = rows.map((r) => ({ cidr: r.cidr, note: `Spamhaus DROP (${r.sblid}${r.rir ? `, ${r.rir}` : ""})` }));
+    const saved = await writeFeedR2(env, "spamhaus-drop", items);
+    await recordSync(env, "spamhaus-drop", true, saved ? null : tr("R2 (REPORTS) não configurado: feed baixado mas não fica disponível para checagem."), rows.length, saved ? rows.length : 0);
+    return { ok: true as const, fetched: rows.length, added: saved ? rows.length : 0 };
   } catch (e) {
     const msg = (e as Error).message;
     await recordSync(env, "spamhaus-drop", false, msg);
@@ -136,10 +173,10 @@ async function syncSpamhausAsn(env: Env) {
     if (!res.ok) throw new Error(`HTTP ${res.status}`);
     const rows = parseSpamhausAsn(await res.text());
     if (!rows.length) throw new Error(tr("A lista veio vazia ou num formato inesperado."));
-    const items = rows.map((r) => ({ type: "asn", value: String(r.asn), note: `Spamhaus ASN-DROP: ${r.asname} (${r.cc}, ${r.rir})` }));
-    const { added } = await ingestBatches(env, items, "spamhaus-asn");
-    await recordSync(env, "spamhaus-asn", true, null, rows.length, added);
-    return { ok: true as const, fetched: rows.length, added };
+    const items = rows.map((r) => ({ asn: String(r.asn), note: `Spamhaus ASN-DROP: ${r.asname} (${r.cc}, ${r.rir})` }));
+    const saved = await writeFeedR2(env, "spamhaus-asn", items);
+    await recordSync(env, "spamhaus-asn", true, saved ? null : tr("R2 (REPORTS) não configurado: feed baixado mas não fica disponível para checagem."), rows.length, saved ? rows.length : 0);
+    return { ok: true as const, fetched: rows.length, added: saved ? rows.length : 0 };
   } catch (e) {
     const msg = (e as Error).message;
     await recordSync(env, "spamhaus-asn", false, msg);
@@ -159,10 +196,10 @@ async function syncThreatFox(env: Env) {
     const body = (await res.json()) as { query_status: string; data?: unknown[] };
     if (body.query_status !== "ok") throw new Error(`query_status: ${body.query_status}`);
     const iocs = parseThreatFoxIps(body.data ?? []);
-    const items = iocs.map((r) => ({ type: "ip", value: r.ip, note: `ThreatFox: ${r.malware} (${r.threatType}, confiança ${r.confidence})` }));
-    const { added } = await ingestBatches(env, items, "threatfox");
-    await recordSync(env, "threatfox", true, null, iocs.length, added);
-    return { ok: true as const, fetched: iocs.length, added };
+    const items = iocs.map((r) => ({ ip: r.ip, note: `ThreatFox: ${r.malware} (${r.threatType}, confiança ${r.confidence})` }));
+    const saved = await writeFeedR2(env, "threatfox", items);
+    await recordSync(env, "threatfox", true, saved ? null : tr("R2 (REPORTS) não configurado: feed baixado mas não fica disponível para checagem."), iocs.length, saved ? iocs.length : 0);
+    return { ok: true as const, fetched: iocs.length, added: saved ? iocs.length : 0 };
   } catch (e) {
     const msg = (e as Error).message;
     await recordSync(env, "threatfox", false, msg);
@@ -171,6 +208,127 @@ async function syncThreatFox(env: Env) {
 }
 
 export async function syncThreatFeeds(env: Env) {
+  await purgeLegacyFeedIocs(env).catch((e) => console.error("purgeLegacyFeedIocs:", (e as Error).message));
   const [drop, asn, tf] = await Promise.all([syncSpamhausDrop(env), syncSpamhausAsn(env), syncThreatFox(env)]);
   return { "spamhaus-drop": drop, "spamhaus-asn": asn, threatfox: tf };
+}
+
+// ---------------------------------------------------------------- checagem (eventos x feeds, em memória)
+interface FeedData {
+  /** Faixas de IP (só IPv4 — o parse de IPv6 falha em ip4() e a entrada é ignorada), ordenadas por início, para busca binária. */
+  cidrs: { lo: number; hi: number; note: string }[];
+  asns: Map<string, string>;
+  ips: Map<string, string>;
+}
+
+async function readFeedR2<T>(env: Env, kind: string): Promise<T[]> {
+  if (!env.REPORTS) return [];
+  const obj = await env.REPORTS.get(FEED_R2_KEYS[kind]).catch(() => null);
+  if (!obj) return [];
+  try { return JSON.parse(await obj.text()) as T[]; } catch { return []; }
+}
+
+async function loadFeedData(env: Env): Promise<FeedData> {
+  const [dropRows, asnRows, tfRows] = await Promise.all([
+    readFeedR2<{ cidr: string; note: string }>(env, "spamhaus-drop"),
+    readFeedR2<{ asn: string; note: string }>(env, "spamhaus-asn"),
+    readFeedR2<{ ip: string; note: string }>(env, "threatfox"),
+  ]);
+  return { cidrs: buildCidrIndex(dropRows), asns: new Map(asnRows.map((r) => [r.asn, r.note])), ips: new Map(tfRows.map((r) => [r.ip, r.note])) };
+}
+
+/**
+ * Converte CIDRs em faixas numéricas [lo,hi] ordenadas por lo, para busca binária (findCidr). IPv6 (ou
+ * entrada malformada) é ignorado — ip4() só entende IPv4. Assume faixas que não se sobrepõem (é como o
+ * Spamhaus DROP publica); com sobreposição, um ip coberto só por uma faixa de lo menor pode não ser achado.
+ */
+export function buildCidrIndex(rows: { cidr: string; note: string }[]): FeedData["cidrs"] {
+  const cidrs: FeedData["cidrs"] = [];
+  for (const r of rows) {
+    const [a, bits] = r.cidr.split("/");
+    const n = ip4(a);
+    if (n === null) continue;
+    const b = bits === undefined ? 32 : Number(bits);
+    if (!Number.isInteger(b) || b < 0 || b > 32) continue;
+    const mask = b === 0 ? 0 : (0xffffffff << (32 - b)) >>> 0;
+    const lo = (n & mask) >>> 0;
+    cidrs.push({ lo, hi: (lo | (~mask >>> 0)) >>> 0, note: r.note });
+  }
+  return cidrs.sort((x, y) => x.lo - y.lo);
+}
+
+/** Busca binária: índice da última faixa com lo <= ip, ou -1. Chamador confirma hi >= ip. */
+export function findCidr(cidrs: FeedData["cidrs"], ipNum: number): { note: string } | null {
+  let lo = 0, hi = cidrs.length - 1, ans = -1;
+  while (lo <= hi) {
+    const mid = (lo + hi) >> 1;
+    if (cidrs[mid].lo <= ipNum) { ans = mid; lo = mid + 1; } else hi = mid - 1;
+  }
+  // A faixa achada (maior lo <= ip) é a única candidata, mas faixas não se sobrepõem aqui por fonte
+  // única; confere hi para garantir que o ip realmente cai dentro dela.
+  if (ans >= 0 && cidrs[ans].hi >= ipNum) return { note: cidrs[ans].note };
+  return null;
+}
+
+/**
+ * Cron (janela 30-39 min, 1x/hora): compara os eventos recentes de todas as zonas contra os três feeds,
+ * carregados do R2 (loadFeedData) em vez de consultados um a um no D1 — por isso são só 3-4 consultas
+ * aqui, não uma por IOC. zph monta o IN (?,?,...) de zone_id para usar o índice (zone_id, datetime).
+ */
+export async function runFeedIocChecks(env: Env) {
+  const feed = await loadFeedData(env);
+  if (!feed.cidrs.length && !feed.asns.size && !feed.ips.size) return 0;
+  const key = "feed_ioc.last_check";
+  const prev = (await env.DB.prepare("SELECT value FROM detect_state WHERE key = ?").bind(key).first<{ value: string }>())?.value
+    ?? new Date(Date.now() - 3600_000).toISOString();
+  const zs = (await env.DB.prepare("SELECT id FROM zones").all<{ id: string }>()).results.map((z) => z.id);
+  if (!zs.length) return 0;
+  const zph = inList(zs);
+  const now = new Date().toISOString();
+  const hits: { kind: string; value: string; note: string; n: number; host: string | null }[] = [];
+
+  if (feed.asns.size) {
+    const asnList = [...feed.asns.keys()];
+    for (const c of chunks(asnList, 400)) {
+      const rows = (await env.DB.prepare(
+        `SELECT client_asn AS asn, COUNT(*) AS n, MAX(host) AS host FROM security_events
+          WHERE zone_id IN (${zph}) AND datetime > ? AND client_asn IN (${inList(c)}) GROUP BY client_asn`,
+      ).bind(...zs, prev, ...c).all<{ asn: string; n: number; host: string | null }>()).results;
+      for (const r of rows) hits.push({ kind: "asn", value: r.asn, note: feed.asns.get(r.asn) ?? "", n: r.n, host: r.host });
+    }
+  }
+  if (feed.ips.size) {
+    const ipList = [...feed.ips.keys()];
+    for (const c of chunks(ipList, 400)) {
+      const rows = (await env.DB.prepare(
+        `SELECT client_ip AS ip, COUNT(*) AS n, MAX(host) AS host FROM security_events
+          WHERE zone_id IN (${zph}) AND datetime > ? AND client_ip IN (${inList(c)}) GROUP BY client_ip`,
+      ).bind(...zs, prev, ...c).all<{ ip: string; n: number; host: string | null }>()).results;
+      for (const r of rows) hits.push({ kind: "ip", value: r.ip, note: feed.ips.get(r.ip) ?? "", n: r.n, host: r.host });
+    }
+  }
+  if (feed.cidrs.length) {
+    // Só os IPs distintos vistos na janela — tipicamente dezenas, nunca milhares — e compara cada um
+    // em memória (busca binária) contra as faixas do feed, sem um SELECT por faixa.
+    const distinct = (await env.DB.prepare(
+      `SELECT DISTINCT client_ip AS ip FROM security_events WHERE zone_id IN (${zph}) AND datetime > ? AND client_ip IS NOT NULL LIMIT 5000`,
+    ).bind(...zs, prev).all<{ ip: string }>()).results;
+    for (const { ip } of distinct) {
+      const n = ip4(ip);
+      if (n === null) continue;
+      const m = findCidr(feed.cidrs, n);
+      if (m) hits.push({ kind: "cidr", value: ip, note: m.note, n: 1, host: null });
+    }
+  }
+
+  let sent = 0;
+  for (const h of hits) {
+    if (sent >= 5) break;
+    await notify(env, { type: "incident", dedupe: `feedioc:${h.kind}:${h.value}:${now.slice(0, 13)}`, dedupeHours: 6,
+      title: tr("IOC de feed de ameaça visto: {0}", [h.value.slice(0, 80)]),
+      lines: [[tr("Tipo"), h.kind], [tr("Eventos"), String(h.n)], [tr("Host"), h.host || "—"], [tr("Nota"), h.note || "—"]] });
+    sent++;
+  }
+  await env.DB.prepare("INSERT INTO detect_state (key,value,updated_at) VALUES (?,?,?) ON CONFLICT(key) DO UPDATE SET value=excluded.value, updated_at=excluded.updated_at").bind(key, now, now).run();
+  return sent;
 }

@@ -9,7 +9,7 @@
 //    em 85%+, pausa a gravação de eventos até 00:00 UTC.
 
 import { type Env, nowIso } from "./env";
-import { classify, MITIGATION_ACTIONS, THREAT_MASK, type Signals } from "./hunting";
+import { BLOCK_ACTIONS, classify, MITIGATION_ACTIONS, THREAT_MASK, type Signals } from "./hunting";
 import {
   getAll, getOne, graphql,
   type Zone, type DnsRecord, type RulesetMeta, type Rule, type IpAccessRule, type ZoneSetting,
@@ -17,6 +17,8 @@ import {
 import { BudgetExceeded, getBudget, type Budget, type Meter, today } from "./usage";
 import { dnsKey, dnsSummary, iarSummary, oldItems, recordDrift, ruleKey, ruleSummary, settingSummary, type Items, type Section } from "./drift";
 import { tr } from "./i18n";
+import { GRAPH_SUSP_MASK } from "./api-viz";
+import { aggregateEvents, writeRollup, type RollupEvent } from "./eventRollup";
 
 // Lotes maiores = menos subrequests (cada batch conta 1 dos 50 permitidos por invocação no plano gratuito).
 const BATCH = 250;
@@ -405,6 +407,7 @@ async function syncZoneEvents(
 
     const stmts: D1PreparedStatement[] = [...extra.splice(0)];
     const perDay = new Map<string, number>();
+    const rollupEvents: RollupEvent[] = [];
     let kept = 0;
     for (const e of rows) {
       const c = classify(e.clientRequestPath, e.clientRequestQuery, e.userAgent, signalsOf(e));
@@ -417,11 +420,25 @@ async function syncZoneEvents(
       const day = String(e.datetime).slice(0, 10);
       perDay.set(day, (perDay.get(day) || 0) + 1);
       kept++;
+      // Alimenta o rollup do grafo de ataque (eventRollup.ts) com o mesmo evento que acabou de ir pro
+      // D1 — mesma classificação (c.flags), sem reler nada: é a mesma linha, só desviada pro R2 também.
+      if (e.clientIP) rollupEvents.push({
+        datetime: e.datetime, ip: e.clientIP, asn: e.clientAsn != null ? String(e.clientAsn) : null,
+        asnDesc: e.clientASNDescription || null, country: e.clientCountryName ?? null, action: e.action ?? null,
+        source: e.source ?? null, ruleId: e.ruleId ?? null, ruleDesc: e.description || null,
+        host: e.clientRequestHTTPHost ?? null, path: e.clientRequestPath ?? null,
+        blocked: BLOCK_ACTIONS.includes(e.action), suspicious: (c.flags & GRAPH_SUSP_MASK) > 0,
+      });
     }
     for (const [day, n] of perDay) {
       stmts.push(db.prepare(
         "INSERT INTO ingest_daily (zone_id, day, events) VALUES (?,?,?) ON CONFLICT(zone_id, day) DO UPDATE SET events = events + excluded.events",
       ).bind(zoneId, day, n));
+    }
+    // Melhor esforço: nunca atrasa nem derruba a ingestão (writeRollup engole os próprios erros), e só
+    // roda com folga de subrequest sobrando (R2 não passa pelo medidor de D1/GraphQL deste arquivo).
+    if (rollupEvents.length && (!m || m.left() > 4)) {
+      await writeRollup(env, zoneId, aggregateEvents(rollupEvents)).catch(() => null);
     }
 
     const full = rows.length >= pageSize;

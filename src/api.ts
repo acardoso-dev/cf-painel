@@ -6,6 +6,7 @@ import type { Env } from "./env";
 import { allowedZoneIds, cacheScope, canSeeZone, Forbidden, manualRateLimit, requireAnalyst, type Principal } from "./authz";
 import { syncAllConfig, syncAllEvents, syncOneZone } from "./sync";
 import { targetsReport } from "./targets";
+import { zoneCoverage } from "./coverage";
 import { actionsReport, healthReport, huntingReport, ipReport, trafficReport } from "./api-hunting";
 import { QueryError, deleteSaved, explore, exploreCsv, exploreOpts, listSaved, saveQuery, schemaInfo } from "./explorer";
 import { getBudget, guardReport, withCache } from "./usage";
@@ -27,7 +28,7 @@ import { addTrusted, deleteTrusted, importTrusted, listTrusted, trustedCsv, upda
 import { activityCsv, activityRows, activityUsers, logActivity } from "./activity";
 import { aiUsage } from "./aiguard";
 import { decodeAll } from "./decoder";
-import { accessLogins, aiSummary, anomalies, baselineAnomalies, pageShield, probeHistory, runProbes, wafCoverage } from "./detect";
+import { accessLogins, aiChat, aiSummary, anomalies, baselineAnomalies, pageShield, probeHistory, runProbes, wafCoverage } from "./detect";
 import { buildIncidentPdf, listIncidentFiles, snapshotEvidence } from "./respond";
 import { tr, getLang } from "./i18n";
 import { isImportedZone } from "./imported";
@@ -219,12 +220,18 @@ async function route(req: Request, env: Env, ctx: ExecutionContext, who: Princip
   }
 
   // Incidentes
-  if (parts[0] === "incidents") {
+  if (parts[0] === "incidents" || parts[0] === "incidents.csv") {
     const readBody = async () => {
       const t = await req.text();
       if (t.length > 20_000) throw Object.assign(new Error("corpo grande demais"), { status: 413 });
       try { return JSON.parse(t || "{}"); } catch { return {}; }
     };
+    if (parts[0] === "incidents.csv" && req.method === "GET") {
+      const rows = (await listIncidents(env, url.searchParams)).filter((r: { zone_id: string }) => canSeeZone(allowed, r.zone_id));
+      const cols = ["id", "zone_name", "kind", "title", "severity", "status", "classification", "assigned_to", "first_seen", "last_seen", "events", "not_mitigated", "exposed"] as const;
+      const body = toCsv(cols, rows.map((r: any) => ({ ...r, ips: undefined, hosts: undefined, techniques: Array.isArray(r.techniques) ? r.techniques.join(";") : r.techniques })));
+      return new Response(body, { headers: { "Content-Type": "text/csv; charset=utf-8", "Content-Disposition": 'attachment; filename="incidentes.csv"', "Cache-Control": "private, no-store", "X-Content-Type-Options": "nosniff" } });
+    }
     if (parts.length === 1 && req.method === "GET") {
       const rows = await listIncidents(env, url.searchParams);
       return json(rows.filter((r: { zone_id: string }) => canSeeZone(allowed, r.zone_id)));
@@ -234,6 +241,26 @@ async function route(req: Request, env: Env, ctx: ExecutionContext, who: Princip
       if (!allZones) throw new Forbidden(tr("Correlação manual exige acesso a todas as zonas."));
       await manualRateLimit(env, who);
       return json({ ok: true, result: await correlateAll(env, env.METER) });
+    }
+    if (parts[1] === "bulk" && req.method === "PATCH") {
+      requireAnalyst(who);
+      const b = await readBody();
+      const ids = [...new Set((Array.isArray(b.ids) ? b.ids : []).map((x: unknown) => Number(x)).filter((n: number) => Number.isInteger(n) && n > 0))] as number[];
+      if (!ids.length) return json({ error: tr("informe ao menos um incidente") }, 400);
+      if (ids.length > 100) return json({ error: tr("no máximo 100 incidentes por vez") }, 400);
+      const patchBody: Record<string, unknown> = {};
+      if (b.status !== undefined) patchBody.status = b.status;
+      if (b.classification !== undefined) patchBody.classification = b.classification;
+      if (!Object.keys(patchBody).length) return json({ error: tr("nada para alterar") }, 400);
+      let changed = 0; const denied: number[] = [];
+      for (const iid of ids) {
+        const o = await db.prepare("SELECT zone_id FROM incidents WHERE id = ?").bind(iid).first<{ zone_id: string }>();
+        if (!o || !canSeeZone(allowed, o.zone_id)) { denied.push(iid); continue; }
+        const r = await updateIncident(env, iid, who.email, patchBody);
+        const rb = await r.clone().json().catch(() => null) as { changed?: boolean } | null;
+        if (rb?.changed) changed++;
+      }
+      return json({ ok: true, changed, denied, total: ids.length });
     }
     const id = Number(parts[1]);
     if (!Number.isInteger(id) || id <= 0) return json({ error: tr("id inválido") }, 400);
@@ -298,6 +325,16 @@ async function route(req: Request, env: Env, ctx: ExecutionContext, who: Princip
       if (!o || !canSeeZone(allowed, o.zone_id)) return json({ error: tr("incidente não encontrado") }, 404);
       const d = await incidentDetail(env, id);
       return json(await aiSummary(env, incidentAiPrompt(d), who.email));
+    }
+    if (sub === "chat" && req.method === "POST") {
+      const b = await readJson();
+      const id = Number(b.incident_id);
+      const o = await db.prepare("SELECT zone_id FROM incidents WHERE id = ?").bind(id).first<{ zone_id: string }>();
+      if (!o || !canSeeZone(allowed, o.zone_id)) return json({ error: tr("incidente não encontrado") }, 404);
+      const history = (Array.isArray(b.messages) ? b.messages : []).slice(-20)
+        .map((m: any) => ({ role: m.role === "assistant" ? "assistant" : "user", text: String(m.text || "") }));
+      const d = await incidentDetail(env, id);
+      return json(await aiChat(env, incidentAiPrompt(d), history, who.email));
     }
     if (sub === "playbook" && Number(parts[2]) > 0) {
       const id = Number(parts[2]);
@@ -663,6 +700,9 @@ async function route(req: Request, env: Env, ctx: ExecutionContext, who: Princip
     case "targets":
       await guardReport(env, env.DB, [zoneId], clampInt(p.get("hours"), 24, 1, 24 * 365), 4);
       return json(await targetsReport(env, zoneId, clampInt(p.get("hours"), 24, 1, 24 * 365)));
+    case "coverage":
+      await guardReport(env, env.DB, [zoneId], clampInt(p.get("hours"), 24, 1, 24 * 90), 2);
+      return json(await zoneCoverage(env, zoneId, clampInt(p.get("hours"), 24, 1, 24 * 90)));
     case "traffic":
       return json(await trafficReport(env, zoneId, clampInt(p.get("hours"), 24, 1, 24 * 365)));
     case "dns": {

@@ -108,13 +108,22 @@ export async function runIocChecks(env: Env) {
   const key = "ioc.last_check";
   const prev = (await env.DB.prepare("SELECT value FROM detect_state WHERE key = ?").bind(key).first<{ value: string }>())?.value
     ?? new Date(Date.now() - 3600_000).toISOString();
-  const iocs = (await env.DB.prepare("SELECT * FROM iocs LIMIT 200").all<any>()).results;
+  // Exclui CIDR de IP já na consulta (o loop os pula de qualquer forma — ver abaixo) para não gastar
+  // uma vaga do LIMIT 200 com um IOC que não vai ser checado; feeds como o Spamhaus DROP importam
+  // milhares de faixas de CIDR, então sem isso o orçamento horário acaba todo neles.
+  const iocs = (await env.DB.prepare("SELECT * FROM iocs WHERE NOT (type = 'ip' AND instr(value, '/') > 0) ORDER BY created_at DESC LIMIT 200").all<any>()).results;
+  // Sem filtro de zona a consulta não usa idx_ev_zone_dt e vira varredura completa de security_events a
+  // cada IOC, a cada hora — cara mesmo com poucos IOCs. Com zone_id IN (...) o índice (zone_id, datetime)
+  // é usado normalmente (como já faz o retroHunt), e sobra só o filtro final por IOC num conjunto bem menor.
+  const zs = (await env.DB.prepare("SELECT id FROM zones").all<{ id: string }>()).results.map((z) => z.id);
+  const zph = inList(zs);
   const now = new Date().toISOString();
   let sent = 0;
+  if (!zs.length) return sent;
   for (const i of iocs) {
     const col = i.type === "ip" ? "client_ip = ?" : i.type === "asn" ? "client_asn = ?" : i.type === "ja4" ? "ja4 = ?" : i.type === "ua" ? "instr(lower(user_agent), lower(?)) > 0" : "instr(lower(path), lower(?)) > 0";
     if (i.type === "ip" && i.value.includes("/")) continue;
-    const r = await env.DB.prepare(`SELECT COUNT(*) AS n, MAX(host) AS host FROM security_events WHERE datetime > ? AND ${col}`).bind(prev, i.value).first<any>();
+    const r = await env.DB.prepare(`SELECT COUNT(*) AS n, MAX(host) AS host FROM security_events WHERE zone_id IN (${zph}) AND datetime > ? AND ${col}`).bind(...zs, prev, i.value).first<any>();
     if (r?.n > 0 && sent < 5) {
       await notify(env, { type: "incident", dedupe: `ioc:${i.id}:${now.slice(0, 13)}`, dedupeHours: 6,
         title: tr("IOC da watchlist visto: {0}", [i.value.slice(0, 80)]),

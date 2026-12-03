@@ -6,7 +6,7 @@ import { runAlertChecks, loadAlertCfg } from "./alerts";
 import { runNocChecks } from "./noc";
 import { runCfAuditChecks } from "./cfaudit";
 import { scanAllZones } from "./exposure";
-import { syncThreatFeeds } from "./community-feed";
+import { runFeedIocChecks, syncThreatFeeds } from "./community-feed";
 import type { Env } from "./env";
 import { accessToken, verifyAccess } from "./access";
 import { resolvePrincipal } from "./authz";
@@ -112,6 +112,7 @@ export default {
             await runNocChecks(env).catch((e) => console.error("noc:", (e as Error).message));
             await runCfAuditChecks(env);
             await runIocChecks(env).catch((e) => console.error("ioc:", (e as Error).message));
+            await runFeedIocChecks(env).catch((e) => console.error("feed-ioc:", (e as Error).message));
             await wafCoverage(env, null, true).catch((e) => console.error("wafcov:", (e as Error).message));
             await anomalies(env, null, true).catch((e) => console.error("anom:", (e as Error).message));
             await pruneActivity(env).catch((e) => console.error("atividade:", (e as Error).message));

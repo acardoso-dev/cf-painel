@@ -63,7 +63,7 @@ export function parseUa(ua: string) {
   return { os, browser: br ? `${br[1] === "Edg" ? "Edge" : br[1] === "OPR" ? "Opera" : br[1]} ${br[2]}` : null, tool: tool ? `${tool[1]} ${tool[2]}`.trim() : null, bot: /bot|spider|crawl/i.test(s), empty: !s.trim() };
 }
 
-function ip4(s: string) { const m = /^(\d{1,3})\.(\d{1,3})\.(\d{1,3})\.(\d{1,3})$/.exec(s); if (!m) return null; const o = m.slice(1).map(Number); return o.some((n) => n > 255) ? null : ((o[0] << 24) >>> 0) + (o[1] << 16) + (o[2] << 8) + o[3]; }
+export function ip4(s: string) { const m = /^(\d{1,3})\.(\d{1,3})\.(\d{1,3})\.(\d{1,3})$/.exec(s); if (!m) return null; const o = m.slice(1).map(Number); return o.some((n) => n > 255) ? null : ((o[0] << 24) >>> 0) + (o[1] << 16) + (o[2] << 8) + o[3]; }
 const toIp4 = (n: number) => [n >>> 24, (n >>> 16) & 255, (n >>> 8) & 255, n & 255].join(".");
 
 export function cidrInfo(s: string) {

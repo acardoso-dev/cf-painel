@@ -421,6 +421,19 @@ CREATE TABLE IF NOT EXISTS ai_usage (
   PRIMARY KEY (day, who)
 );
 
+-- Uso da IA em provedor externo pago (Anthropic, OpenAI, Gemini): contador diário em US$, separado da
+-- franquia grátis do Workers AI acima para não confundir os dois orçamentos. Uma linha por provedor,
+-- então trocar de provedor em Configurações do painel não reseta o gasto do provedor anterior.
+CREATE TABLE IF NOT EXISTS ai_usage_external (
+  day      TEXT NOT NULL,
+  who      TEXT NOT NULL,             -- e-mail do usuário ou '*' para o total do dia
+  provider TEXT NOT NULL,
+  calls    INTEGER NOT NULL DEFAULT 0,
+  cost_usd REAL NOT NULL DEFAULT 0,
+  blocked  INTEGER NOT NULL DEFAULT 0,
+  PRIMARY KEY (day, who, provider)
+);
+
 -- Atividade dos usuários do painel: sessões, telas, consultas, exportações e alterações (sem corpo das requisições).
 CREATE TABLE IF NOT EXISTS activity_log (
   id      INTEGER PRIMARY KEY AUTOINCREMENT,

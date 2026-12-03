@@ -6,7 +6,7 @@ Capturas com dados fictícios (domínio `exemplo.com.br`). Os módulos ficam na 
 
 ### Monitoramento
 
-**Busca global**: a caixa no topo da barra lateral procura IP, ASN, caminho, host, regra, Ray ID, user-agent e país em todos os domínios (Enter). O resultado mostra em quais domínios o termo apareceu, os eventos mais recentes e os incidentes relacionados; clicar abre o domínio já filtrado.
+**Busca global**: a caixa no topo da barra lateral procura IP, ASN, caminho, host, regra, Ray ID, user-agent e país em todos os domínios (Enter). O resultado mostra em quais domínios o termo apareceu, os eventos mais recentes e os incidentes relacionados; clicar abre o domínio já filtrado. Com o resultado na tela, "Perguntar à IA sobre este resultado" aceita uma pergunta em linguagem natural (ex.: "isso parece um ataque de força bruta?") e responde com base só no que apareceu na busca — usa o mesmo provedor e a mesma trava de gasto configurados em [Detecção e resposta](deteccao-resposta.md#resumo-por-ia-provedor-trava-e-contador-de-gasto).
 
 ![Busca global](../img/busca-global.png)
 

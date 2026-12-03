@@ -3,9 +3,10 @@
 
 import { useEffect, useRef, useState } from "react";
 import { Badge, Button, Dialog, Input, Select, Text } from "@cloudflare/kumo";
-import { MagnifyingGlassIcon } from "@phosphor-icons/react";
+import { MagnifyingGlassIcon, SparkleIcon } from "@phosphor-icons/react";
 import { ActionBadge, ErrorBanner, IpLink, Loading, Mono, SeverityBadge } from "./ui";
 import { api, fmtDt, fmtN, qs, type Filters } from "./lib";
+import { isUnavail, PlanNotice, post, type Unavail } from "./Soc";
 import { tr } from "./i18n";
 
 interface ZoneHit { zone_id: string; zone: string; imported: boolean; n: number; ips: number; blocked: number; last_ts: string }
@@ -63,6 +64,20 @@ export function GlobalSearch({ onOpen, onInvestigate, onIncident }: {
   };
   const go = (zoneId: string, f: Filters) => { setOpen(false); onOpen(zoneId, f, Number(hours)); };
   const q = res?.q ?? "";
+
+  // Pergunta em linguagem natural sobre o resultado acima, respondida pela IA configurada no painel.
+  const [question, setQuestion] = useState("");
+  const [asking, setAsking] = useState(false);
+  const [answer, setAnswer] = useState<{ reply: string; note?: string } | Unavail | null>(null);
+  const ask = async (e: React.FormEvent) => {
+    e.preventDefault();
+    const text2 = question.trim();
+    if (text2.length < 3 || !res) return;
+    setAsking(true); setAnswer(null);
+    try { setAnswer(await post<{ available: true; reply: string; note?: string } | Unavail>("/api/search/ask", { q: res.q, hours: Number(hours), question: text2 })); }
+    catch (e2) { setAnswer({ available: false, reason: "config", message: (e2 as Error).message }); }
+    setAsking(false);
+  };
 
   return (
     <>
@@ -195,6 +210,19 @@ export function GlobalSearch({ onOpen, onInvestigate, onIncident }: {
                   )}
                 </>
               )
+            )}
+            {res && (
+              <section className="rounded-lg border border-kumo-hairline p-3">
+                <Text bold><SparkleIcon className="inline" /> {tr("Perguntar à IA sobre este resultado")}</Text>
+                <form onSubmit={ask} className="mt-2 flex gap-2">
+                  <Input aria-label={tr("Pergunta")} className="flex-1" placeholder={tr("Ex.: isso parece um ataque de força bruta?")}
+                    value={question} onChange={(e) => setQuestion(e.target.value)} />
+                  <Button type="submit" size="sm" variant="secondary" loading={asking} disabled={question.trim().length < 3}>{tr("Perguntar")}</Button>
+                </form>
+                {answer && (isUnavail(answer) ? <div className="mt-2"><PlanNotice d={answer} /></div> : (
+                  <div className="mt-2 whitespace-pre-wrap text-sm">{answer.reply}{answer.note && <div className="mt-2"><Badge variant="neutral">{answer.note}</Badge></div>}</div>
+                ))}
+              </section>
             )}
           </div>
           <div className="mt-5 flex justify-end"><Dialog.Close render={(p) => <Button {...p} variant="secondary">{tr("Fechar")}</Button>} /></div>

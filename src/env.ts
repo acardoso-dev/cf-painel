@@ -52,6 +52,14 @@ export interface Env {
   /** Workers AI (opcional): habilita o resumo por IA */
   AI?: { run(model: string, input: unknown): Promise<unknown> };
   AI_MODEL?: string;
+  /** Qual provedor de IA usar: "workers-ai" (padrão, grátis até a franquia), "anthropic", "openai" ou "gemini". */
+  AI_PROVIDER?: string;
+  /** Secrets dos provedores pagos (opcionais). Só o do provedor escolhido em AI_PROVIDER precisa existir. */
+  ANTHROPIC_API_KEY?: string;
+  OPENAI_API_KEY?: string;
+  GEMINI_API_KEY?: string;
+  /** Teto diário em US$ de gasto nos provedores pagos (padrão 2.00; só vale para AI_PROVIDER != workers-ai). */
+  AI_DAILY_USD_EXTERNAL?: string;
   /** dias de retenção do registro de atividade dos usuários (padrão 180) */
   ACTIVITY_RETENTION_DAYS?: string;
   /** trava da IA (padrões: 8000 Neurons/dia = 80% da franquia gratuita, 100 chamadas/dia, 20 por usuário) */

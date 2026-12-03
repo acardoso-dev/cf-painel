@@ -19,7 +19,7 @@ Todos os recursos abaixo funcionam sem configuração extra no que depende só d
 | Métricas de SOC | MTTD, MTTA, MTTR, incidentes por severidade e idade; escalonamento se Crítica/Alta ficar sem reconhecimento após `SLA_ACK_MINUTES` (padrão 30) | só dos incidentes |
 | Playbooks | checklist de contenção/erradicação/recuperação por incidente, com progresso salvo | só dos incidentes |
 | Evidências e relatório de incidente | snapshot NDJSON com SHA-256 no R2 (manual e ao resolver) e PDF do incidente (linha do tempo, IOCs, MITRE, ações, recomendações) | bucket R2 (`REPORTS`) |
-| Resumo por IA | sugestão do Workers AI com e-mails e IPs mascarados | descomentar `[ai]` no `wrangler.toml` (`AI_MODEL` opcional) |
+| Resumo por IA | sugestão com e-mails e IPs mascarados; Workers AI (padrão, grátis) ou Anthropic/OpenAI/Gemini | descomentar `[ai]` no `wrangler.toml`, ou trocar o provedor em Configurações do painel → IA |
 | Teste de fumaça do WAF | sondas inofensivas (XSS, SQLi, traversal, `.env`, UA de scanner) nos hosts com proxy; só analistas, 1 execução a cada 10 min por zona | `ALLOW_PROBES=true` |
 
 Observação do teste de fumaça: subrequisições de um Worker para a própria zona podem não passar pelo WAF; trate "passou" como indício e confirme com um teste externo.
@@ -79,20 +79,32 @@ Para domínios em que você não tem credencial da API, **Painel → Importar CS
 
 Em **Incidentes**, o botão **Kanban** mostra o quadro Novo / Em andamento / Resolvido (a escolha fica salva no navegador). Arraste um cartão para mudar o status: ele acompanha o mouse, a coluna de destino acende e ao soltar ele desliza para o lugar (Esc cancela; ou use o seletor "Mover para" do cartão). O movimento entra na linha do tempo do incidente. Soltar em *Resolvido* pede a classificação e, com o R2 configurado, preserva as evidências. Cartões Crítica/Alta sem reconhecimento além de `SLA_ACK_MINUTES` aparecem com o tempo em vermelho. Só analistas movem cartões; resolvidos só aparecem por 7 dias.
 
-## Resumo por IA: trava e contador de gasto
+## Resumo por IA: provedor, trava e contador de gasto
 
-O `[ai]` já vem ligado no `wrangler.toml`. A trava é **ligada por padrão** e nunca deixa o painel passar da franquia gratuita do Workers AI (10.000 Neurons por dia, zera às 00:00 UTC):
+O `[ai]` já vem ligado no `wrangler.toml`, usando **Workers AI** por padrão — grátis até a franquia (10.000 Neurons por dia, zera às 00:00 UTC). A trava vem **ligada por padrão** e nunca deixa o painel passar dela:
 
 | Variável (`[vars]`) | Padrão | Efeito |
 |---|---|---|
-| `AI_DAILY_NEURONS` | 8000 (máx. 10000) | teto de Neurons por dia; a chamada é recusada se a estimativa estourar |
-| `AI_DAILY_CALLS` | 100 | chamadas por dia, no total |
+| `AI_DAILY_NEURONS` | 8000 (máx. 10000) | teto de Neurons por dia (só Workers AI); a chamada é recusada se a estimativa estourar |
+| `AI_DAILY_USD_EXTERNAL` | 2.00 | teto em US$ por dia para um provedor pago (Anthropic/OpenAI/Gemini), separado da franquia acima |
+| `AI_DAILY_CALLS` | 100 | chamadas por dia, no total, qualquer provedor |
 | `AI_USER_DAILY_CALLS` | 20 | chamadas por dia por usuário |
 | `AI_MAX_INPUT_CHARS` / `AI_MAX_OUTPUT_TOKENS` | 4000 / 300 | tamanho do texto enviado e da resposta |
-| `AI_MODEL` | `@cf/meta/llama-3.1-8b-instruct-fp8-fast` | modelo; fora da tabela de preços do painel, o gasto é estimado de forma pessimista |
-| `AI_UNLIMITED` | (vazio) | `"true"` remove todos os limites; só use se aceitar pagar US$ 0,011 por 1.000 Neurons acima da franquia |
+| `AI_UNLIMITED` | (vazio) | `"true"` remove todos os limites; só use se aceitar pagar acima da franquia/teto |
 
-O painel mostra, na seção "Resumo por IA", os Neurons e chamadas do dia, o gasto estimado em dólar e os bloqueios, e envia um alerta ao chegar a 80% do teto. O contador é do painel; a franquia da Cloudflare vale para a conta inteira.
+O painel mostra, na seção "Resumo por IA" (e em **Configurações do painel → IA**), o provedor e modelo em uso, o consumo do dia (Neurons ou US$, conforme o provedor) e os bloqueios, e envia um alerta ao chegar a 80% do teto. O contador é do painel; a franquia/teto vale para a conta inteira.
+
+### Usar Claude, Gemini ou OpenAI em vez do Workers AI
+
+Em **Configurações do painel → IA**, troque "Provedor de IA" para `anthropic`, `openai` ou `gemini` e, se quiser, preencha "Modelo" com o nome exato do modelo (vazio usa uma sugestão: `claude-haiku-4-5`, `gpt-4o-mini` ou `gemini-2.0-flash`). Isso só funciona depois de gravar o secret correspondente (nunca em `wrangler.toml`, sempre como secret):
+
+```
+npx wrangler secret put ANTHROPIC_API_KEY
+npx wrangler secret put OPENAI_API_KEY
+npx wrangler secret put GEMINI_API_KEY
+```
+
+A mesma tela mostra se o secret do provedor escolhido já está gravado. Trocar de provedor não mexe no gasto já contado dos outros — cada provedor pago tem sua própria linha de contagem diária.
 
 ## Postura, exposição, NOC e auditoria da conta
 

@@ -2384,4 +2384,41 @@ export const EN: Record<string, string> = {
   "Últimos logins (base de confiança por IP)": "Recent logins (IP trust base)",
   "Últimos {0} IPs distintos com login OK no Cloudflare Access — use-os para montar o modelo \"Bloquear este painel\" em \"Nova regra do WAF\" abaixo.":
     "Last {0} distinct IPs with a successful Cloudflare Access login — use them to fill in the \"Lock down this panel\" template under \"New WAF rule\" below.",
+
+  // IA multi-provedor (Workers AI, Anthropic, OpenAI, Gemini) e busca global com IA
+  "IA": "AI",
+  "Modelo de IA": "AI model",
+  "Provedor de IA": "AI provider",
+  "Workers AI é grátis até a franquia diária. Os outros são pagos e exigem o secret da respectiva API (Configurações do painel → IA mostra se já está gravado).":
+    "Workers AI is free up to its daily allocation. The others are paid and require the matching API secret (Panel settings → AI shows whether it is already set).",
+  "Nome exato do modelo no provedor escolhido. Vazio usa o padrão sugerido: Workers AI @cf/meta/llama-3.1-8b-instruct-fp8-fast · Anthropic claude-haiku-4-5 · OpenAI gpt-4o-mini · Gemini gemini-2.0-flash.":
+    "Exact model name for the chosen provider. Empty uses the suggested default: Workers AI @cf/meta/llama-3.1-8b-instruct-fp8-fast · Anthropic claude-haiku-4-5 · OpenAI gpt-4o-mini · Gemini gemini-2.0-flash.",
+  "Provedores pagos: status do secret": "Paid providers: secret status",
+  "Workers AI não precisa de secret (usa o binding [ai]). Para usar outro provedor acima, grave o secret correspondente e só então troque o \"Provedor de IA\".":
+    "Workers AI needs no secret (it uses the [ai] binding). To use another provider above, set the matching secret first, then switch \"AI provider\".",
+  "secret gravado": "secret set",
+  "secret ausente": "secret missing",
+  "US$ hoje": "US$ today",
+  "Limite diário de gasto da IA atingido (US$ {0} de US$ {1}). Zera às 00:00 UTC.": "Daily AI spending limit reached (US$ {0} of US$ {1}). Resets at 00:00 UTC.",
+  "Uso da IA ({0}) em {1}% do limite diário": "AI usage ({0}) at {1}% of the daily limit",
+  "Recurso ausente: o secret {0} não está configurado.": "Feature unavailable: the {0} secret is not configured.",
+  "Configurações do painel → IA → defina o provedor {0} e grave o secret com wrangler.": "Panel settings → AI → set the {0} provider and save the secret with wrangler.",
+  "O limite protege contra gasto acima do previsto. Ajuste as configurações de IA ou defina AI_UNLIMITED=true só se quiser pagar por uso.":
+    "The limit protects against unexpected spend. Adjust the AI settings or set AI_UNLIMITED=true only if you accept paying for usage.",
+  "Resposta gerada por IA, com dados mascarados. Revise antes de usar.": "AI-generated answer, with data masked. Review before using.",
+  "Falha ao chamar a IA ({0}): {1}": "Failed to call the AI ({0}): {1}",
+  "Nenhuma pergunta enviada.": "No question sent.",
+  "Secret ANTHROPIC_API_KEY não configurado.": "Secret ANTHROPIC_API_KEY not configured.",
+  "Secret OPENAI_API_KEY não configurado.": "Secret OPENAI_API_KEY not configured.",
+  "Secret GEMINI_API_KEY não configurado.": "Secret GEMINI_API_KEY not configured.",
+  "Binding [ai] (Workers AI) não configurado.": "Binding [ai] (Workers AI) not configured.",
+  "Perguntar à IA sobre este resultado": "Ask AI about this result",
+  "Perguntar": "Ask",
+  "Pergunta": "Question",
+  "Ex.: isso parece um ataque de força bruta?": "E.g.: does this look like a brute-force attack?",
+  "IA ({0}) hoje:": "AI ({0}) today:",
+  "Gasto hoje ({0})": "Spend today ({0})",
+  "teto configurável em AI_DAILY_USD_EXTERNAL": "cap configurable via AI_DAILY_USD_EXTERNAL",
+  "Provedor: {0}. Modelo: {1}. O contador é do painel; a franquia/teto é da conta inteira e zera às 00:00 UTC.":
+    "Provider: {0}. Model: {1}. The counter belongs to the panel; the allocation/cap applies to the whole account and resets at 00:00 UTC.",
 };

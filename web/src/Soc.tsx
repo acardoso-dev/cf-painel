@@ -431,22 +431,27 @@ export function SocPage({ zoneId, initial = "detect" }: { zoneId: string; initia
   );
 }
 
-interface AiUse { model: string; bound: boolean; unlimited: boolean; limits: { neurons: number | null; calls: number | null; perUser: number | null; freeNeurons: number };
-  used: { neurons: number; calls: number; blocked: number; myCalls: number }; estimatedUsd: number; knownModel: boolean }
+interface AiUse { provider: string; model: string; bound: boolean; unlimited: boolean;
+  limits: { neurons: number | null; usd: number | null; calls: number | null; perUser: number | null; freeNeurons: number };
+  used: { neurons: number | null; usd: number | null; calls: number; blocked: number; myCalls: number }; estimatedUsd: number; knownModel: boolean }
 
 function AiUsage({ refresh }: { refresh: number }) {
   const { data } = useApi(() => api<AiUse>("/api/soc/ai.usage"), [refresh]);
   if (!data) return null;
-  const lim = data.limits.neurons;
+  const external = data.provider !== "workers-ai";
   return (
     <div className="mb-3 rounded-lg border border-kumo-line p-3 text-sm">
       <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
-        <Kpi label={tr("Neurons hoje")} value={`${fmtN(data.used.neurons)} / ${lim === null ? "∞" : fmtN(lim)}`} sub={tr("franquia grátis: {0}/dia", [fmtN(data.limits.freeNeurons)])} />
+        {external ? (
+          <Kpi label={tr("Gasto hoje ({0})", [data.provider])} value={`US$ ${(data.used.usd ?? 0).toFixed(4)} / ${data.limits.usd === null ? "∞" : `US$ ${data.limits.usd.toFixed(2)}`}`} sub={tr("teto configurável em AI_DAILY_USD_EXTERNAL")} />
+        ) : (
+          <Kpi label={tr("Neurons hoje")} value={`${fmtN(data.used.neurons ?? 0)} / ${data.limits.neurons === null ? "∞" : fmtN(data.limits.neurons)}`} sub={tr("franquia grátis: {0}/dia", [fmtN(data.limits.freeNeurons)])} />
+        )}
         <Kpi label={tr("Chamadas hoje")} value={`${data.used.calls} / ${data.limits.calls ?? "∞"}`} sub={tr("suas: {0} / {1}", [data.used.myCalls, data.limits.perUser ?? "∞"])} />
-        <Kpi label={tr("Gasto estimado hoje")} value={`US$ ${data.estimatedUsd.toFixed(4)}`} sub={data.estimatedUsd === 0 ? tr("dentro da franquia grátis") : tr("acima da franquia")} />
+        <Kpi label={tr("Gasto estimado hoje")} value={`US$ ${data.estimatedUsd.toFixed(4)}`} sub={!external && data.estimatedUsd === 0 ? tr("dentro da franquia grátis") : tr("acima da franquia")} />
         <Kpi label={tr("Bloqueios hoje")} value={fmtN(data.used.blocked)} sub={data.unlimited ? tr("SEM LIMITE (AI_UNLIMITED)") : tr("trava ativa")} />
       </div>
-      <Text size="xs" variant="secondary">{tr("Modelo: {0}. O contador é do painel; a franquia da Cloudflare é da conta inteira e zera às 00:00 UTC.", [data.model])}{!data.knownModel ? ` ${tr("Modelo fora da tabela: o gasto é estimado de forma pessimista.")}` : ""}</Text>
+      <Text size="xs" variant="secondary">{tr("Provedor: {0}. Modelo: {1}. O contador é do painel; a franquia/teto é da conta inteira e zera às 00:00 UTC.", [data.provider, data.model])}{!data.knownModel ? ` ${tr("Modelo fora da tabela: o gasto é estimado de forma pessimista.")}` : ""}</Text>
     </div>
   );
 }

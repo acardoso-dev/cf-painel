@@ -19,7 +19,7 @@ Everything below that depends only on already-collected events works with no ext
 | SOC metrics | MTTD, MTTA, MTTR, incidents by severity and age; escalation if Critical/High stays unacknowledged after `SLA_ACK_MINUTES` (default 30) | incidents only |
 | Playbooks | containment/eradication/recovery checklist per incident with saved progress | incidents only |
 | Evidence and incident report | NDJSON snapshot with SHA-256 in R2 (manual and on resolution) and incident PDF (timeline, IOCs, MITRE, actions, recommendations) | R2 bucket (`REPORTS`) |
-| AI summary | Workers AI suggestion with emails and IPs masked | uncomment `[ai]` in `wrangler.toml` (optional `AI_MODEL`) |
+| AI summary | suggestion with emails and IPs masked; Workers AI (default, free) or Anthropic/OpenAI/Gemini | uncomment `[ai]` in `wrangler.toml`, or switch the provider under Panel settings → AI |
 | WAF smoke test | harmless probes (XSS, SQLi, traversal, `.env`, scanner UA) against proxied hosts; analysts only, one run per zone every 10 min | `ALLOW_PROBES=true` |
 
 Smoke test note: subrequests from a Worker to its own zone may not go through the WAF; treat "passed" as an indication and confirm with an external test.
@@ -60,20 +60,32 @@ It does not burden the database: it only reads the security events the panel alr
 
 In **Incidents**, the **Kanban** button shows the New / In progress / Resolved board (the choice is remembered in the browser). Drag a card to change its status: it follows the mouse, the target column lights up and on drop it slides into place (Esc cancels; or use the card's "Move to" selector). The move is logged on the incident timeline. Dropping on *Resolved* asks for the classification and, with R2 configured, preserves the evidence. Critical/High cards unacknowledged beyond `SLA_ACK_MINUTES` show their age in red. Only analysts can move cards; resolved cards are shown for 7 days.
 
-## AI summary: spending guard and counter
+## AI summary: provider, spending guard and counter
 
-`[ai]` is enabled in `wrangler.toml`. The guard is **on by default** and never lets the panel exceed the Workers AI free allocation (10,000 Neurons per day, resetting at 00:00 UTC):
+`[ai]` is enabled in `wrangler.toml`, using **Workers AI** by default — free up to its allocation (10,000 Neurons per day, resetting at 00:00 UTC). The guard is **on by default** and never lets the panel exceed it:
 
 | Variable (`[vars]`) | Default | Effect |
 |---|---|---|
-| `AI_DAILY_NEURONS` | 8000 (max 10000) | daily Neuron cap; the call is refused if the estimate would exceed it |
-| `AI_DAILY_CALLS` | 100 | total calls per day |
+| `AI_DAILY_NEURONS` | 8000 (max 10000) | daily Neuron cap (Workers AI only); the call is refused if the estimate would exceed it |
+| `AI_DAILY_USD_EXTERNAL` | 2.00 | daily US$ cap for a paid provider (Anthropic/OpenAI/Gemini), separate from the free allocation above |
+| `AI_DAILY_CALLS` | 100 | total calls per day, any provider |
 | `AI_USER_DAILY_CALLS` | 20 | calls per day per user |
 | `AI_MAX_INPUT_CHARS` / `AI_MAX_OUTPUT_TOKENS` | 4000 / 300 | size of the text sent and of the answer |
-| `AI_MODEL` | `@cf/meta/llama-3.1-8b-instruct-fp8-fast` | model; if not in the panel's price table, spend is estimated pessimistically |
-| `AI_UNLIMITED` | (empty) | `"true"` removes all limits; only use it if you accept paying US$ 0.011 per 1,000 Neurons above the free allocation |
+| `AI_UNLIMITED` | (empty) | `"true"` removes all limits; only use it if you accept paying above the free allocation/cap |
 
-The "AI summary" section shows the day's Neurons and calls, estimated spend in dollars and blocks, and an alert is sent at 80% of the cap. The counter belongs to the panel; Cloudflare's allocation applies to the whole account.
+The "AI summary" section (and **Panel settings → AI**) shows the provider and model in use, the day's usage (Neurons or US$, depending on the provider) and blocks, and an alert is sent at 80% of the cap. The counter belongs to the panel; the allocation/cap applies to the whole account.
+
+### Using Claude, Gemini or OpenAI instead of Workers AI
+
+Under **Panel settings → AI**, switch "AI provider" to `anthropic`, `openai` or `gemini` and, optionally, fill in "Model" with the exact model name (empty uses a suggestion: `claude-haiku-4-5`, `gpt-4o-mini` or `gemini-2.0-flash`). This only works once the matching secret is set (never in `wrangler.toml`, always as a secret):
+
+```
+npx wrangler secret put ANTHROPIC_API_KEY
+npx wrangler secret put OPENAI_API_KEY
+npx wrangler secret put GEMINI_API_KEY
+```
+
+The same screen shows whether the chosen provider's secret is already set. Switching providers does not touch the spend already counted for the others — each paid provider has its own daily counter.
 
 ## Import SIEM logs (CSV)
 

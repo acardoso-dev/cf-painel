@@ -4,11 +4,16 @@
 import type { Env } from "./env";
 import { BLOCK_ACTIONS, CHALLENGE_ISSUED, FLAG, MITIGATION_ACTIONS, sqlList } from "./hunting";
 import { tr } from "./i18n";
+import { readRollupRange } from "./eventRollup";
 
 const MIT = `e.action IN (${sqlList(MITIGATION_ACTIONS)})`;
 const BLK = `e.action IN (${sqlList(BLOCK_ACTIONS)})`;
 const CHI = `e.action IN (${sqlList(CHALLENGE_ISSUED)})`;
-const SUSP = `(COALESCE(e.hunt_flags,0) & ${FLAG.TRAVERSAL | FLAG.SENSITIVE | FLAG.PAYLOAD | FLAG.SCANNER_UA}) > 0`;
+// Exportada (não só como SQL) porque eventRollup.ts precisa do mesmo cálculo em JS, sobre hunt_flags já
+// computado em memória durante a sincronização — pra o rollup concordar exatamente com o que esta
+// consulta acharia no D1.
+export const GRAPH_SUSP_MASK = FLAG.TRAVERSAL | FLAG.SENSITIVE | FLAG.PAYLOAD | FLAG.SCANNER_UA;
+const SUSP = `(COALESCE(e.hunt_flags,0) & ${GRAPH_SUSP_MASK}) > 0`;
 
 const since = (hours: number) => new Date(Date.now() - hours * 3600_000).toISOString();
 const IP_RE = /^[0-9a-fA-F:.]{2,45}$/;
@@ -65,36 +70,20 @@ export type NodeKind = "asn" | "ip" | "event" | "path";
 export interface GNode { id: string; kind: NodeKind; label: string; sub?: string; n: number; blocked: number; suspicious: number; country?: string }
 export interface GLink { source: string; target: string; n: number }
 
-const normPath = (p: string | null) => {
+export const normPath = (p: string | null) => {
   const s = String(p ?? "/").split("?")[0].slice(0, 90) || "/";
   return s;
 };
 
-/** Cadeia Atacante (ASN → IP) → Evento (ação + regra) → Alvo (host + path). */
-export async function graphReport(env: Env, zoneId: string, o: { hours: number; ip: string | null; asn: string | null; maxIps: number; minEvents: number }) {
-  const t0 = since(o.hours);
-  const db = env.DB;
-  const where = ["e.zone_id = ?", "e.datetime >= ?"]; const bind: unknown[] = [zoneId, t0];
-  if (o.ip) { where.push("e.client_ip = ?"); bind.push(o.ip); }
-  if (o.asn) { where.push("e.client_asn = ?"); bind.push(o.asn); }
-  const W = where.join(" AND ");
+interface GraphRow {
+  ip: string; asn: string | null; asn_desc: string | null; country: string | null; action: string | null;
+  source: string | null; rule_id: string | null; rule_desc: string | null; host: string | null; path: string | null;
+  n: number; blocked: number; suspicious: number;
+}
 
-  // 1) IPs mais ativos (o grafo mostra só os N principais, para continuar legível)
-  const top = (await db.prepare(
-    `SELECT e.client_ip AS ip FROM security_events e WHERE ${W} GROUP BY e.client_ip HAVING COUNT(*) >= ? ORDER BY COUNT(*) DESC LIMIT ?`,
-  ).bind(...bind, o.minEvents, o.maxIps).all<{ ip: string }>()).results.map((r) => r.ip);
-  if (!top.length) return { hours: o.hours, nodes: [] as GNode[], links: [] as GLink[], truncated: false, totals: { ips: 0, events: 0 } };
-
-  // 2) tudo o que esses IPs fizeram, agrupado
-  const ph = top.map(() => "?").join(",");
-  const rows = (await db.prepare(
-    `SELECT e.client_ip AS ip, e.client_asn AS asn, e.client_asn_desc AS asn_desc, e.country, e.action, e.source, e.rule_id, e.description AS rule_desc,
-            e.host, e.path, COUNT(*) AS n, SUM(${BLK}) AS blocked, SUM(${SUSP}) AS suspicious
-     FROM security_events e WHERE e.zone_id = ? AND e.datetime >= ? AND e.client_ip IN (${ph})
-     GROUP BY e.client_ip, e.client_asn, e.action, e.source, e.rule_id, e.host, e.path
-     ORDER BY n DESC LIMIT 1200`,
-  ).bind(zoneId, t0, ...top).all<any>()).results;
-
+/** Monta nós e arestas do grafo a partir de linhas já agrupadas por (ip, asn, ação, fonte, regra, host, path) —
+ *  usado tanto pelo caminho vindo do D1 quanto pelo rollup do R2, que chegam no mesmo formato. */
+function buildGraph(rows: GraphRow[], ipCount: number, hours: number, truncated: boolean) {
   const nodes = new Map<string, GNode>(); const links = new Map<string, GLink>();
   const node = (id: string, kind: NodeKind, label: string, r: { n: number; blocked: number; suspicious: number }, extra: Partial<GNode> = {}) => {
     const cur = nodes.get(id) ?? { id, kind, label, n: 0, blocked: 0, suspicious: 0, ...extra };
@@ -119,11 +108,61 @@ export async function graphReport(env: Env, zoneId: string, o: { hours: number; 
     node(pathId, "path", normPath(r.path), m, { sub: r.host ?? undefined });
     link(asnId, ipId, r.n); link(ipId, evId, r.n); link(evId, pathId, r.n);
   }
-  return {
-    hours: o.hours, truncated: rows.length >= 1200,
-    totals: { ips: top.length, events },
-    nodes: [...nodes.values()], links: [...links.values()],
-  };
+  return { hours, truncated, totals: { ips: ipCount, events }, nodes: [...nodes.values()], links: [...links.values()] };
+}
+
+/** Cadeia Atacante (ASN → IP) → Evento (ação + regra) → Alvo (host + path). Sem filtro de IP/ASN, tenta
+ *  primeiro o rollup diário do R2 (eventRollup.ts) — zero leitura no D1; se não tiver cobertura completa
+ *  pro período, cai pro SQL ao vivo de sempre. */
+export async function graphReport(env: Env, zoneId: string, o: { hours: number; ip: string | null; asn: string | null; maxIps: number; minEvents: number }) {
+  const t0 = since(o.hours);
+  if (!o.ip && !o.asn) {
+    const fromRollup = await graphFromRollup(env, zoneId, o, t0);
+    if (fromRollup) return fromRollup;
+  }
+  const db = env.DB;
+  const where = ["e.zone_id = ?", "e.datetime >= ?"]; const bind: unknown[] = [zoneId, t0];
+  if (o.ip) { where.push("e.client_ip = ?"); bind.push(o.ip); }
+  if (o.asn) { where.push("e.client_asn = ?"); bind.push(o.asn); }
+  const W = where.join(" AND ");
+
+  // 1) IPs mais ativos (o grafo mostra só os N principais, para continuar legível)
+  const top = (await db.prepare(
+    `SELECT e.client_ip AS ip FROM security_events e WHERE ${W} GROUP BY e.client_ip HAVING COUNT(*) >= ? ORDER BY COUNT(*) DESC LIMIT ?`,
+  ).bind(...bind, o.minEvents, o.maxIps).all<{ ip: string }>()).results.map((r) => r.ip);
+  if (!top.length) return { hours: o.hours, nodes: [] as GNode[], links: [] as GLink[], truncated: false, totals: { ips: 0, events: 0 } };
+
+  // 2) tudo o que esses IPs fizeram, agrupado
+  const ph = top.map(() => "?").join(",");
+  const rows = (await db.prepare(
+    `SELECT e.client_ip AS ip, e.client_asn AS asn, e.client_asn_desc AS asn_desc, e.country, e.action, e.source, e.rule_id, e.description AS rule_desc,
+            e.host, e.path, COUNT(*) AS n, SUM(${BLK}) AS blocked, SUM(${SUSP}) AS suspicious
+     FROM security_events e WHERE e.zone_id = ? AND e.datetime >= ? AND e.client_ip IN (${ph})
+     GROUP BY e.client_ip, e.client_asn, e.action, e.source, e.rule_id, e.host, e.path
+     ORDER BY n DESC LIMIT 1200`,
+  ).bind(zoneId, t0, ...top).all<GraphRow>()).results;
+
+  return buildGraph(rows, top.length, o.hours, rows.length >= 1200);
+}
+
+/** Caminho rápido: soma o rollup diário do R2 no lugar das duas varreduras do D1. Retorna null (e quem
+ *  chamou cai pro SQL) se não houver cobertura completa do período — ver readRollupRange. */
+async function graphFromRollup(env: Env, zoneId: string, o: { hours: number; maxIps: number; minEvents: number }, t0: string) {
+  const rows = await readRollupRange(env, zoneId, Date.parse(t0), Date.now());
+  if (!rows) return null;
+
+  // Top IPs (mesmo critério da consulta 1 do caminho SQL: soma por IP, piso de eventos, top N).
+  const byIp = new Map<string, number>();
+  for (const r of rows) byIp.set(r.ip, (byIp.get(r.ip) ?? 0) + r.n);
+  const top = [...byIp.entries()].filter(([, n]) => n >= o.minEvents).sort((a, b) => b[1] - a[1]).slice(0, o.maxIps).map(([ip]) => ip);
+  if (!top.length) return { hours: o.hours, nodes: [] as GNode[], links: [] as GLink[], truncated: false, totals: { ips: 0, events: 0 } };
+
+  const topSet = new Set(top);
+  const detailed: GraphRow[] = rows.filter((r) => topSet.has(r.ip)).map((r) => ({
+    ip: r.ip, asn: r.asn, asn_desc: r.asnDesc, country: r.country, action: r.action, source: r.source,
+    rule_id: r.ruleId, rule_desc: r.ruleDesc, host: r.host, path: r.path, n: r.n, blocked: r.blocked, suspicious: r.suspicious,
+  })).sort((a, b) => b.n - a.n).slice(0, 1200);
+  return buildGraph(detailed, top.length, o.hours, detailed.length >= 1200);
 }
 
 // ---------------------------------------------------------------- mapa

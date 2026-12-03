@@ -2,6 +2,7 @@
   "name": "cf-waf-panel",
   "version": "1.0.0",
   "private": true,
+  "license": "MIT",
   "description": "Painel de DNS, regras e eventos de segurança (WAF) da Cloudflare, por domínio, em Workers + D1 + Access",
   "scripts": {
     "dev": "wrangler dev",

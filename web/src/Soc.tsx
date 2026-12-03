@@ -4,7 +4,7 @@
 import { useState } from "react";
 import { Badge, Banner, Button, Dialog, Input, Select, Text, useKumoToastManager } from "@cloudflare/kumo";
 import { InfoIcon, LockKeyIcon } from "@phosphor-icons/react";
-import { api, fmtDt, fmtN } from "./lib";
+import { api, fmtDt, fmtN, markFresh } from "./lib";
 import { DataTable, ErrorBanner, Kpi, Loading, Mono, Section, useAnalyst, useApi } from "./ui";
 import { tr } from "./i18n";
 
@@ -162,7 +162,7 @@ function Iocs() {
   const { data, error, loading } = useApi(() => api<{ items: Ioc[]; feeds: FeedsStatus }>("/api/soc/iocs"), [n]);
   const act = async (fn: () => Promise<unknown>, ok: string) => {
     setBusy(true);
-    try { await fn(); toast.add({ title: ok }); setN((x) => x + 1); } catch (e) { toast.add({ title: tr("Falha"), description: (e as Error).message }); } finally { setBusy(false); }
+    try { await fn(); markFresh(); toast.add({ title: ok }); setN((x) => x + 1); } catch (e) { toast.add({ title: tr("Falha"), description: (e as Error).message }); } finally { setBusy(false); }
   };
   const feeds = data?.feeds;
   return (
@@ -372,7 +372,7 @@ function Smoke({ zoneId }: { zoneId: string }) {
   const { data, error, loading } = useApi(() => api<{ available?: boolean; message?: string; results: Probe[] } & Partial<Unavail>>(`/api/soc/probe?zone_id=${zoneId}`), [zoneId, n]);
   const run = async () => {
     setBusy(true);
-    try { const r = await post<{ note?: string } & Partial<Unavail>>("/api/soc/probe", { zone_id: zoneId }); toast.add({ title: tr("Teste concluído"), description: r.note }); setN((x) => x + 1); }
+    try { const r = await post<{ note?: string } & Partial<Unavail>>("/api/soc/probe", { zone_id: zoneId }); markFresh(); toast.add({ title: tr("Teste concluído"), description: r.note }); setN((x) => x + 1); }
     catch (e) { toast.add({ title: tr("Falha"), description: (e as Error).message }); } finally { setBusy(false); }
   };
   return (
@@ -470,7 +470,7 @@ export function IncidentExtras({ incidentId, zoneId, ips }: { incidentId: number
   const files = useApi(() => api<{ items: FileItem[] }>(`/api/incidents/${incidentId}/files`), [incidentId, n]);
   const act = async (key: string, fn: () => Promise<unknown>, ok: string) => {
     setBusy(key);
-    try { const r = await fn(); if (isUnavail(r)) setAi(r); else toast.add({ title: ok }); setN((x) => x + 1); return r; }
+    try { const r = await fn(); markFresh(); if (isUnavail(r)) setAi(r); else toast.add({ title: ok }); setN((x) => x + 1); return r; }
     catch (e) { toast.add({ title: tr("Falha"), description: (e as Error).message }); } finally { setBusy(""); }
   };
   const download = (id: string) => { window.location.href = `/api/files/${id}/download`; };

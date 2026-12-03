@@ -8,7 +8,7 @@ import {
 import {
   ArrowLeftIcon, ArrowsClockwiseIcon, ChatCircleTextIcon, InfoIcon, ShieldWarningIcon, SirenIcon,
 } from "@phosphor-icons/react";
-import { ACTION_LABELS, actionClass, api, fmtDt, fmtN, qs, type ActionClass, type Filters } from "./lib";
+import { ACTION_LABELS, actionClass, api, fmtDt, fmtN, markFresh, qs, type ActionClass, type Filters } from "./lib";
 import { ActionBadge, DataTable, ErrorBanner, Heat, IpLink, Kpi, Loading, Mono, Section, SeverityBadge, pct, useAnalyst, useApi } from "./ui";
 import { MultiSeries, SankeyFlow, actionColor, type SankeyData } from "./charts";
 import { RepBadge, useReputation } from "./Reputation";
@@ -29,11 +29,14 @@ const CLASS_PT: Record<string, string> = { none: tr("Sem classificação"), true
 const VERDICT_PT: Record<string, string> = { none: "—", malicious: "Malicioso", suspicious: "Suspeito", clean: "Limpo" };
 const techList = (t: string | string[]) => (Array.isArray(t) ? t : String(t || "").split(",").filter(Boolean));
 
+// markFresh: agora que /api/incidents* passa pelo cache de resposta (5 min, mesmo ciclo da sincronização),
+// toda ação própria força ?fresh=1 nas próximas leituras por alguns segundos, pra não esconder o que o
+// analista acabou de fazer (ver withCache em usage.ts e o uso de freshUntil em lib.ts).
 const patch = (id: number, body: Record<string, unknown>) =>
-  api(`/api/incidents/${id}`, { method: "PATCH", body: JSON.stringify(body), headers: { "Content-Type": "application/json" } });
+  api(`/api/incidents/${id}`, { method: "PATCH", body: JSON.stringify(body), headers: { "Content-Type": "application/json" } }).then((r) => { markFresh(); return r; });
 
 const bulkPatch = (ids: number[], body: Record<string, unknown>) =>
-  api<{ ok: boolean; changed: number; denied: number[]; total: number }>("/api/incidents/bulk", { method: "PATCH", body: JSON.stringify({ ids, ...body }), headers: { "Content-Type": "application/json" } });
+  api<{ ok: boolean; changed: number; denied: number[]; total: number }>("/api/incidents/bulk", { method: "PATCH", body: JSON.stringify({ ids, ...body }), headers: { "Content-Type": "application/json" } }).then((r) => { markFresh(); return r; });
 
 export function Incidents({ zoneId, dark, onInvestigate, onFilter }: {
   zoneId: string; dark: boolean; onInvestigate: (ip: string) => void; onFilter: (f: Filters, hours?: number) => void;
@@ -66,6 +69,7 @@ export function Incidents({ zoneId, dark, onInvestigate, onFilter }: {
     setBusy(true);
     try {
       const r = await api<{ result: Record<string, { created?: number; updated?: number } | string> }>("/api/incidents/correlate", { method: "POST" });
+      markFresh();
       const tot = Object.values(r.result).reduce((a: { c: number; u: number }, v) => typeof v === "object" ? { c: a.c + (v.created || 0), u: a.u + (v.updated || 0) } : a, { c: 0, u: 0 });
       toasts.add({ title: tr("Correlação concluída"), description: tr("{0} incidente(s) novo(s), {1} atualizado(s).", [tot.c, tot.u]) });
       setReload((x) => x + 1);
@@ -232,6 +236,7 @@ function IncidentPage({ id, dark, onBack, onOpen, onInvestigate, onFilter }: {
   const setVerdict = async (entity_type: string, value: string, verdict: string) => {
     try {
       await api(`/api/incidents/${id}/verdict`, { method: "POST", body: JSON.stringify({ entity_type, value, verdict: verdict === "none" ? "" : verdict }), headers: { "Content-Type": "application/json" } });
+      markFresh();
       setReload((r) => r + 1);
     } catch (e) { toasts.add({ title: tr("Não foi possível salvar o veredito"), description: (e as Error).message }); }
   };

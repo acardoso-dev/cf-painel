@@ -103,7 +103,14 @@ export async function handleApi(req: Request, env: Env, ctx: ExecutionContext, w
       throw e;
     }
   }
-  const ttl = /^\/api\/(incidents|config|audit|write|alerts|cf-audit|intel|reports|settings|artifacts|trusted|activity|soc|import|search|reputation)/.test(path) || path.includes("/write/") || path.includes("/explore/saved") ? 0
+  // Incidentes e SOC: a tela de detalhe de um incidente roda várias agregações (GROUP BY) sobre
+  // security_events por janela de tempo — em zona barulhenta, cada abertura/atualização é uma leitura
+  // pesada do D1. Como o withCache só atua em GET (grava/ação passa direto) e o front já reenvia
+  // ?fresh=1 por alguns segundos após uma ação própria (ver markFresh em lib.ts), dá pra cachear essas
+  // leituras pelo mesmo intervalo do ciclo de sincronização sem esconder o que o analista acabou de fazer.
+  const incidentsOrSoc = /^\/api\/(incidents|soc)(\/|$)/.test(path) && !path.endsWith(".csv");
+  const ttl = incidentsOrSoc ? TTL.report
+    : /^\/api\/(config|audit|write|alerts|cf-audit|intel|reports|settings|artifacts|trusted|activity|import|search|reputation)/.test(path) || path.includes("/write/") || path.includes("/explore/saved") ? 0
     : /\/(summary|hunting|targets|executive|actions|sankey|advanced|events\.csv|explore|explore\.csv|posture|noc|volume|dns-queries|turnstile|mail-auth|auth-abuse|timeline|graph|geo)$/.test(path) || path.startsWith("/api/ip/") ? TTL.report
     : path.endsWith("/traffic") ? TTL.live
     : path === "/api/me" || req.method !== "GET" ? 0 : TTL.list;

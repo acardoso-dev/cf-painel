@@ -177,6 +177,13 @@ const TEMPLATES: Record<string, { label: string; action: string; description: st
     conds: [cond("user_agent", "contains", "curl, python-requests, scrapy"), cond("path", "starts_with", "/")] },
   nohttps: { label: tr("Tráfego sem HTTPS"), action: "block", description: tr("Bloqueio de tráfego sem HTTPS"),
     conds: [cond("ssl", "is", tr("não")), cond("host", "in")] },
+  // Host é preenchido com o hostname atual do navegador ao aplicar o modelo (ver applyTpl). IP e ASN
+  // ficam em branco para o usuário completar — sugestões em "Últimos logins" (Rules.tsx). Ação padrão é
+  // desafio gerenciado (não bloqueio): quem não está na lista recebe um captcha em vez de ficar trancado
+  // de fora se o IP mudar, e isso permite o painel ir confiando sozinho no IP de quem loga (ver
+  // src/panelTrust.ts) — a descrição carrega uma marca fixa que a automação usa para achar esta regra.
+  panel_lockdown: { label: tr("Bloquear este painel (só IP/ASN de confiança)"), action: "managed_challenge", description: tr("Auto-confiança do painel — IP/ASN atualizado a cada login"),
+    conds: [cond("host", "in"), cond("ip", "not_in", "", "and"), cond("asn", "not_in", "", "and")] },
 };
 
 interface Preview { expression: string; api: { method: string; path: string; body: unknown } }
@@ -228,7 +235,8 @@ export function WafRuleDialog({ open, onOpenChange, zoneId, zoneName, initial, o
 
   const applyTpl = (k: string) => {
     setTpl(k); const t = TEMPLATES[k];
-    setAction(t.action); setDesc(t.description); setConds(t.conds.map((x) => ({ ...x })));
+    setAction(t.action); setDesc(t.description);
+    setConds(t.conds.map((x, i) => (k === "panel_lockdown" && i === 0 ? { ...x, text: window.location.hostname } : { ...x })));
   };
 
   return (

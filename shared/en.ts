@@ -2379,4 +2379,9 @@ export const EN: Record<string, string> = {
   "Política (p=) ausente ou inválida.": "Policy (p=) missing or invalid.",
   "Sem destino de relatórios (rua=): não dá para saber quem envia em seu nome.": "No report address (rua=): you cannot tell who sends on your behalf.",
   "Resposta inesperada da Cloudflare.": "Unexpected response from Cloudflare.",
+  "Bloquear este painel (só IP/ASN de confiança)": "Lock down this panel (trusted IP/ASN only)",
+  "Auto-confiança do painel — IP/ASN atualizado a cada login": "Panel auto-trust — IP/ASN updated on every login",
+  "Últimos logins (base de confiança por IP)": "Recent logins (IP trust base)",
+  "Últimos {0} IPs distintos com login OK no Cloudflare Access — use-os para montar o modelo \"Bloquear este painel\" em \"Nova regra do WAF\" abaixo.":
+    "Last {0} distinct IPs with a successful Cloudflare Access login — use them to fill in the \"Lock down this panel\" template under \"New WAF rule\" below.",
 };

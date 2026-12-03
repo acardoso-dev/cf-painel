@@ -7,8 +7,31 @@ import { ActionBadge, ErrorBanner, Loading, Mono, useApi } from "./ui";
 import { tr } from "./i18n";
 
 interface RulesData { rulesets: Ruleset[]; rules: Rule[]; ip_access_rules: IpRule[] }
+interface RecentLogin { user: string; ip: string; country: string | null; at: string }
 
 const pretty = (s: string | null) => { try { return JSON.stringify(JSON.parse(s || ""), null, 2); } catch { return s || ""; } };
+
+/** Base de confiança para o modelo "Bloquear este painel": últimos IPs com login OK no Access (sem ASN —
+ * o log não traz essa coluna; complete com ASN manualmente se quiser liberar por operadora/empresa). */
+function RecentLogins() {
+  const { data } = useApi(() => api<{ available: boolean; recentLogins?: RecentLogin[] }>("/api/soc/access"), []);
+  if (!data?.available || !data.recentLogins?.length) return null;
+  return (
+    <LayerCard>
+      <LayerCard.Secondary>{tr("Últimos logins (base de confiança por IP)")}</LayerCard.Secondary>
+      <LayerCard.Primary className="flex flex-col gap-2">
+        <Text variant="secondary" size="sm">{tr("Últimos {0} IPs distintos com login OK no Cloudflare Access — use-os para montar o modelo \"Bloquear este painel\" em \"Nova regra do WAF\" abaixo.", [data.recentLogins.length])}</Text>
+        <div className="flex flex-wrap gap-1.5">
+          {data.recentLogins.map((l) => (
+            <span key={l.ip} title={`${l.user} · ${fmtDt(l.at)}`}>
+              <Badge variant="outline"><Mono>{l.ip}</Mono>{l.country ? ` · ${l.country}` : ""}</Badge>
+            </span>
+          ))}
+        </div>
+      </LayerCard.Primary>
+    </LayerCard>
+  );
+}
 
 type Pending =
   | { kind: "rule"; rule: Rule; enabled: boolean; action: string }
@@ -69,6 +92,8 @@ export function Rules({ zoneId, onFilter }: { zoneId: string; onFilter: (f: Filt
           </>
         )}
       </Confirm>
+      <RecentLogins />
+
       {zoneRs.length === 0 && (
         <LayerCard>
           <Empty icon={<ListChecksIcon size={40} />} title={tr("Nenhum ruleset de zona")} description={tr("Esta zona não tem regras próprias ou o token não tem permissão de leitura.")} />

@@ -180,22 +180,22 @@ export function Health({ dark }: { dark: boolean }) {
         <DataTable
           rows={data.zones}
           cols={[
-            { key: "name", label: tr("Domínio"), render: (z) => <span className="flex items-center gap-2">{z.name}{z.plan ? <Badge variant="neutral">{z.plan}</Badge> : null}</span> },
-            { key: "status", label: tr("Situação"), render: (z) => (z.events_error && !isGap(z.events_error)) || z.config_error
+            { key: "name", label: tr("Domínio"), className: "align-top", render: (z) => <span className="flex items-center gap-2">{z.name}{z.plan ? <Badge variant="neutral">{z.plan}</Badge> : null}</span> },
+            { key: "status", label: tr("Situação"), className: "align-top", render: (z) => (z.events_error && !isGap(z.events_error)) || z.config_error
               ? <Badge variant="error" appearance="dot">{tr("erro")}</Badge>
               : isGap(z.events_error) ? <Badge variant="warning" appearance="dot">{tr("lacuna")}</Badge>
               : stale(z.events_last_run, 40) ? <Badge variant="warning" appearance="dot">{tr("atrasada")}</Badge>
               : <Badge variant="success" appearance="dot">{tr("ok")}</Badge> },
-            { key: "events_last_run", label: tr("Coleta de eventos"), render: (z) => ago(z.events_last_run) },
-            { key: "lag", label: tr("Atraso da coleta"), render: (z) => { const m = z.events_last_ts ? Math.round((Date.now() - Date.parse(z.events_last_ts)) / 60000) : null; return m === null ? <Badge variant="neutral">—</Badge> : <Badge variant={m > 180 ? "error" : m > 60 ? "warning" : "success"}>{m < 60 ? `${m} min` : `${Math.round(m / 60)} h`}</Badge>; } },
-            { key: "events_last_ts", label: tr("Eventos até"), render: (z) => <span className="whitespace-nowrap">{fmtDt(z.events_last_ts)}</span> },
-            { key: "config_last_run", label: tr("Configuração"), render: (z) => ago(z.config_last_run) },
-            { key: "last14d", label: tr("Gravados em 14 dias"), num: true, render: (z) => fmtN(z.last14d) },
-            { key: "oldest", label: tr("Mais antigo guardado"), render: (z) => <span className="whitespace-nowrap">{fmtDt(z.oldest)}</span> },
-            { key: "err", label: tr("Observação"), className: "max-w-96 whitespace-normal", render: (z) => (z.events_error || z.config_error)
-              ? <Text variant={isGap(z.events_error) && !z.config_error ? "secondary" : "error"} size="xs">{[z.events_error, z.config_error].filter(Boolean).join(" | ")}</Text> : "—" },
-            { key: "action", label: "", render: (z) => isUnauthorized(z.events_error, z.config_error)
+            { key: "action", label: "", className: "align-top whitespace-nowrap", filter: false, render: (z) => isUnauthorized(z.events_error, z.config_error)
               ? <Button size="xs" variant="ghost" icon={<TrashIcon />} disabled={!!busy} onClick={() => setDel({ id: z.id, name: z.name })}>{tr("Remover zona")}</Button> : null },
+            { key: "events_last_run", label: tr("Coleta de eventos"), className: "align-top", render: (z) => ago(z.events_last_run) },
+            { key: "lag", label: tr("Atraso da coleta"), className: "align-top", render: (z) => { const m = z.events_last_ts ? Math.round((Date.now() - Date.parse(z.events_last_ts)) / 60000) : null; return m === null ? <Badge variant="neutral">—</Badge> : <Badge variant={m > 180 ? "error" : m > 60 ? "warning" : "success"}>{m < 60 ? `${m} min` : `${Math.round(m / 60)} h`}</Badge>; } },
+            { key: "events_last_ts", label: tr("Eventos até"), className: "align-top", render: (z) => <span className="whitespace-nowrap">{fmtDt(z.events_last_ts)}</span> },
+            { key: "config_last_run", label: tr("Configuração"), className: "align-top", render: (z) => ago(z.config_last_run) },
+            { key: "last14d", label: tr("Gravados em 14 dias"), num: true, className: "align-top", render: (z) => fmtN(z.last14d) },
+            { key: "oldest", label: tr("Mais antigo guardado"), className: "align-top", render: (z) => <span className="whitespace-nowrap">{fmtDt(z.oldest)}</span> },
+            { key: "err", label: tr("Observação"), className: "max-w-96 whitespace-normal align-top", render: (z) => (z.events_error || z.config_error)
+              ? <Text variant={isGap(z.events_error) && !z.config_error ? "secondary" : "error"} size="xs">{[z.events_error, z.config_error].filter(Boolean).join(" | ")}</Text> : "—" },
           ]}
         />
       </Section>

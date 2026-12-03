@@ -143,9 +143,9 @@ function SimulatorTool({ zoneId }: { zoneId: string }) {
 // ------------------------------------------------------------------ IOCs
 interface Ioc { id: number; type: string; value: string; note: string | null; source: string; created_at: string; created_by: string; hits: number; last_hit: string | null }
 interface FeedStatus { synced: boolean; label: string; lastRun?: string; lastError?: string | null; fetched?: number; added?: number }
-interface FeedsStatus { "spamhaus-drop": FeedStatus; "spamhaus-asn": FeedStatus; threatfox: FeedStatus; threatfoxConfigured: boolean; r2Configured: boolean }
+interface FeedsStatus { threatfox: FeedStatus; threatfoxConfigured: boolean; r2Configured: boolean }
 
-const SOURCE_LABEL: Record<string, string> = { manual: tr("Manual"), csv: "CSV", stix: "STIX", "spamhaus-drop": "Spamhaus DROP", "spamhaus-asn": "Spamhaus ASN-DROP", threatfox: "ThreatFox" };
+const SOURCE_LABEL: Record<string, string> = { manual: tr("Manual"), csv: "CSV", stix: "STIX", threatfox: "ThreatFox" };
 
 function FeedLine({ f }: { f: FeedStatus }) {
   if (!f.synced) return <div>{f.label}: {tr("ainda não sincronizado")}</div>;
@@ -166,7 +166,7 @@ function Iocs() {
   };
   const feeds = data?.feeds;
   return (
-    <Section title={tr("Watchlist de IOCs")} description={tr("IP/CIDR, ASN, JA4, user-agent e caminho. Aceita CSV (tipo,valor,nota) ou STIX. Novos eventos geram alerta; o retro-hunt varre os últimos 7 dias dos IOCs manuais e os eventos recentes dos feeds de ameaça. Feeds de ameaça (Spamhaus/ThreatFox) ficam no R2, não aparecem nesta lista — veja o status abaixo.")}
+    <Section title={tr("Watchlist de IOCs")} description={tr("IP/CIDR, ASN, JA4, user-agent e caminho. Aceita CSV (tipo,valor,nota) ou STIX. Novos eventos geram alerta; o retro-hunt varre os últimos 7 dias dos IOCs manuais e os eventos recentes do feed de ameaça. O feed de ameaça (ThreatFox) fica no R2, não aparece nesta lista — veja o status abaixo.")}
       right={analyst ? (
         <div className="flex gap-2">
           <Button size="sm" variant="secondary" loading={busy} onClick={() => act(() => post("/api/soc/iocs/sync-feeds"), tr("Feeds sincronizados"))}>{tr("Sincronizar feeds")}</Button>
@@ -180,12 +180,8 @@ function Iocs() {
               description={tr("Os feeds baixam normalmente, mas o resultado não fica disponível para checagem — descomente [[r2_buckets]] no wrangler.toml e faça o deploy.")} />
           )}
           {feeds && (
-            <Banner variant="default" icon={<InfoIcon />} title={tr("Feeds de ameaça (Spamhaus DROP/ASN-DROP + ThreatFox)")}
-              description={<div className="flex flex-col gap-0.5">
-                <FeedLine f={feeds["spamhaus-drop"]} />
-                <FeedLine f={feeds["spamhaus-asn"]} />
-                {feeds.threatfoxConfigured ? <FeedLine f={feeds.threatfox} /> : <div>{tr("ThreatFox: defina o secret THREATFOX_API_KEY para habilitar (Auth-Key grátis em auth.abuse.ch)")}</div>}
-              </div>} />
+            <Banner variant="default" icon={<InfoIcon />} title={tr("Feed de ameaça (ThreatFox)")}
+              description={feeds.threatfoxConfigured ? <FeedLine f={feeds.threatfox} /> : <div>{tr("ThreatFox: defina o secret THREATFOX_API_KEY para habilitar (Auth-Key grátis em auth.abuse.ch)")}</div>} />
           )}
           {analyst && (
             <div className="flex flex-col gap-2">

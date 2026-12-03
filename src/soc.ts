@@ -109,8 +109,8 @@ export async function runIocChecks(env: Env) {
   const prev = (await env.DB.prepare("SELECT value FROM detect_state WHERE key = ?").bind(key).first<{ value: string }>())?.value
     ?? new Date(Date.now() - 3600_000).toISOString();
   // Exclui CIDR de IP já na consulta (o loop os pula de qualquer forma — ver abaixo) para não gastar
-  // uma vaga do LIMIT 200 com um IOC que não vai ser checado; feeds como o Spamhaus DROP importam
-  // milhares de faixas de CIDR, então sem isso o orçamento horário acaba todo neles.
+  // uma vaga do LIMIT 200 com um IOC que não vai ser checado; uma importação CSV/STIX com muitas faixas
+  // de CIDR cadastradas manualmente, por exemplo, esgotaria o orçamento horário sem essa exclusão.
   const iocs = (await env.DB.prepare("SELECT * FROM iocs WHERE NOT (type = 'ip' AND instr(value, '/') > 0) ORDER BY created_at DESC LIMIT 200").all<any>()).results;
   // Sem filtro de zona a consulta não usa idx_ev_zone_dt e vira varredura completa de security_events a
   // cada IOC, a cada hora — cara mesmo com poucos IOCs. Com zone_id IN (...) o índice (zone_id, datetime)

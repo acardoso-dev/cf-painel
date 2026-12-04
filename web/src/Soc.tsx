@@ -230,6 +230,23 @@ function Detection({ zoneId }: { zoneId: string }) {
           ]} />}
         </Optional>
       </Section>
+      <Section title={tr("Atividade coordenada por bloco de IP (ASN)")}
+        description={tr("Várias origens distintas do mesmo ASN, poucas requisições cada, espalhadas por boa parte da janela — scraping/automação distribuída (rotação de IP) que não aparece como pico de um IP só nem como anomalia de volume do ASN inteiro.")}>
+        <Optional<{ found: { zone: string; asn: number | null; asn_desc: string; country: string | null; ips: number; events: number; mitigated: number; hosts: number; spreadHours: number; avgPerIp: number; prevIps: number; prevEvents: number }[] }> path="/api/soc/coordinated">
+          {(d) => <DataTable rows={d.found} empty={tr("Nenhum bloco de IP com atividade coordenada.")} cols={[
+            { key: "zone", label: tr("Zona") },
+            { key: "asn", label: "ASN", render: (r) => <Mono>{r.asn ? `AS${r.asn}` : "—"} {r.asn_desc}</Mono> },
+            { key: "country", label: tr("País") },
+            { key: "ips", label: tr("IPs distintos"), num: true, render: (r) => <Badge variant={r.prevIps && r.ips >= 3 * Math.max(r.prevIps, 1) ? "red" : "orange"}>{fmtN(r.ips)}</Badge> },
+            { key: "events", label: tr("Eventos"), num: true, render: (r) => fmtN(r.events) },
+            { key: "avgPerIp", label: tr("Média/IP"), num: true },
+            { key: "spreadHours", label: tr("Espalhado por"), num: true, render: (r) => tr("{0} h", [r.spreadHours]) },
+            { key: "mitigated", label: tr("Mitigados"), num: true, render: (r) => fmtN(r.mitigated) },
+            { key: "hosts", label: tr("Hosts"), num: true },
+            { key: "prevIps", label: tr("IPs no período anterior"), num: true, render: (r) => fmtN(r.prevIps) },
+          ]} />}
+        </Optional>
+      </Section>
       <Section title={tr("Cobertura de regras gerenciadas do WAF")} description={tr("Zonas sem o ruleset gerenciado ou com regras novas apenas em Log/desativadas (ex.: emergency release).")}>
         <Optional<{ zones: { zone: string; status: string; logOnlyCount?: number; disabled: number; newRules: string[]; logOnly: string[] }[] }> path="/api/soc/waf-coverage">
           {(d) => <DataTable rows={d.zones} cols={[

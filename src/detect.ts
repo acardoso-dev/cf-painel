@@ -7,6 +7,7 @@ import { notify, zoneLink } from "./alerts";
 import { aiLimits, AiBlocked, estimateNeurons, estimateUsd, reserve } from "./aiguard";
 import { unavailable, planError, type Unavailable } from "./avail";
 import { callLlm, LlmError, SECRET_OF, type ChatMessage } from "./llm";
+import { MITIGATION_ACTIONS, sqlList } from "./hunting";
 
 const bad = (m: string, status = 400) => Object.assign(new Error(m), { status });
 const inList = (ids: string[]) => ids.map(() => "?").join(",") || "''";
@@ -150,6 +151,71 @@ export async function anomalies(env: Env, allowed: string[] | null, notifyNew = 
     }
   }
   return { found };
+}
+
+// ------------------------------------------------------------------ Atividade coordenada por bloco de IP (ASN)
+//
+// Pega o padrão que nem o pico por IP (Hunting → Picos, 1 IP só, janela curta) nem a anomalia de volume
+// acima (1 dimensão inteira, 24h x 24h) enxergam sozinhos: muitas origens DISTINTAS do mesmo ASN/bloco de
+// rede, cada uma gerando pouco volume, espalhadas ao longo de boa parte da janela — scraping distribuído
+// ou automação (inclusive agentes de IA) girando IPs pra não acender rate limit nem destacar um único IP.
+// "Bloco" aqui é o ASN (client_asn já vem resolvido pela Cloudflare); agrupar por /24 ou /64 de verdade
+// exigiria parsear o texto do IP a cada linha, o que sai caro no D1 — ASN já é o que o resto do painel
+// usa como "bloco de rede" (ver Anomalias acima e Investigação de IP).
+export interface CoordinatedBlock {
+  zone_id: string; zone: string; asn: number | null; asn_desc: string; country: string | null;
+  ips: number; events: number; mitigated: number; hosts: number;
+  first: string; last: string; spreadHours: number; avgPerIp: number;
+  prevIps: number; prevEvents: number;
+}
+
+export async function coordinatedBlocks(env: Env, allowed: string[] | null, opts: {
+  hours?: number; minIps?: number; minEvents?: number; maxAvgPerIp?: number; minSpread?: number;
+} = {}) {
+  const hours = Math.min(Math.max(opts.hours ?? 24, 6), 24 * 30);
+  const minIps = Math.min(Math.max(opts.minIps ?? 8, 3), 1000);
+  const minEvents = Math.min(Math.max(opts.minEvents ?? 30, 5), 100000);
+  const maxAvgPerIp = Math.min(Math.max(opts.maxAvgPerIp ?? 8, 1), 1000);
+  const minSpread = Math.min(Math.max(opts.minSpread ?? 0.5, 0.1), 1);
+  const zs = await visible(env, allowed);
+  const now = Date.now();
+  const since = new Date(now - hours * 3600_000).toISOString();
+  const prevSince = new Date(now - 2 * hours * 3600_000).toISOString();
+  const MIT = `action IN (${sqlList(MITIGATION_ACTIONS)})`;
+  const found: CoordinatedBlock[] = [];
+  for (const z of zs) {
+    const [cur, prev] = await Promise.all([
+      env.DB.prepare(
+        `SELECT client_asn AS asn, MAX(client_asn_desc) AS asn_desc, MAX(country) AS country,
+                COUNT(DISTINCT client_ip) AS ips, COUNT(*) AS events, SUM(${MIT}) AS mitigated,
+                COUNT(DISTINCT host) AS hosts, MIN(datetime) AS first, MAX(datetime) AS last
+           FROM security_events WHERE zone_id = ? AND datetime >= ? AND client_asn IS NOT NULL
+           GROUP BY client_asn HAVING ips >= ? AND events >= ? ORDER BY ips DESC LIMIT 100`,
+      ).bind(z.id, since, minIps, minEvents).all<any>(),
+      env.DB.prepare(
+        `SELECT client_asn AS asn, COUNT(DISTINCT client_ip) AS ips, COUNT(*) AS events
+           FROM security_events WHERE zone_id = ? AND datetime >= ? AND datetime < ? AND client_asn IS NOT NULL
+           GROUP BY client_asn`,
+      ).bind(z.id, prevSince, since).all<any>(),
+    ]);
+    const prevByAsn = new Map((prev.results as any[]).map((r) => [r.asn, r]));
+    for (const r of cur.results as any[]) {
+      const spreadHours = (Date.parse(r.last) - Date.parse(r.first)) / 3600_000;
+      const avgPerIp = r.events / Math.max(r.ips, 1);
+      // Fica de fora o que já é pico concentrado (pouco espalhado) ou já tem 1 IP dominando o volume —
+      // esses dois casos o Hunting → Picos e a Triagem por IP já cobrem.
+      if (spreadHours < hours * minSpread || avgPerIp > maxAvgPerIp) continue;
+      const p = prevByAsn.get(r.asn);
+      found.push({
+        zone_id: z.id, zone: z.name, asn: r.asn, asn_desc: r.asn_desc || "", country: r.country,
+        ips: r.ips, events: r.events, mitigated: r.mitigated || 0, hosts: r.hosts,
+        first: r.first, last: r.last, spreadHours: +spreadHours.toFixed(1), avgPerIp: +avgPerIp.toFixed(1),
+        prevIps: p?.ips || 0, prevEvents: p?.events || 0,
+      });
+    }
+  }
+  found.sort((a, b) => b.ips - a.ips);
+  return { hours, minIps, minEvents, maxAvgPerIp, minSpread, found };
 }
 
 // ------------------------------------------------------------------ IA

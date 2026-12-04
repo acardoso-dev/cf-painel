@@ -28,7 +28,7 @@ import { addTrusted, deleteTrusted, importTrusted, listTrusted, trustedCsv, upda
 import { activityCsv, activityRows, activityUsers, logActivity } from "./activity";
 import { aiUsage } from "./aiguard";
 import { decodeAll } from "./decoder";
-import { accessLogins, aiChat, aiSummary, anomalies, baselineAnomalies, pageShield, probeHistory, runProbes, wafCoverage } from "./detect";
+import { accessLogins, aiChat, aiSummary, anomalies, baselineAnomalies, coordinatedBlocks, pageShield, probeHistory, runProbes, wafCoverage } from "./detect";
 import { globalSearch, searchAiPrompt } from "./search";
 import { buildIncidentPdf, listIncidentFiles, snapshotEvidence } from "./respond";
 import { tr, getLang } from "./i18n";
@@ -297,6 +297,13 @@ async function route(req: Request, env: Env, ctx: ExecutionContext, who: Princip
     if (sub === "access" && req.method === "GET") return json(await accessLogins(env, allowed));
     if (sub === "anomalies" && req.method === "GET") return json(await anomalies(env, allowed));
     if (sub === "baseline" && req.method === "GET") return json(await baselineAnomalies(env, allowed));
+    if (sub === "coordinated" && req.method === "GET") {
+      return json(await coordinatedBlocks(env, allowed, {
+        hours: clampInt(url.searchParams.get("hours"), 24, 6, 24 * 30),
+        minIps: clampInt(url.searchParams.get("minIps"), 8, 3, 1000),
+        minEvents: clampInt(url.searchParams.get("minEvents"), 30, 5, 100000),
+      }));
+    }
     if (sub === "probe" && req.method === "GET") return json(await probeHistory(env, allowed, String(url.searchParams.get("zone_id") || "")));
     if (sub === "probe" && req.method === "POST") { return json(await runProbes(env, allowed, String((await readJson()).zone_id || ""), who.email)); }
     if (sub === "ai.usage" && req.method === "GET") return json(await aiUsage(env, who.email));

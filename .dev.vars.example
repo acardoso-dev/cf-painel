@@ -1,3 +1,8 @@
 # Só para desenvolvimento local (wrangler dev). Nunca commitar o .dev.vars real.
 DEV_BYPASS_ACCESS=true
 CF_API_TOKEN=cole_o_token_aqui
+
+# Opcional: com token real de produção, reduz o quanto cada sincronização de zona
+# consome da API da Cloudflare durante testes locais (padrões: 72 e 90).
+# BACKFILL_HOURS=6
+# RETENTION_DAYS=7

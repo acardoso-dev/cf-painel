@@ -38,6 +38,27 @@ O painel é **multi-idioma: português (padrão) e inglês**, por escolha de cad
 - **API**: `X-Lang: en` em qualquer chamada devolve mensagens e catálogos em inglês. Valores de dados (severidade `Crítica/Alta/Média/Baixa`, status, nomes de campo) **não** são traduzidos, então scripts funcionam nos dois idiomas.
 - **Novo texto**: o texto em português é a chave do dicionário. Use `tr("Texto em português")` (interface: `web/src/i18n.ts`; servidor: `src/i18n.ts`) e acrescente a tradução em `shared/en.ts`. Valores entram como `{0}`, `{1}`: `tr("{0} eventos", [n])`. Texto sem tradução cai para o português, então nada some da tela.
 
+## Uso local
+
+Dá pra rodar o painel inteiro localmente, com **D1 e R2 locais** (simulados em disco pelo `wrangler dev`, isolados da sua conta) e, ainda assim, usando o **token real** da Cloudflare pra sincronizar zonas de verdade:
+
+```bash
+git pull
+cp .dev.vars.example .dev.vars   # edite e cole o seu CF_API_TOKEN real
+npx wrangler dev
+```
+
+O `.dev.vars` nunca é commitado (está no `.gitignore`). `DEV_BYPASS_ACCESS=true` só funciona em `localhost`/`127.0.0.1` — te loga automaticamente como `dev@localhost`, sem precisar configurar Cloudflare Access. Pra testar relatórios em PDF ou o grafo de ataque com rollup no R2, descomente o bloco `[[r2_buckets]]` no `wrangler.toml` antes de rodar.
+
+**O que muda na Saúde da ingestão rodando local:**
+
+- **D1 e R2 ficam isolados** (banco local, vazio, separado do de produção) — os percentuais de "cota diária" que o painel mostra passam a refletir só o uso local, sem relação com a cota real da sua conta.
+- **O cron não dispara sozinho** no `wrangler dev` — pra testar a coleta periódica, rode com `npx wrangler dev --test-scheduled` e dispare manualmente com `curl "http://localhost:8787/__scheduled?cron=*/10+*+*+*+*"`. Sem isso, a aba Saúde vai mostrar "sem coletar há X horas" o tempo todo, o que é esperado.
+- **A IA (binding `[ai]`, Workers AI) *não* é local** — mesmo em `wrangler dev`, as chamadas vão pro serviço de verdade da Cloudflare e consomem Neurons reais da sua conta (conta pro mesmo teto de 8000/dia). D1 e R2 ficam isolados; a IA, não.
+- **O token puxa dados reais** — toda sincronização de zona (inclusive o backfill inicial) bate na API de verdade da Cloudflare, mesmo gravando no D1 local. Pra um teste mais leve, reduza `BACKFILL_HOURS`/`RETENTION_DAYS` no `.dev.vars` (ver `.dev.vars.example`).
+
+Veja também [Ambiente de desenvolvimento com dados fictícios](docs/pt/desenvolvimento.md) pra testar sem token nenhum, com dados inventados.
+
 ## Documentação
 
 | Assunto | Onde |

@@ -1,7 +1,7 @@
 import { useMemo, useState } from "react";
 import { Badge, Banner, Button, Dialog, Grid, LayerCard, Meter, Text, useKumoToastManager } from "@cloudflare/kumo";
 import { CheckCircleIcon, InfoIcon, TrashIcon, WarningCircleIcon, WarningIcon } from "@phosphor-icons/react";
-import { ago, api, fmtDt, fmtN } from "./lib";
+import { ago, api, fmtDt, fmtN, getMe } from "./lib";
 import { DataTable, ErrorBanner, Kpi, Loading, Mono, Section, useApi } from "./ui";
 import { MultiSeries } from "./charts";
 import { tr, tx } from "./i18n";
@@ -106,6 +106,7 @@ export function Health({ dark }: { dark: boolean }) {
 
   const b = data.budget;
   const L = b.limits;
+  const dev = !!getMe()?.dev;
   const problems = data.zones.filter((z) => (z.events_error && !isGap(z.events_error)) || z.config_error || stale(z.events_last_run, 40) || stale(z.config_last_run, 180));
 
   return (
@@ -118,26 +119,36 @@ export function Health({ dark }: { dark: boolean }) {
       )}
 
       <Section
-        title={tr("Cotas do plano gratuito (hoje, UTC)")}
-        description={tr("Os limites do D1 são da conta inteira; o painel se limita a {0}% deles (USAGE_SHARE) para sobrar espaço aos seus outros projetos. Ao passar do limite no plano gratuito as consultas falham até 00:00 UTC — não há cobrança.", [Math.round(L.share * 100)])}
+        title={dev ? tr("Uso do banco (ambiente local)") : tr("Cotas do plano gratuito (hoje, UTC)")}
+        description={dev
+          ? tr("Este Worker está rodando em wrangler dev: o D1 é local e isolado, sem relação com a cota da sua conta Cloudflare. Os números abaixo são só deste banco local.")
+          : tr("Os limites do D1 são da conta inteira; o painel se limita a {0}% deles (USAGE_SHARE) para sobrar espaço aos seus outros projetos. Ao passar do limite no plano gratuito as consultas falham até 00:00 UTC — não há cobrança.", [Math.round(L.share * 100)])}
       >
-        <div className="grid grid-cols-1 gap-5 md:grid-cols-3">
-          <div>
-            <Meter label={tr("Linhas lidas (D1)")} value={Math.min(100, b.readPct * 100)} indicatorClassName={meterTone(b.readPct)}
-              customValue={`${fmtN(b.usage.rows_read)} / ${fmtN(b.readsCap)}`} />
-            <Text variant="secondary" size="xs">{tr("Limite da conta:")} {fmtN(L.readsPerDay)}{tr("/dia · relatórios suspensos em 90%")}</Text>
+        {dev ? (
+          <div className="grid grid-cols-1 gap-5 md:grid-cols-3">
+            <Kpi label={tr("Linhas lidas (D1 local)")} value={fmtN(b.usage.rows_read)} />
+            <Kpi label={tr("Linhas escritas (D1 local)")} value={fmtN(b.usage.rows_written)} />
+            <Kpi label={tr("Tamanho do banco")} value={mb(b.size)} />
           </div>
-          <div>
-            <Meter label={tr("Linhas escritas (D1)")} value={Math.min(100, b.writePct * 100)} indicatorClassName={meterTone(b.writePct)}
-              customValue={`${fmtN(b.usage.rows_written)} / ${fmtN(b.writesCap)}`} />
-            <Text variant="secondary" size="xs">{tr("Limite da conta:")} {fmtN(L.writesPerDay)}{tr("/dia · econômico em 50%, pausa em 85%")}</Text>
+        ) : (
+          <div className="grid grid-cols-1 gap-5 md:grid-cols-3">
+            <div>
+              <Meter label={tr("Linhas lidas (D1)")} value={Math.min(100, b.readPct * 100)} indicatorClassName={meterTone(b.readPct)}
+                customValue={`${fmtN(b.usage.rows_read)} / ${fmtN(b.readsCap)}`} />
+              <Text variant="secondary" size="xs">{tr("Limite da conta:")} {fmtN(L.readsPerDay)}{tr("/dia · relatórios suspensos em 90%")}</Text>
+            </div>
+            <div>
+              <Meter label={tr("Linhas escritas (D1)")} value={Math.min(100, b.writePct * 100)} indicatorClassName={meterTone(b.writePct)}
+                customValue={`${fmtN(b.usage.rows_written)} / ${fmtN(b.writesCap)}`} />
+              <Text variant="secondary" size="xs">{tr("Limite da conta:")} {fmtN(L.writesPerDay)}{tr("/dia · econômico em 50%, pausa em 85%")}</Text>
+            </div>
+            <div>
+              <Meter label={tr("Tamanho do banco")} value={Math.min(100, (b.sizePct || 0) * 100)} indicatorClassName={meterTone(b.sizePct || 0)}
+                customValue={`${mb(b.size)} / ${mb(L.maxDbBytes)}`} />
+              <Text variant="secondary" size="xs">{tr("Limpeza automática dos mais antigos a partir de 75%, até voltar a 65%")}</Text>
+            </div>
           </div>
-          <div>
-            <Meter label={tr("Tamanho do banco")} value={Math.min(100, (b.sizePct || 0) * 100)} indicatorClassName={meterTone(b.sizePct || 0)}
-              customValue={`${mb(b.size)} / ${mb(L.maxDbBytes)}`} />
-            <Text variant="secondary" size="xs">{tr("Limpeza automática dos mais antigos a partir de 75%, até voltar a 65%")}</Text>
-          </div>
-        </div>
+        )}
         <div className="mt-4 flex flex-wrap items-center gap-2">
           <Badge variant={b.ingest === "full" ? "success" : b.ingest === "economy" ? "warning" : "error"} appearance="dot">
             {tr("Coleta:")} {INGEST_LABEL[b.ingest]}

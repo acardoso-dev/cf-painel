@@ -3,7 +3,7 @@
 
 import type { Env } from "./env";
 import { getOne, cfFetchJson } from "./cf";
-import { notify } from "./alerts";
+import { notify, settingsLink, zoneLink } from "./alerts";
 import { tr } from "./i18n";
 
 export interface AuditEntry { id: string; when: string; actor: string; ip: string | null; action: string; resource: string; zone: string | null; result: string | null; sensitive: boolean }
@@ -56,7 +56,13 @@ export async function runCfAuditChecks(env: Env): Promise<void> {
     for (const e of hot) {
       await notify(env, { type: "cfaudit", dedupe: `cfaudit:${e.id || `${e.when}:${e.action}`}`, dedupeHours: 48,
         title: tr("Ação sensível na conta Cloudflare: {0}", [e.action]),
-        lines: [[tr("Quem"), e.actor || "—"], ["IP", e.ip ?? "—"], [tr("Recurso"), e.resource || "—"], [tr("Quando"), e.when]] });
+        lines: [
+          [tr("Quem"), e.actor || "—"], ["IP", e.ip ?? "—"], [tr("Ação"), e.action || "—"], [tr("Recurso"), e.resource || "—"],
+          ...(e.zone ? [[tr("Zona"), e.zone] as [string, string]] : []),
+          [tr("Resultado"), e.result || "—"], [tr("Quando"), e.when],
+        ],
+        // Zona na entrada (ex. mudança de regra/DNS) linka pra lá; conta (tokens, membros, MFA, cobrança) linka pras Configurações.
+        url: e.zone ? zoneLink(e.zone, "settings") : settingsLink(), linkLabel: e.zone ? tr("Ver configurações da zona") : tr("Ver configurações") });
     }
   } catch (e) { console.error("cfaudit:", (e as Error).message); }
 }

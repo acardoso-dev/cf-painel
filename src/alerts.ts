@@ -44,6 +44,11 @@ export interface AlertMsg {
   /** não repete a mesma chave dentro da janela */
   dedupe?: string;
   dedupeHours?: number;
+  /** Sufixo de link direto pro painel (ver parseDeepLink em web/src/App.tsx), ex. "#gr-cyber.dev?tab=incidents&id=123".
+   *  Concatenado ao panelUrl configurado; sem isso, o botão/link leva só pra raiz do painel (comportamento de antes). */
+  url?: string;
+  /** Texto do botão/link, quando url está presente (padrão: "Abrir o painel"). */
+  linkLabel?: string;
 }
 
 const bad = (m: string) => Object.assign(new Error(m), { status: 400 });
@@ -204,6 +209,27 @@ export async function saveAlertCfg(env: Env, actor: string, body: any) {
 const clean = (s: unknown, n = 300) => String(s ?? "").replace(/[\u0000-\u001f\u007f]+/g, " ").trim().slice(0, n);
 const esc = htmlEscape;
 
+/** Link completo do alerta: panelUrl + sufixo de deep-link (m.url), quando os dois existem. Sem panelUrl
+ *  configurado, não tem link nenhum — como antes. Sem m.url, cai na raiz do painel — como antes. */
+const linkOf = (panelUrl: string, m: AlertMsg) => panelUrl ? panelUrl.replace(/\/+$/, "") + (m.url ?? "") : "";
+const linkLabel = (m: AlertMsg) => m.linkLabel || tr("Abrir o painel");
+
+/** Monta o sufixo de deep-link (ver parseDeepLink em web/src/App.tsx): "#<zona>?tab=...&..." — zoneName
+ *  vazio devolve undefined (sem zona resolvida, não dá pra montar link nenhum pra ela). */
+export function zoneLink(zoneName: string, tab: string, extra: Record<string, string> = {}): string | undefined {
+  if (!zoneName) return undefined;
+  return `#${encodeURIComponent(zoneName)}?${new URLSearchParams({ tab, ...extra }).toString()}`;
+}
+
+/** Deep-link pra fora de uma zona específica — hoje só a tela de Configurações (token, auditoria da conta). */
+export const settingsLink = (): string => "#?page=settings";
+
+/** Busca o nome (domínio) da zona a partir do id, pra montar o link — "" se não achar. */
+export async function zoneNameOf(env: Env, zoneId: string | null | undefined): Promise<string> {
+  if (!zoneId) return "";
+  return (await env.DB.prepare("SELECT name FROM zones WHERE id = ?").bind(zoneId).first<{ name: string }>())?.name ?? "";
+}
+
 async function postJson(url: string, body: unknown) {
   const r = await fetch(url, {
     method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body),
@@ -214,6 +240,7 @@ async function postJson(url: string, body: unknown) {
 }
 
 function teamsCard(m: AlertMsg, panelUrl: string) {
+  const link = linkOf(panelUrl, m);
   return {
     type: "message",
     attachments: [{
@@ -224,7 +251,7 @@ function teamsCard(m: AlertMsg, panelUrl: string) {
           { type: "TextBlock", text: clean(m.title, 200), weight: "Bolder", size: "Medium", wrap: true },
           { type: "FactSet", facts: m.lines.slice(0, 20).map(([title, value]) => ({ title: clean(title, 60), value: clean(value, 700) })) },
         ],
-        ...(panelUrl ? { actions: [{ type: "Action.OpenUrl", title: tr("Abrir o painel"), url: panelUrl }] } : {}),
+        ...(link ? { actions: [{ type: "Action.OpenUrl", title: linkLabel(m), url: link }] } : {}),
       },
     }],
   };
@@ -234,12 +261,13 @@ const chunk = <T,>(a: T[], n: number): T[][] => { const o: T[][] = []; for (let 
 
 function slackBody(m: AlertMsg, panelUrl: string) {
   const sx = (s: string) => s.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
+  const link = linkOf(panelUrl, m);
   return {
     text: clean(m.title, 200),
     blocks: [
       { type: "header", text: { type: "plain_text", text: clean(m.title, 150) } },
       ...chunk(m.lines.slice(0, 20), 10).map((part) => ({ type: "section", fields: part.map(([k, v]) => ({ type: "mrkdwn", text: `*${sx(clean(k, 60))}*\n${sx(clean(v, 700))}` })) })),
-      ...(panelUrl ? [{ type: "actions", elements: [{ type: "button", text: { type: "plain_text", text: tr("Abrir o painel") }, url: panelUrl }] }] : []),
+      ...(link ? [{ type: "actions", elements: [{ type: "button", text: { type: "plain_text", text: linkLabel(m) }, url: link }] }] : []),
     ],
   };
 }
@@ -247,10 +275,11 @@ function slackBody(m: AlertMsg, panelUrl: string) {
 async function sendEmail(env: Env, cfg: AlertCfg, m: AlertMsg) {
   const mail = env.EMAIL;
   if (!mail) throw new Error(tr("binding EMAIL não configurado no wrangler.toml"));
-  const text = `${clean(m.title, 200)}\n\n${m.lines.map(([k, v]) => `${clean(k, 60)}: ${clean(v, 700)}`).join("\n")}${cfg.panelUrl ? `\n\n${cfg.panelUrl}` : ""}\n`;
+  const link = linkOf(cfg.panelUrl, m);
+  const text = `${clean(m.title, 200)}\n\n${m.lines.map(([k, v]) => `${clean(k, 60)}: ${clean(v, 700)}`).join("\n")}${link ? `\n\n${link}` : ""}\n`;
   const html = `<div style="font-family:Arial,sans-serif;font-size:14px"><h3 style="margin:0 0 12px">${esc(clean(m.title, 200))}</h3>`
     + `<table cellpadding="4">${m.lines.map(([k, v]) => `<tr><td style="color:#666">${esc(clean(k, 60))}</td><td>${esc(clean(v, 700))}</td></tr>`).join("")}</table>`
-    + `${cfg.panelUrl ? tr("<p><a href=\"{0}\">Abrir o painel</a></p>", [esc(cfg.panelUrl)]) : ""}</div>`;
+    + `${link ? `<p><a href="${esc(link)}">${esc(linkLabel(m))}</a></p>` : ""}</div>`;
   const results = await Promise.allSettled(cfg.emailTo.map((to) =>
     mail.send({ to, from: { email: cfg.emailFrom, name: tr("Painel WAF") }, subject: tr("[Painel WAF] {0}", [clean(m.title, 150)]), text, html })));
   const failed = results.filter((r) => r.status === "rejected") as PromiseRejectedResult[];
@@ -409,6 +438,13 @@ async function notifyAuditIn(env: Env, actor: string, zoneId: string | null, act
     if (zoneId) zone = (await env.DB.prepare("SELECT name FROM zones WHERE id = ?").bind(zoneId).first<{ name: string }>())?.name ?? "";
     const failed = result.startsWith("erro");
     const { resumo, lines } = auditLines(action, target, detail);
+    // Deep-link pelo prefixo da ação: regra do WAF -> aba Regras, acesso (IP rule) -> Ações, DNS -> DNS,
+    // configuração da zona -> Configurações da zona; sem zona (config.* é da conta, não de uma zona) ->
+    // Configurações da conta. Ligado a um incidente (ex. verdict/comentário) -> abre o incidente direto.
+    const tabFor = (a: string): string =>
+      a.startsWith("waf_rule") ? "rules" : a.startsWith("ip_rule") ? "actions" : a.startsWith("dns") ? "dns" : "settings";
+    const url = detail.incidentId && zone ? zoneLink(zone, "incidents", { id: String(detail.incidentId) })
+      : zone ? zoneLink(zone, tabFor(action)) : settingsLink();
     await notify(env, {
       type: "write",
       title: `${failed ? "Tentativa falhou: " : ""}${ACTION_PT[action] || action}${zone ? ` em ${zone}` : ""}`,
@@ -420,6 +456,7 @@ async function notifyAuditIn(env: Env, actor: string, zoneId: string | null, act
         ...(detail.incidentId ? [[tr("Incidente ligado"), `#${detail.incidentId}`] as [string, string]] : []),
         [tr("Quando"), agora()],
       ],
+      url, linkLabel: detail.incidentId ? tr("Abrir o incidente") : zone ? tr("Ver na zona") : tr("Ver configurações"),
     });
   } catch (e) { console.error("alerta de auditoria:", (e as Error).message); }
 }
@@ -434,7 +471,9 @@ export async function runAlertChecks(env: Env): Promise<string> {
   if (cfg.events.includes("incident")) {
     const min = SEV_RANK[cfg.minSeverity] ?? 3;
     const list = (await env.DB.prepare(
-      `SELECT i.id, i.title, i.severity, i.events, i.first_seen, z.name AS zone FROM incidents i JOIN zones z ON z.id = i.zone_id
+      `SELECT i.id, i.title, i.severity, i.events, i.first_seen, i.ip_count, i.mitigated, i.not_mitigated, i.exposed,
+              i.asn, i.asn_desc, i.country, i.tool, i.kind, z.name AS zone
+       FROM incidents i JOIN zones z ON z.id = i.zone_id
         WHERE i.status = 'new' AND i.first_seen >= ? ORDER BY i.first_seen DESC LIMIT 20`)
       .bind(new Date(Date.now() - 24 * 3600_000).toISOString()).all<any>()).results;
     let n = 0;
@@ -444,7 +483,17 @@ export async function runAlertChecks(env: Env): Promise<string> {
       await done({
         type: "incident", dedupe: `incident:${i.id}`, dedupeHours: 24 * 30,
         title: tr("Incidente {0}: {1}", [i.severity, clean(i.title, 120)]),
-        lines: [[tr("Zona"), i.zone], [tr("Severidade"), i.severity], [tr("Eventos"), String(i.events)], [tr("Início"), i.first_seen]],
+        lines: [
+          [tr("Zona"), i.zone], [tr("Severidade"), i.severity], [tr("Tipo"), i.kind === "campaign" ? tr("Campanha (vários IPs)") : "IP"],
+          [tr("Eventos"), String(i.events)], [tr("IPs envolvidos"), String(i.ip_count ?? 1)],
+          [tr("Mitigados / não mitigados"), `${i.mitigated ?? 0} / ${i.not_mitigated ?? 0}`],
+          ...(i.exposed ? [[tr("Expostos (não bloqueados)"), String(i.exposed)] as [string, string]] : []),
+          ...(i.asn ? [[tr("ASN"), `${i.asn}${i.asn_desc ? ` (${i.asn_desc})` : ""}`] as [string, string]] : []),
+          ...(i.country ? [[tr("País"), i.country] as [string, string]] : []),
+          ...(i.tool ? [[tr("Ferramenta detectada"), i.tool] as [string, string]] : []),
+          [tr("Início"), i.first_seen],
+        ],
+        url: zoneLink(i.zone, "incidents", { id: String(i.id) }), linkLabel: tr("Abrir o incidente"),
       });
       if (sent > before) n++;
     }
@@ -454,7 +503,8 @@ export async function runAlertChecks(env: Env): Promise<string> {
   if (cfg.events.includes("sla")) {
     const slaMin = Number(env.SLA_ACK_MINUTES) || 30;
     const late = (await env.DB.prepare(
-      `SELECT i.id, i.title, i.severity, i.created_at, z.name AS zone FROM incidents i JOIN zones z ON z.id = i.zone_id
+      `SELECT i.id, i.title, i.severity, i.created_at, i.events, i.ip_count, i.assigned_to, z.name AS zone
+       FROM incidents i JOIN zones z ON z.id = i.zone_id
         WHERE i.status = 'new' AND i.severity IN ('Crítica','Alta') AND i.created_at <= ? AND i.created_at >= ? ORDER BY i.created_at LIMIT 10`)
       .bind(new Date(Date.now() - slaMin * 60_000).toISOString(), new Date(Date.now() - 7 * 86400_000).toISOString()).all<any>()).results;
     for (const i of late) {
@@ -462,7 +512,13 @@ export async function runAlertChecks(env: Env): Promise<string> {
       await done({
         type: "sla", dedupe: `sla:${i.id}`, dedupeHours: 24 * 7,
         title: tr("SLA estourado: incidente #{0} sem reconhecer", [i.id]),
-        lines: [[tr("Zona"), i.zone], [tr("Incidente"), clean(i.title, 120)], [tr("Severidade"), i.severity], [tr("Sem reconhecer há"), `${min} min (SLA ${slaMin} min)`]],
+        lines: [
+          [tr("Zona"), i.zone], [tr("Incidente"), clean(i.title, 120)], [tr("Severidade"), i.severity],
+          [tr("Eventos"), String(i.events)], [tr("IPs envolvidos"), String(i.ip_count ?? 1)],
+          [tr("Responsável"), i.assigned_to || tr("ninguém designado")],
+          [tr("Sem reconhecer há"), tr("{0} min (SLA {1} min)", [min, slaMin])],
+        ],
+        url: zoneLink(i.zone, "incidents", { id: String(i.id) }), linkLabel: tr("Abrir o incidente"),
       });
     }
   }
@@ -476,7 +532,13 @@ export async function runAlertChecks(env: Env): Promise<string> {
         await done({
           type: "token", dedupe: `token:${which}:${t.expires_on || t.status}`, dedupeHours: 24,
           title: t.status !== "active" ? tr("Token da Cloudflare inativo") : tr("Token da Cloudflare expira em {0} dia(s)", [days]),
-          lines: [["Token", which === "write" ? "CF_API_TOKEN_WRITE" : "CF_API_TOKEN"], [tr("Status"), t.status || "?"], ["Expira em", t.expires_on || tr("sem data")]],
+          lines: [
+            ["Token", which === "write" ? "CF_API_TOKEN_WRITE" : "CF_API_TOKEN"], [tr("Status"), t.status || "?"],
+            ["Expira em", t.expires_on || tr("sem data")],
+            ...(days !== null ? [[tr("Dias restantes"), String(days)] as [string, string]] : []),
+            [tr("Ação"), tr("Gere um novo token na Cloudflare e atualize o secret no Worker")],
+          ],
+          url: settingsLink(), linkLabel: tr("Ver configurações"),
         });
       }
     }
@@ -488,10 +550,16 @@ export async function runAlertChecks(env: Env): Promise<string> {
         WHERE s.kind = 'events' AND s.last_run IS NOT NULL AND (s.last_run < ? OR s.last_error IS NOT NULL) LIMIT 10`)
       .bind(new Date(Date.now() - 90 * 60_000).toISOString()).all<any>()).results;
     for (const z of stale) {
+      const minAgo = z.last_run ? Math.round((Date.now() - Date.parse(z.last_run)) / 60_000) : null;
       await done({
         type: "ingest", dedupe: `ingest:${z.id}`, dedupeHours: 6,
         title: tr("Coleta de eventos com problema: {0}", [z.name]),
-        lines: [[tr("Zona"), z.name], [tr("Última execução"), z.last_run], [tr("Erro"), z.last_error || tr("sem atualização há mais de 90 min")]],
+        lines: [
+          [tr("Zona"), z.name], [tr("Última execução"), z.last_run],
+          ...(minAgo !== null ? [[tr("Há quanto tempo"), tr("{0} min atrás", [minAgo])] as [string, string]] : []),
+          [tr("Erro"), z.last_error || tr("sem atualização há mais de 90 min")],
+        ],
+        url: zoneLink(z.name, "overview"), linkLabel: tr("Ver visão geral"),
       });
     }
   }

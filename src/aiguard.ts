@@ -5,8 +5,15 @@
 
 import type { Env } from "./env";
 import { tr } from "./i18n";
-import { notify } from "./alerts";
+import { notify, zoneLink } from "./alerts";
 import { configuredProvider, DEFAULT_MODEL, EXTERNAL_RATES, type Provider } from "./llm";
+
+// O uso de IA é da conta inteira, não de uma zona — mas o link do alerta precisa de alguma zona
+// selecionada pra abrir o painel (a aba Saúde em si não depende de qual). Qualquer uma serve.
+async function anyZoneLink(env: Env, tab: string): Promise<string | undefined> {
+  const z = await env.DB.prepare("SELECT name FROM zones ORDER BY name LIMIT 1").first<{ name: string }>();
+  return z ? zoneLink(z.name, tab) : undefined;
+}
 
 export const FREE_NEURONS_PER_DAY = 10_000;
 const USD_PER_NEURON = 0.011 / 1000;
@@ -120,7 +127,9 @@ async function reserveWorkersAi(env: Env, L: AiLimits, day: string, who: string,
     const after = (u.used.neurons ?? 0) + real;
     if (Number.isFinite(L.neurons) && after >= L.neurons * 0.8) {
       await notify(env, { type: "ingest", dedupe: `ai-80:${day}`, dedupeHours: 24, title: tr("Uso da IA em {0}% do limite diário", [Math.round(after / L.neurons * 100)]),
-        lines: [[tr("Neurons hoje"), String(Math.round(after))], [tr("Limite"), String(L.neurons)], [tr("Modelo de IA"), L.model]] }).catch(() => {});
+        lines: [[tr("Neurons hoje"), String(Math.round(after))], [tr("Limite"), String(L.neurons)], [tr("Modelo de IA"), L.model],
+          [tr("Zera às"), "00:00 UTC"]],
+        url: await anyZoneLink(env, "health"), linkLabel: tr("Ver saúde da ingestão") }).catch(() => {});
     }
   }, release: async () => {
     await env.DB.batch(["*", who].map((w) => env.DB.prepare("UPDATE ai_usage SET calls = MAX(0, calls - 1), neurons = MAX(0, neurons - ?) WHERE day = ? AND who = ?").bind(est, day, w)));
@@ -145,7 +154,9 @@ async function reserveExternal(env: Env, L: AiLimits, day: string, who: string, 
     const after = (u.used.usd ?? 0) + real;
     if (Number.isFinite(L.usdCap) && after >= L.usdCap * 0.8) {
       await notify(env, { type: "ingest", dedupe: `ai-80:${day}:${L.provider}`, dedupeHours: 24, title: tr("Uso da IA ({0}) em {1}% do limite diário", [L.provider, Math.round(after / L.usdCap * 100)]),
-        lines: [[tr("US$ hoje"), after.toFixed(2)], [tr("Limite"), `US$ ${L.usdCap.toFixed(2)}`], [tr("Modelo de IA"), L.model]] }).catch(() => {});
+        lines: [[tr("US$ hoje"), after.toFixed(2)], [tr("Limite"), `US$ ${L.usdCap.toFixed(2)}`], [tr("Modelo de IA"), L.model],
+          [tr("Zera às"), "00:00 UTC"]],
+        url: await anyZoneLink(env, "health"), linkLabel: tr("Ver saúde da ingestão") }).catch(() => {});
     }
   }, release: async () => {
     await env.DB.batch(["*", who].map((w) => env.DB.prepare("UPDATE ai_usage_external SET calls = MAX(0, calls - 1), cost_usd = MAX(0, cost_usd - ?) WHERE day = ? AND who = ? AND provider = ?").bind(est, day, w, L.provider)));

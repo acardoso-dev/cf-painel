@@ -1,7 +1,7 @@
 // Fila e página de incidentes, no espírito do Microsoft Defender XDR.
 import { IncidentChat, IncidentExtras } from "./Soc";
 import { KanbanBoard } from "./Kanban";
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import {
   Badge, Banner, Button, ClipboardText, Empty, Grid, Input, LayerCard, Select, Tabs, Text, useKumoToastManager,
 } from "@cloudflare/kumo";
@@ -38,11 +38,14 @@ const patch = (id: number, body: Record<string, unknown>) =>
 const bulkPatch = (ids: number[], body: Record<string, unknown>) =>
   api<{ ok: boolean; changed: number; denied: number[]; total: number }>("/api/incidents/bulk", { method: "PATCH", body: JSON.stringify({ ids, ...body }), headers: { "Content-Type": "application/json" } }).then((r) => { markFresh(); return r; });
 
-export function Incidents({ zoneId, dark, onInvestigate, onFilter }: {
+export function Incidents({ zoneId, dark, onInvestigate, onFilter, openId }: {
   zoneId: string; dark: boolean; onInvestigate: (ip: string) => void; onFilter: (f: Filters, hours?: number) => void;
+  /** Vem do link de um alerta (ver parseDeepLink em App.tsx) — abre esse incidente direto, sem passar pela lista. */
+  openId?: number | null;
 }) {
   const analyst = useAnalyst();
   const [selected, setSelected] = useState<number | null>(null);
+  useEffect(() => { if (openId) setSelected(openId); }, [openId]);
   const [status, setStatus] = useState("open");
   const [kind, setKind] = useState("all");
   const [reload, setReload] = useState(0);

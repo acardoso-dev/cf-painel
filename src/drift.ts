@@ -2,7 +2,7 @@
 // e registra o que mudou. Mudança sem registro correspondente na auditoria do painel = "externa".
 
 import type { Env } from "./env";
-import { notify } from "./alerts";
+import { notify, zoneLink } from "./alerts";
 import { tr } from "./i18n";
 
 export type Section = "dns" | "rules" | "iar" | "settings";
@@ -51,13 +51,16 @@ export async function recordDrift(env: Env, zoneId: string, section: Section, be
     if (via === "externo") {
       const zone = (await env.DB.prepare("SELECT name FROM zones WHERE id = ?").bind(zoneId).first<{ name: string }>())?.name ?? zoneId;
       const KIND_PT = { added: tr("criado"), changed: tr("alterado"), removed: tr("removido") } as const;
+      const SECTION_TAB: Record<Section, string> = { dns: "dns", rules: "rules", iar: "rules", settings: "settings" };
       await notify(env, {
         type: "drift",
         title: tr("Mudança fora do painel em {0}: {1}", [zone, SECTION_PT[section]]),
         lines: [
           [tr("Zona"), zone], [tr("Tipo"), SECTION_PT[section]], [tr("Itens"), `${total}`],
+          ...(total > changes.length ? [[tr("Mostrando"), tr("{0} de {1}", [changes.length, total])] as [string, string]] : []),
           ...changes.slice(0, 5).map((c): [string, string] => [KIND_PT[c.kind], cut(c.after ?? c.before ?? c.item, 160)]),
         ],
+        url: zoneLink(zone, SECTION_TAB[section]), linkLabel: tr("Ver {0}", [SECTION_PT[section]]),
       });
     }
   } catch (e) {

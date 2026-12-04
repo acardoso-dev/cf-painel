@@ -4,7 +4,7 @@
 import type { Env } from "./env";
 import { httpGroups as q } from "./cf";
 import { median } from "../shared/baseline";
-import { notify } from "./alerts";
+import { notify, zoneLink } from "./alerts";
 import { tr } from "./i18n";
 
 const LOGIN_PATH = ["login", "signin", "sign-in", "auth", "xmlrpc", "token", "session", "wp-login"];
@@ -103,16 +103,26 @@ export async function runNocChecks(env: Env): Promise<void> {
     try {
       const s = await nocSnapshot(env, z.id);
       const hour = s.last?.t ?? "";
+      const perfUrl = zoneLink(z.name, "traffic", { sub: "perf" });
+      const loginUrl = zoneLink(z.name, "traffic", { sub: "login" });
       if (s.spike && s.last) await notify(env, { type: "noc", dedupe: `noc:spike:${z.id}`, dedupeHours: 6,
-        title: tr("Pico de tráfego em {0}", [z.name]), lines: [[tr("Hora"), hour], [tr("Requisições"), String(s.last.total)], [tr("Mediana normal"), String(s.median)]] });
+        title: tr("Pico de tráfego em {0}", [z.name]),
+        lines: [[tr("Zona"), z.name], [tr("Hora"), hour], [tr("Requisições"), String(s.last.total)], [tr("Mediana normal (últimas horas)"), String(s.median)],
+          [tr("Quantas vezes a mediana"), s.median ? `${(s.last.total / s.median).toFixed(1)}×` : "—"]],
+        url: perfUrl, linkLabel: tr("Ver desempenho e origem") });
       if (s.highErrors && s.last) await notify(env, { type: "noc", dedupe: `noc:5xx:${z.id}`, dedupeHours: 6,
-        title: tr("Erros 5xx altos em {0}", [z.name]), lines: [[tr("Hora"), hour], ["5xx", tr("{0} de {1} ({2}%)", [s.last.e5xx, s.last.total, Math.round(s.last.rate5xx * 100)])]] });
+        title: tr("Erros 5xx altos em {0}", [z.name]),
+        lines: [[tr("Zona"), z.name], [tr("Hora"), hour], ["5xx", tr("{0} de {1} ({2}%)", [s.last.e5xx, s.last.total, Math.round(s.last.rate5xx * 100)])],
+          [tr("Limiar de alerta"), tr("≥ 50 erros e ≥ 5% das requisições")]],
+        url: perfUrl, linkLabel: tr("Ver desempenho e origem") });
       const a = await authAbuseReport(env, z.id, 3);
       for (const p of a.paths.filter((x) => x.verdict === "credential_stuffing" || x.verdict === "brute_force").slice(0, 2)) {
         await notify(env, { type: "noc", dedupe: `noc:auth:${z.id}:${p.path}`, dedupeHours: 6,
           title: `${p.verdict === "credential_stuffing" ? "Credential stuffing" : tr("Força bruta")} em ${z.name}${p.path}`,
-          lines: [[tr("Requisições (3h)"), String(p.requests)], ["IPs distintos", String(p.ips)], ["Falhas", `${Math.round(p.failShare * 100)}%`],
-            [tr("IP mais ativo"), p.topIp ? `${p.topIp.ip} (${p.topIp.n})` : "—"]] });
+          lines: [[tr("Zona"), z.name], [tr("Caminho"), p.path], [tr("Requisições (3h)"), String(p.requests)], ["IPs distintos", String(p.ips)], ["Falhas", `${Math.round(p.failShare * 100)}%`],
+            [tr("IP mais ativo"), p.topIp ? `${p.topIp.ip} (${p.topIp.n})` : "—"],
+            [tr("Veredito"), p.verdict === "credential_stuffing" ? tr("muitos IPs, poucas tentativas cada (típico de lista vazada)") : tr("um IP concentrando muitas tentativas")]],
+          url: loginUrl, linkLabel: tr("Ver login e abuso") });
       }
     } catch (e) { console.error("noc:", z.name, (e as Error).message); }
   }

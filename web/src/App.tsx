@@ -38,6 +38,24 @@ import { ImportPage } from "./Import";
 import { tr, getLang, setLang } from "./i18n";
 
 type Tab = "executive" | "targets" | "trusted" | "soc" | "reports" | "overview" | "incidents" | "advanced" | "events" | "timeline" | "map" | "graph" | "coverage" | "actions" | "hunting" | "explorer" | "ip" | "traffic" | "rules" | "dns" | "settings" | "posture" | "health";
+const TAB_VALUES = new Set<string>(["executive", "targets", "trusted", "soc", "reports", "overview", "incidents", "advanced", "events", "timeline", "map", "graph", "coverage", "actions", "hunting", "explorer", "ip", "traffic", "rules", "dns", "settings", "posture", "health"]);
+
+// Link direto de um alerta (e-mail/Teams/Slack): além do nome da zona (formato já existente), o hash pode
+// trazer uma query string — #<zona>?tab=incidents&id=123 — pra abrir direto na aba (e, pra incidentes, no
+// próprio incidente) que gerou o alerta, em vez de cair sempre na visão geral. "page=settings" pula a zona
+// e vai pra Configurações (usado pelos alertas que não são de uma zona específica, como token/auditoria).
+function parseDeepLink(raw: string): { zoneName: string; tab?: Tab; sub?: string; id?: number; page?: "settings" } {
+  const qIdx = raw.indexOf("?");
+  const zoneName = decodeURIComponent(qIdx === -1 ? raw : raw.slice(0, qIdx));
+  if (qIdx === -1) return { zoneName };
+  const p = new URLSearchParams(raw.slice(qIdx + 1));
+  const out: { zoneName: string; tab?: Tab; sub?: string; id?: number; page?: "settings" } = { zoneName };
+  const t = p.get("tab"); if (t && TAB_VALUES.has(t)) out.tab = t as Tab;
+  const s = p.get("sub"); if (s) out.sub = s;
+  const idStr = p.get("id"); if (idStr && /^\d+$/.test(idStr)) out.id = Number(idStr);
+  if (p.get("page") === "settings") out.page = "settings";
+  return out;
+}
 type Mod = { value: Tab; label: string; icon: React.ElementType };
 const MODULE_GROUPS: { label: string; items: Mod[] }[] = [
   { label: tr("Monitoramento"), items: [
@@ -164,6 +182,18 @@ function Panel() {
   const [appExpired, setAppExpired] = useState<"idle_expired" | "session_expired" | null>(null);
   const [renewing, setRenewing] = useState(false);
   const [role, setRole] = useState<Me | null>(null);
+  const [openIncidentId, setOpenIncidentId] = useState<number | null>(null);
+
+  // Aplica tab/sub/id/page do link do alerta (ver parseDeepLink). Chamado depois de escolher a zona pelo
+  // nome, nos dois lugares que fazem isso hoje (carga inicial e retomada após ociosidade).
+  const applyDeepLink = useCallback((d: ReturnType<typeof parseDeepLink>) => {
+    if (d.page === "settings") { setPage("settings"); return; }
+    if (d.tab) {
+      if (d.tab === "traffic" && d.sub) { try { sessionStorage.setItem("traffic-hub-tab", d.sub); } catch { /* ok */ } }
+      setTab(d.tab);
+    }
+    if (d.tab === "incidents" && d.id) setOpenIncidentId(d.id);
+  }, []);
   const analyst = role?.role !== "viewer";
   const groups = useMemo(() => MODULE_GROUPS.map((g) => ({ ...g, items: g.items.filter((t) => t.value !== "health" || analyst) })), [analyst]);
   // Zona importada por CSV: sem API da Cloudflare, então ficam de fora as telas que dependem dela.
@@ -190,9 +220,10 @@ function Panel() {
       api<BudgetInfo>("/api/usage").then(setBudget).catch(() => {});
       loadZones().then((z) => {
         if (zoneId || !z.length) return;
-        const fromHash = decodeURIComponent(location.hash.slice(1));
-        const pick = z.find((x) => x.name === fromHash) || z[0];
+        const d = parseDeepLink(location.hash.slice(1));
+        const pick = z.find((x) => x.name === d.zoneName) || z[0];
         if (pick) setZoneId(pick.id);
+        applyDeepLink(d);
       });
     } catch { /* já passou das 8h: o evento panel:app-session-expired troca para "session_expired" sozinho */ }
     setRenewing(false);
@@ -214,11 +245,12 @@ function Panel() {
     api<Me>("/api/me").then((m) => { setMe(m.email); setMeStore(m); setRole(m); setSession(m.session); }).catch(() => {});
     api<BudgetInfo>("/api/usage").then(setBudget).catch(() => {});
     loadZones().then((z) => {
-      const fromHash = decodeURIComponent(location.hash.slice(1));
-      const pick = z.find((x) => x.name === fromHash) || z[0];
+      const d = parseDeepLink(location.hash.slice(1));
+      const pick = z.find((x) => x.name === d.zoneName) || z[0];
       if (pick) setZoneId(pick.id);
+      applyDeepLink(d);
     });
-  }, [loadZones]);
+  }, [loadZones]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const zone = useMemo(() => zones?.find((z) => z.id === zoneId) || null, [zones, zoneId]);
   const isCsv = zone?.status === "imported";
@@ -401,7 +433,7 @@ function Panel() {
 
               <div key={`${zone.id}-${refreshKey}`}>
                 {tab === "overview" && <Overview zoneId={zone.id} hours={hours} dark={dark} onFilter={(f) => goEvents(f)} onInvestigate={investigate} />}
-                {tab === "incidents" && <Incidents zoneId={zone.id} dark={dark} onInvestigate={investigate} onFilter={goEvents} />}
+                {tab === "incidents" && <Incidents zoneId={zone.id} dark={dark} onInvestigate={investigate} onFilter={goEvents} openId={openIncidentId} />}
                 {tab === "events" && <Events zoneId={zone.id} hours={hours} filters={filters} setFilters={setFilters} onInvestigate={investigate} />}
                 {tab === "actions" && <Actions zoneId={zone.id} hours={hours} dark={dark} onFilter={(f) => goEvents(f)} />}
                 {tab === "explorer" && <Explorer zoneId={zone.id} hours={hours} dark={dark} onInvestigate={investigate} />}

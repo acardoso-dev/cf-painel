@@ -4,7 +4,7 @@
 //  - Certificate Transparency (Cert Spotter): nomes que receberam certificado sem registro DNS conhecido.
 
 import type { Env } from "./env";
-import { notify } from "./alerts";
+import { notify, zoneLink } from "./alerts";
 import { EXPECTED_UNPROXIED } from "./posture";
 import { tr } from "./i18n";
 
@@ -232,12 +232,18 @@ export async function scanZone(env: Env, zoneId: string, opts: { dohCap?: number
   // achado ao vivo novo e grave
   for (const f of live.findings.filter((x) => x.sev === "alta" && !prevKeys.has(x.key))) {
     await notify(env, { type: "exposure", dedupe: `exposure:${zoneId}:${f.key}`, dedupeHours: 24 * 7,
-      title: `${f.title}: ${f.host ?? name}`, lines: [[tr("Zona"), name], [tr("Detalhe"), f.detail], [tr("Correção"), f.fix ?? "—"]] });
+      title: `${f.title}: ${f.host ?? name}`,
+      lines: [
+        [tr("Zona"), name], ...(f.host ? [[tr("Host"), f.host] as [string, string]] : []),
+        [tr("Severidade"), f.sev], [tr("Detalhe"), f.detail], [tr("Correção"), f.fix ?? "—"],
+      ],
+      url: zoneLink(name, "posture"), linkLabel: tr("Ver postura") });
   }
   for (const n of ct.newNames.slice(0, 5)) {
     await notify(env, { type: "ct", dedupe: `ct:${zoneId}:${n}`, dedupeHours: 24 * 30,
       title: tr("Certificado novo para nome sem registro DNS: {0}", [n]),
-      lines: [[tr("Zona"), name], [tr("Nome"), n], [tr("Por que importa"), tr("Alguém emitiu certificado para esse nome e ele não existe no seu DNS. Pode ser um subdomínio esquecido, um serviço de terceiros ou uso indevido.")]] });
+      lines: [[tr("Zona"), name], [tr("Nome"), n], [tr("Por que importa"), tr("Alguém emitiu certificado para esse nome e ele não existe no seu DNS. Pode ser um subdomínio esquecido, um serviço de terceiros ou uso indevido.")]],
+      url: zoneLink(name, "posture"), linkLabel: tr("Ver postura") });
   }
   return { live, ct };
 }

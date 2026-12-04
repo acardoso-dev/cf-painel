@@ -19,7 +19,7 @@
 // IOCs cadastrados manualmente (ou via CSV/STIX) continuam no D1 normalmente — ver src/soc.ts.
 import type { Env } from "./env";
 import { tr } from "./i18n";
-import { notify } from "./alerts";
+import { notify, zoneLink } from "./alerts";
 
 const THREATFOX_API_URL = "https://threatfox-api.abuse.ch/api/v1/";
 const THREATFOX_MIN_CONFIDENCE = 50;
@@ -174,27 +174,42 @@ export async function runFeedIocChecks(env: Env) {
   const key = "feed_ioc.last_check";
   const prev = (await env.DB.prepare("SELECT value FROM detect_state WHERE key = ?").bind(key).first<{ value: string }>())?.value
     ?? new Date(Date.now() - 3600_000).toISOString();
-  const zs = (await env.DB.prepare("SELECT id FROM zones").all<{ id: string }>()).results.map((z) => z.id);
+  const zoneRows = (await env.DB.prepare("SELECT id, name FROM zones").all<{ id: string; name: string }>()).results;
+  const zs = zoneRows.map((z) => z.id);
   if (!zs.length) return 0;
+  const zoneNameOf = new Map(zoneRows.map((z) => [z.id, z.name]));
   const zph = inList(zs);
   const now = new Date().toISOString();
-  const hits: { value: string; note: string; n: number; host: string | null }[] = [];
+  const hits: { value: string; note: string; n: number; host: string | null; byZone: { zone_id: string; n: number }[] }[] = [];
 
   const ipList = [...ips.keys()];
   for (const c of chunks(ipList, 400)) {
+    // zone_id no GROUP BY (mesmo WHERE/índice de antes) pra saber onde cada IP do feed bateu, e linkar
+    // direto pra zona mais afetada — ver o mesmo padrão em runIocChecks (soc.ts).
     const rows = (await env.DB.prepare(
-      `SELECT client_ip AS ip, COUNT(*) AS n, MAX(host) AS host FROM security_events
-        WHERE zone_id IN (${zph}) AND datetime > ? AND client_ip IN (${inList(c)}) GROUP BY client_ip`,
-    ).bind(...zs, prev, ...c).all<{ ip: string; n: number; host: string | null }>()).results;
-    for (const r of rows) hits.push({ value: r.ip, note: ips.get(r.ip) ?? "", n: r.n, host: r.host });
+      `SELECT client_ip AS ip, zone_id, COUNT(*) AS n, MAX(host) AS host FROM security_events
+        WHERE zone_id IN (${zph}) AND datetime > ? AND client_ip IN (${inList(c)}) GROUP BY client_ip, zone_id`,
+    ).bind(...zs, prev, ...c).all<{ ip: string; zone_id: string; n: number; host: string | null }>()).results;
+    const byIp = new Map<string, { n: number; host: string | null; byZone: { zone_id: string; n: number }[] }>();
+    for (const r of rows) {
+      const o = byIp.get(r.ip) ?? { n: 0, host: null, byZone: [] };
+      o.n += r.n; o.host = o.host || r.host; o.byZone.push({ zone_id: r.zone_id, n: r.n });
+      byIp.set(r.ip, o);
+    }
+    for (const [ip, o] of byIp) hits.push({ value: ip, note: ips.get(ip) ?? "", n: o.n, host: o.host, byZone: o.byZone.sort((a, b) => b.n - a.n) });
   }
 
   let sent = 0;
   for (const h of hits) {
     if (sent >= 5) break;
+    const top = h.byZone[0];
+    const topZoneName = top ? zoneNameOf.get(top.zone_id) || "" : "";
+    const breakdown = h.byZone.slice(0, 5).map((z) => `${zoneNameOf.get(z.zone_id) || z.zone_id}: ${z.n}`).join(", ");
     await notify(env, { type: "incident", dedupe: `feedioc:${h.value}:${now.slice(0, 13)}`, dedupeHours: 6,
       title: tr("IOC de feed de ameaça visto: {0}", [h.value.slice(0, 80)]),
-      lines: [[tr("Eventos"), String(h.n)], [tr("Host"), h.host || "—"], [tr("Nota"), h.note || "—"]] });
+      lines: [[tr("Eventos"), String(h.n)], [tr("Zonas"), breakdown || "—"], [tr("Zona mais afetada"), topZoneName || "—"],
+        [tr("Host"), h.host || "—"], [tr("Nota"), h.note || "—"]],
+      url: zoneLink(topZoneName, "soc"), linkLabel: tr("Ver no SOC e detecção") });
     sent++;
   }
   await env.DB.prepare("INSERT INTO detect_state (key,value,updated_at) VALUES (?,?,?) ON CONFLICT(key) DO UPDATE SET value=excluded.value, updated_at=excluded.updated_at").bind(key, now, now).run();

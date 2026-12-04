@@ -3,7 +3,7 @@
 import type { Env } from "./env";
 import { tr } from "./i18n";
 import { cfFetchJson } from "./cf";
-import { notify } from "./alerts";
+import { notify, zoneLink } from "./alerts";
 import { aiLimits, AiBlocked, estimateNeurons, estimateUsd, reserve } from "./aiguard";
 import { unavailable, planError, type Unavailable } from "./avail";
 import { callLlm, LlmError, SECRET_OF, type ChatMessage } from "./llm";
@@ -40,7 +40,13 @@ export async function wafCoverage(env: Env, allowed: string[] | null, notifyNew 
     if (notifyNew && newRules.length) {
       await notify(env, { type: "drift", dedupe: `wafnew:${z.id}:${newRules.length}`, dedupeHours: 24,
         title: tr("Regra nova do WAF em Log/desativada em {0}", [z.name]),
-        lines: [[tr("Regras"), newRules.slice(0, 5).map((r) => r.description || r.id).join("; ")], [tr("Ação"), tr("Revise e passe para Block se for uma emergency release")]] });
+        lines: [
+          [tr("Zona"), z.name], [tr("Quantas regras"), String(newRules.length)],
+          [tr("Regras"), newRules.slice(0, 5).map((r) => r.description || r.id).join("; ")],
+          [tr("Total no ruleset gerenciado"), String(rs.length)], [tr("Já desativadas"), String(disabled)],
+          [tr("Ação"), tr("Revise e passe para Block se for uma emergency release")],
+        ],
+        url: zoneLink(z.name, "actions"), linkLabel: tr("Ver ações e regras") });
     }
   }
   return { zones: out };
@@ -133,7 +139,14 @@ export async function anomalies(env: Env, allowed: string[] | null, notifyNew = 
     for (const f of found.slice(0, 5)) {
       await notify(env, { type: "noc", dedupe: `anom:${f.zone_id}:${f.kind}:${f.dim}:${f.key}`, dedupeHours: 24,
         title: f.kind === "volume" ? tr("Anomalia de volume em {0}: {1} {2}", [f.zone, f.dim, f.key]) : tr("ASN nunca visto em caminho administrativo ({0})", [f.zone]),
-        lines: [[tr("Atual (24 h)"), String(f.current)], [tr("Anterior (24 h)"), String(f.previous)], [tr("Detalhe"), String(f.key)]] });
+        lines: [
+          [tr("Zona"), f.zone], [tr("Tipo"), f.kind === "volume" ? tr("Pico de volume") : tr("ASN novo em rota administrativa")],
+          [tr("Dimensão"), f.dim], [tr("Detalhe"), String(f.key)],
+          [tr("Atual (24 h)"), String(f.current)], [tr("Anterior (24 h)"), String(f.previous)],
+          ...(f.ratio ? [[tr("Quantas vezes o anterior"), `${f.ratio}×`] as [string, string]] : []),
+          ...(f.path ? [[tr("Caminho"), f.path] as [string, string]] : []),
+        ],
+        url: zoneLink(f.zone, "events"), linkLabel: tr("Ver eventos WAF") });
     }
   }
   return { found };

@@ -4,7 +4,7 @@ import type { Env } from "./env";
 import { tr } from "./i18n";
 import { TECHNIQUES, TACTICS, MITIGATION_ACTIONS, sqlList } from "./hunting";
 import { cidrInfo } from "./decoder";
-import { notify } from "./alerts";
+import { notify, zoneLink } from "./alerts";
 
 const bad = (m: string, status = 400) => Object.assign(new Error(m), { status });
 const inList = (ids: string[]) => ids.map(() => "?").join(",") || "''";
@@ -115,7 +115,9 @@ export async function runIocChecks(env: Env) {
   // Sem filtro de zona a consulta não usa idx_ev_zone_dt e vira varredura completa de security_events a
   // cada IOC, a cada hora — cara mesmo com poucos IOCs. Com zone_id IN (...) o índice (zone_id, datetime)
   // é usado normalmente (como já faz o retroHunt), e sobra só o filtro final por IOC num conjunto bem menor.
-  const zs = (await env.DB.prepare("SELECT id FROM zones").all<{ id: string }>()).results.map((z) => z.id);
+  const zoneRows = (await env.DB.prepare("SELECT id, name FROM zones").all<{ id: string; name: string }>()).results;
+  const zs = zoneRows.map((z) => z.id);
+  const zoneNameOf = new Map(zoneRows.map((z) => [z.id, z.name]));
   const zph = inList(zs);
   const now = new Date().toISOString();
   let sent = 0;
@@ -123,11 +125,20 @@ export async function runIocChecks(env: Env) {
   for (const i of iocs) {
     const col = i.type === "ip" ? "client_ip = ?" : i.type === "asn" ? "client_asn = ?" : i.type === "ja4" ? "ja4 = ?" : i.type === "ua" ? "instr(lower(user_agent), lower(?)) > 0" : "instr(lower(path), lower(?)) > 0";
     if (i.type === "ip" && i.value.includes("/")) continue;
-    const r = await env.DB.prepare(`SELECT COUNT(*) AS n, MAX(host) AS host FROM security_events WHERE zone_id IN (${zph}) AND datetime > ? AND ${col}`).bind(...zs, prev, i.value).first<any>();
-    if (r?.n > 0 && sent < 5) {
+    // Agrupado por zona (mesmo WHERE/índice de antes, só o agregado muda) — dá pra ver onde bateu e linkar
+    // direto pra zona mais afetada, em vez de um total cego somado de todas as zonas.
+    const byZone = (await env.DB.prepare(`SELECT zone_id, COUNT(*) AS n, MAX(host) AS host FROM security_events WHERE zone_id IN (${zph}) AND datetime > ? AND ${col} GROUP BY zone_id ORDER BY n DESC`)
+      .bind(...zs, prev, i.value).all<{ zone_id: string; n: number; host: string }>()).results;
+    const total = byZone.reduce((s, z) => s + z.n, 0);
+    if (total > 0 && sent < 5) {
+      const top = byZone[0];
+      const topZoneName = zoneNameOf.get(top.zone_id) || "";
+      const breakdown = byZone.slice(0, 5).map((z) => `${zoneNameOf.get(z.zone_id) || z.zone_id}: ${z.n}`).join(", ");
       await notify(env, { type: "incident", dedupe: `ioc:${i.id}:${now.slice(0, 13)}`, dedupeHours: 6,
         title: tr("IOC da watchlist visto: {0}", [i.value.slice(0, 80)]),
-        lines: [[tr("Tipo"), i.type], [tr("Eventos novos"), String(r.n)], [tr("Host"), r.host || "—"], [tr("Nota"), i.note || "—"]] });
+        lines: [[tr("Tipo"), i.type], [tr("Eventos novos"), String(total)], [tr("Zonas"), breakdown || "—"],
+          [tr("Zona mais afetada"), topZoneName || "—"], [tr("Host"), top.host || "—"], [tr("Nota"), i.note || "—"]],
+        url: zoneLink(topZoneName, "soc"), linkLabel: tr("Ver no SOC e detecção") });
       sent++;
     }
   }
@@ -281,13 +292,21 @@ export async function socMetrics(env: Env, allowed: string[] | null, days: numbe
 export async function runSlaChecks(env: Env) {
   const slaMin = Number(env.SLA_ACK_MINUTES) || 30;
   const list = (await env.DB.prepare(
-    `SELECT i.id, i.title, i.severity, i.created_at, z.name AS zone FROM incidents i JOIN zones z ON z.id = i.zone_id
+    `SELECT i.id, i.title, i.severity, i.created_at, i.events, i.ip_count, i.assigned_to, z.name AS zone
+     FROM incidents i JOIN zones z ON z.id = i.zone_id
       WHERE i.status = 'new' AND i.severity IN ('Crítica','Alta') AND i.created_at < ? AND i.created_at > ? LIMIT 10`)
     .bind(new Date(Date.now() - slaMin * 60000).toISOString(), new Date(Date.now() - 3 * 86400_000).toISOString()).all<any>()).results;
   for (const i of list) {
+    const min = Math.round((Date.now() - Date.parse(i.created_at)) / 60000);
     await notify(env, { type: "incident", dedupe: `sla:${i.id}`, dedupeHours: 12,
       title: tr("ESCALONAMENTO: incidente {0} sem reconhecimento há mais de {1} min", [i.severity, slaMin]),
-      lines: [[tr("Zona"), i.zone], [tr("Incidente"), `#${i.id} ${i.title}`.slice(0, 160)], [tr("Criado em"), i.created_at]] });
+      lines: [
+        [tr("Zona"), i.zone], [tr("Incidente"), `#${i.id} ${i.title}`.slice(0, 160)], [tr("Severidade"), i.severity],
+        [tr("Eventos"), String(i.events)], [tr("IPs envolvidos"), String(i.ip_count ?? 1)],
+        [tr("Responsável"), i.assigned_to || tr("ninguém designado")], [tr("Sem reconhecer há"), `${min} min`],
+        [tr("Criado em"), i.created_at],
+      ],
+      url: zoneLink(i.zone, "incidents", { id: String(i.id) }), linkLabel: tr("Abrir o incidente") });
   }
   return list.length;
 }

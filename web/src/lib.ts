@@ -59,7 +59,7 @@ export interface SessionInfo {
   sessionExpired: boolean; idleExpired: boolean; limits: { sessionHours: number; idleMinutes: number };
 }
 // Papel do usuário (o Worker decide; aqui só esconde o que ele recusaria).
-export interface Me { email: string; role: "viewer" | "analyst"; scope: "all" | "restricted"; session: SessionInfo }
+export interface Me { email: string; role: "viewer" | "analyst"; scope: "all" | "restricted"; session: SessionInfo; dev?: boolean }
 let me: Me | null = null;
 const meListeners = new Set<() => void>();
 export const setMe = (m: Me) => { me = m; meListeners.forEach((f) => f()); };

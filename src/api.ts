@@ -128,7 +128,7 @@ async function route(req: Request, env: Env, ctx: ExecutionContext, who: Princip
   const allZones = allowed === null;
 
   // GET /api/me
-  if (parts[0] === "me") return json({ email: who.email, role: who.role, scope: allZones ? "all" : "restricted", session: await sessionStatus(env, who) });
+  if (parts[0] === "me") return json({ email: who.email, role: who.role, scope: allZones ? "all" : "restricted", session: await sessionStatus(env, who), ...(who.dev ? { dev: true } : {}) });
 
   // POST /api/session/renew — confirma presença após ociosidade (não funciona se as 8h já passaram).
   if (parts[0] === "session" && parts[1] === "renew" && req.method === "POST") {

@@ -30,7 +30,9 @@ A panel on **Cloudflare Workers + D1**, protected by **Cloudflare Access**. It r
 
 ## Demo video
 
-[![Panel demo video (4m39s)](docs/img/video-demo.png)](https://github.com/acardoso-dev/cf-painel/releases/download/demo-video/painel-waf-demo.mp4)
+<video src="docs/video/painel-waf-demo.mp4" poster="docs/img/video-demo.png" controls muted width="100%">
+  <a href="docs/video/painel-waf-demo.mp4"><img src="docs/img/video-demo.png" alt="Panel demo video (4m39s)"></a>
+</video>
 
 A 4m39s narrated walkthrough (in Portuguese), recorded on the local environment with fictional data. The `.mp4` is attached to the [demo-video release](https://github.com/acardoso-dev/cf-painel/releases/tag/demo-video).
 

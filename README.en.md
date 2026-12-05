@@ -28,6 +28,12 @@ A panel on **Cloudflare Workers + D1**, protected by **Cloudflare Access**. It r
                                    └──────────────────────────────────────┘
 ```
 
+## Demo video
+
+[![Panel demo video (4m39s)](docs/img/video-demo.png)](https://github.com/acardoso-dev/cf-painel/releases/download/demo-video/painel-waf-demo.mp4)
+
+A 4m39s narrated walkthrough (in Portuguese), recorded on the local environment with fictional data. The `.mp4` is attached to the [demo-video release](https://github.com/acardoso-dev/cf-painel/releases/tag/demo-video).
+
 ## Languages
 
 The panel is **multi-language: Portuguese (default) and English**, chosen by each user.

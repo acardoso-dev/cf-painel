@@ -28,6 +28,12 @@ Painel em **Cloudflare Workers + D1**, protegido por **Cloudflare Access**. Ele 
                                    └──────────────────────────────────────┘
 ```
 
+## Vídeo de demonstração
+
+[![Vídeo de demonstração do painel (4min39s)](docs/img/video-demo.png)](https://github.com/acardoso-dev/cf-painel/releases/download/demo-video/painel-waf-demo.mp4)
+
+Demonstração narrada de 4min39s, gravada no ambiente local com dados fictícios (`npm run demo:seed` e `npm run demo`, veja [Desenvolvimento](docs/pt/desenvolvimento.md)). O arquivo `.mp4` fica na [release demo-video](https://github.com/acardoso-dev/cf-painel/releases/tag/demo-video).
+
 ## Idiomas
 
 O painel é **multi-idioma: português (padrão) e inglês**, por escolha de cada usuário.

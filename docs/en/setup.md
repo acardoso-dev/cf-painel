@@ -84,7 +84,8 @@ The Worker **validates the Access JWT signature** on every request, including HT
 | `ACCESS_AUD` | Access application AUD tag |
 | `ALLOWED_ZONES` | Optional list of domains (comma-separated). Restricts further what the panel shows, even if the token sees more |
 | `RETENTION_DAYS` | Event retention in D1 (default 90 days; events hold visitor IPs and user-agents, which are personal data) |
-| `ANALYSTS` | Who can make changes: emails, `@domain.com` or `group:<IdP group>`, comma-separated. Empty = every Access user is an analyst |
+| `RISKY_APPROVAL` / `RISKY_LOGIN_MINUTES` | High-risk actions (allow an IP, "skip" rule, DNS target, weak SSL/TLS) need approval from another analyst (Approvals tab) and an Access login under N minutes old (default 15). With a single analyst in `ANALYSTS`, only the recent login applies |
+| `ANALYSTS` | Who can make changes: emails, `@domain.com` or `group:<IdP group>`, comma-separated. Empty = everyone is an analyst only when `ALLOW_WRITE="false"`; with editing on, empty makes everyone a viewer (fails closed). Use explicit emails |
 | `ZONE_ACL` | JSON with the zones per user or group, e.g. `{"group:soc":["*"],"ana@company.com":["example.com"]}`. Empty = everyone sees all. Invalid JSON closes everything |
 | `BACKFILL_HOURS` | How far back to fetch on the first collection |
 | `REPORT_UTC_OFFSET` | Time zone (hours from UTC) for the PDF reports and their schedule; default `-3` |

@@ -416,7 +416,7 @@ export function incidentAiPrompt(d: Awaited<ReturnType<typeof incidentDetail>>):
     `Técnicas: ${i.techniques.join(", ") || "—"}`,
     `Hosts: ${i.hosts.slice(0, 8).join(", ") || "—"}`,
     `IPs: ${i.ips.slice(0, 8).join(", ") || "—"}`,
-    `URIs: ${(d.evidence.uris as any[]).slice(0, 8).map((u) => u.value).join(" | ") || "—"}`,
+    `URIs: ${(d.evidence.uris as any[]).slice(0, 8).map((u) => String(u.value).split("?")[0]).join(" | ") || "—"}`,
     `User-agents: ${(d.evidence.uas as any[]).slice(0, 4).map((u) => u.value).join(" | ") || "—"}`,
   ].join("\n");
 }

@@ -7,6 +7,7 @@ import type { Env } from "./env";
 import { nowIso } from "./env";
 import type { Principal } from "./authz";
 import { audit } from "./write";
+import { CfError, getOne } from "./cf";
 import { IMPORTED } from "./imported";
 import { ZONE_DELETE_CHUNK, ZONE_TABLES } from "./import";
 import { tr } from "./i18n";
@@ -26,6 +27,23 @@ export async function unblockZone(env: Env, who: Principal, zoneId: string) {
   await env.DB.prepare("DELETE FROM zone_blocklist WHERE zone_id = ?").bind(zoneId).run();
   await audit(env, who, null, "zone.unblock", row.name ?? zoneId, { zone_id: zoneId }, null, "ok");
   return { ok: true };
+}
+
+/**
+ * Confirma na API, na hora, que o token realmente perdeu acesso. Se DNS, WAF e settings ainda respondem,
+ * a zona está viva e protegida: apagar incidentes e evidências dela seria anti-forense. Só 401/403/404
+ * contam como "sem acesso"; falha de rede ou 5xx não prova nada e também recusa.
+ */
+export async function assertAccessLost(env: Env, zoneId: string) {
+  const probes = [`/zones/${zoneId}/dns_records?per_page=1`, `/zones/${zoneId}/rulesets`, `/zones/${zoneId}/settings/ssl`];
+  let alive = 0;
+  for (const p of probes) {
+    try { await getOne(env, p); alive++; } catch (e) {
+      const st = e instanceof CfError ? e.status : undefined;
+      if (st !== 401 && st !== 403 && st !== 404) throw bad(tr("Não foi possível confirmar a perda de acesso à zona ({0}). Tente de novo.", [(e as Error).message]), 409);
+    }
+  }
+  if (alive === probes.length) throw bad(tr("O token ainda acessa esta zona (DNS, WAF e configurações respondem). Remova o acesso na Cloudflare antes de apagar os dados."), 409);
 }
 
 /**

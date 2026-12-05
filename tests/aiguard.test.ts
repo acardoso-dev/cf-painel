@@ -17,6 +17,13 @@ function fakeDb() {
               if (sql.includes("INSERT INTO ai_usage_external") && sql.includes("blocked")) {
                 const [day, provider] = args as [string, string];
                 const r = get(day, "*", provider); rows.set(key(day, "*", provider), { ...r, blocked: r.blocked + 1 });
+              } else if (sql.includes("INSERT INTO ai_usage_external") && sql.includes("WHERE calls <")) {
+                // UPSERT condicional do total global: só grava se couber nos tetos (changes 0 = estourou)
+                const [day, provider, est, capCalls, capUsd] = args as [string, string, number, number, number];
+                const r = get(day, "*", provider);
+                if (!(r.calls < capCalls && r.cost_usd + est <= capUsd)) return { meta: { changes: 0 } };
+                rows.set(key(day, "*", provider), { calls: r.calls + 1, cost_usd: r.cost_usd + est, blocked: r.blocked });
+                return { meta: { changes: 1 } };
               } else if (sql.includes("INSERT INTO ai_usage_external")) {
                 const [day, who, provider, est] = args as [string, string, string, number];
                 const r = get(day, who, provider); rows.set(key(day, who, provider), { calls: r.calls + 1, cost_usd: r.cost_usd + est, blocked: r.blocked });
@@ -27,7 +34,7 @@ function fakeDb() {
                 const [est, day, who, provider] = args as [number, string, string, string];
                 const r = get(day, who, provider); rows.set(key(day, who, provider), { ...r, calls: Math.max(0, r.calls - 1), cost_usd: Math.max(0, r.cost_usd - est) });
               }
-              return {};
+              return { meta: { changes: 1 } };
             },
             async all() {
               if (sql.includes("FROM ai_usage_external")) {

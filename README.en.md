@@ -39,6 +39,17 @@ The panel is **multi-language: Portuguese (default) and English**, chosen by eac
 - **Adding a text**: the Portuguese text is the dictionary key. Use `tr("Texto em português")` (UI: `web/src/i18n.ts`; server: `src/i18n.ts`) and add the translation to `shared/en.ts`. Values go as `{0}`, `{1}`: `tr("{0} eventos", [n])`. A text with no translation falls back to Portuguese, so nothing disappears from the screen.
 - **Not translated**: the screenshots in [docs/en/screens.md](docs/en/screens.md) (taken in Portuguese), the example code identifiers in the API page, and the Portuguese-only documents under `docs/`.
 
+## Edit safety
+
+With `ALLOW_WRITE="true"` the panel changes WAF, DNS and TLS on the zones. Editing therefore fails closed:
+
+- **Roles**: an empty `ANALYSTS` with editing on makes **everyone a viewer**. List explicit emails (never `*` or a broad `@domain`). Service tokens can only write if listed.
+- **High-risk actions** (allowing an IP, a "skip" rule, changing a DNS record target, weakening SSL/TLS or the security level): the server requires an **Access login under 15 min old** (`RISKY_LOGIN_MINUTES`) and **approval from another analyst** in *Settings → Approvals* (`RISKY_APPROVAL`; requests expire in 24 h). With a single analyst in `ANALYSTS`, only the recent login applies. Allow (allowlist) accepts only an IP or range, and "skip" needs an IP or host condition.
+- **Removing a zone** only works if the API confirms the token lost access to it.
+- **AI**: traffic data reaches the model as untrusted content, with query strings, IPv6 and tokens masked; the daily spend cap is atomic.
+
+See [docs/en/security.md](docs/en/security.md) and [docs/en/setup.md](docs/en/setup.md).
+
 ## Documentation
 
 | Topic | Where |

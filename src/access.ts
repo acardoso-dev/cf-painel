@@ -53,9 +53,12 @@ export interface Identity { email: string; dev?: boolean; /** epoch ms do "iat" 
 
 export async function verifyAccess(req: Request, env: Env): Promise<Identity | null> {
   const url = new URL(req.url);
+  // O bypass só vale em desenvolvimento local: hostname de loopback E nenhuma marca da borda da Cloudflare.
+  // Toda requisição que chega pela borda (inclusive service binding) traz cf-ray; o `wrangler dev` não.
   if (
     env.DEV_BYPASS_ACCESS === "true" &&
-    (url.hostname === "localhost" || url.hostname === "127.0.0.1")
+    (url.hostname === "localhost" || url.hostname === "127.0.0.1") &&
+    !req.headers.get("cf-ray")
   ) {
     return { email: "dev@localhost", dev: true, sessionStart: Date.now() };
   }
@@ -102,10 +105,16 @@ export async function verifyAccess(req: Request, env: Env): Promise<Identity | n
   const auds = Array.isArray(payload.aud) ? payload.aud : [payload.aud];
   if (!auds.includes(env.ACCESS_AUD)) return null;
   if (payload.iss !== `https://${env.ACCESS_TEAM_DOMAIN}`) return null;
+  // Falha fechado: exp e iat são obrigatórios e numéricos (sem iat o teto absoluto de 8 h se anularia).
+  if (typeof payload.exp !== "number" || typeof payload.iat !== "number") return null;
   if (payload.exp < now - 30) return null;
-  if (payload.nbf && payload.nbf > now + 30) return null;
+  if (payload.iat > now + 30) return null;
+  if (payload.nbf !== undefined && (typeof payload.nbf !== "number" || payload.nbf > now + 30)) return null;
 
-  return { email: payload.email ?? payload.common_name ?? payload.sub ?? "desconhecido", sessionStart: (payload.iat ?? now) * 1000 };
+  return {
+    email: payload.email ?? payload.common_name ?? payload.sub ?? "desconhecido",
+    sessionStart: payload.iat * 1000,
+  };
 }
 
 /** JWT do Access enviado pela borda (cabeçalho) ou pelo navegador (cookie). */

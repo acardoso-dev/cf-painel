@@ -63,6 +63,17 @@ O `.dev.vars` nunca é commitado (está no `.gitignore`). `DEV_BYPASS_ACCESS=tru
 
 Veja também [Ambiente de desenvolvimento com dados fictícios](docs/pt/desenvolvimento.md) pra testar sem token nenhum, com dados inventados.
 
+## Segurança da edição
+
+Com `ALLOW_WRITE="true"` o painel altera WAF, DNS e TLS das zonas. Por isso a edição falha fechado:
+
+- **Papéis**: `ANALYSTS` vazio com a edição ligada deixa **todos como leitores**. Liste e-mails explícitos (nunca `*` nem um `@dominio` amplo). Service tokens só escrevem se estiverem listados.
+- **Ações de alto risco** (liberar IP, regra "ignorar", trocar o destino de um registro DNS, enfraquecer SSL/TLS ou o nível de segurança): o servidor exige **login no Access com menos de 15 min** (`RISKY_LOGIN_MINUTES`) e a **aprovação de outro analista** na aba *Configurações → Aprovações* (`RISKY_APPROVAL`; pedidos expiram em 24 h). Com um só analista em `ANALYSTS`, vale só o login recente. Liberação (allowlist) só aceita IP ou faixa, e "ignorar" exige condição de IP ou host.
+- **Remover zona** só funciona se a API confirmar que o token perdeu o acesso a ela.
+- **IA**: dados do tráfego vão ao modelo como conteúdo não confiável, com query string, IPv6 e tokens mascarados; o teto diário de gasto é atômico.
+
+Detalhes em [docs/pt/seguranca.md](docs/pt/seguranca.md) e [docs/pt/instalacao.md](docs/pt/instalacao.md).
+
 ## Documentação
 
 | Assunto | Onde |

@@ -53,8 +53,12 @@ export default {
     const url = new URL(req.url);
     // Uma vez por carregamento de página (não a cada chamada de API): confia automaticamente no IP de
     // quem acabou de logar, na regra de WAF "Bloquear este painel" (se existir e usar desafio gerenciado).
+    // Só analistas: um leitor não pode ampliar a lista de IPs isentos de desafio.
     if (url.pathname === "/" && !who.dev) {
-      ctx.waitUntil(autoTrustLogin(rawEnv, url.hostname, who.email, req.headers.get("CF-Connecting-IP")));
+      ctx.waitUntil((async () => {
+        const p = await resolvePrincipal(req, await withConfig(rawEnv), who, accessToken(req));
+        if (p.role === "analyst") await autoTrustLogin(rawEnv, url.hostname, who.email, req.headers.get("CF-Connecting-IP"));
+      })().catch((e) => console.error("autoTrust:", (e as Error).message)));
     }
     if (!url.pathname.startsWith("/api/")) return withHeaders(await rawEnv.ASSETS.fetch(req));
 

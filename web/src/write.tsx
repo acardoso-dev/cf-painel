@@ -52,11 +52,11 @@ export const TARGET_PT: Record<string, string> = { ip: "IP", ip_range: tr("Faixa
 export function useWrite() {
   const toasts = useKumoToastManager();
   return async (path: string, method: "POST" | "PATCH" | "PUT" | "DELETE", body?: unknown) => {
-    const r = await api<{ message?: string }>(path, {
+    const r = await api<{ message?: string; pending?: boolean }>(path, {
       method, body: body === undefined ? undefined : JSON.stringify(body), headers: { "Content-Type": "application/json" },
     });
     markFresh();
-    toasts.add({ title: tr("Alteração aplicada"), description: r.message || "Feito." });
+    toasts.add({ title: r.pending ? tr("Aguardando aprovação") : tr("Alteração aplicada"), description: r.message || "Feito." });
     return r;
   };
 }

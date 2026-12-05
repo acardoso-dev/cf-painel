@@ -106,7 +106,7 @@ export function ApiDocs() {
           <li>{tr("Na aplicação do painel, crie uma política com a ação")} <b>{tr("Service Auth")}</b> {tr("incluindo esse token. Uma política \"Allow\" comum")} <b>{tr("não")}</b> {tr("deixa um service token passar.")}</li>
           <li>{tr("Envie os dois cabeçalhos")} <Mono>CF-Access-Client-Id</Mono> e <Mono>CF-Access-Client-Secret</Mono> {tr("em toda chamada.")}</li>
           <li>{tr("Confira quem o painel enxerga:")} <Mono>GET /api/me</Mono>{tr(". O service token aparece com o Client ID como identidade.")}</li>
-          <li>{tr("Se")} <Mono>ANALYSTS</Mono> {tr("estiver preenchido, acrescente essa identidade na lista (Configurações do painel → Acesso), senão o token será só leitor. Se")} <Mono>ANALYSTS</Mono> {tr("estiver vazio, todo acesso aprovado já é analista.")}</li>
+          <li>{tr("Se")} <Mono>ANALYSTS</Mono> {tr("estiver preenchido, acrescente essa identidade na lista (Configurações do painel → Acesso), senão o token será só leitor. Se")} <Mono>ANALYSTS</Mono> {tr("estiver vazio, todo acesso aprovado só é analista com a edição (ALLOW_WRITE) desligada.")}</li>
         </ol>
         <Example
           curl={tr("export PAINEL=\"{0}\"\nexport CF_ID=\"xxxxxxxx.access\"        # Client ID do service token\nexport CF_SECRET=\"xxxxxxxxxxxxxxxx\"   # Client Secret\n\ncurl -s \"$PAINEL/api/me\" \\\n  -H \"CF-Access-Client-Id: $CF_ID\" \\\n  -H \"CF-Access-Client-Secret: $CF_SECRET\"\n# {\"email\":\"xxxxxxxx.access\",\"role\":\"analyst\",\"scope\":\"all\"}", [BASE])}

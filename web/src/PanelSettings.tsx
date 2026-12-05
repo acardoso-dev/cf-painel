@@ -10,6 +10,7 @@ import type { Catalog } from "./write";
 import { Appearance } from "./Appearance";
 import { AlertsTab } from "./AlertsTab";
 import { CfAudit } from "./CfAudit";
+import { Approvals } from "./Approvals";
 import { tr } from "./i18n";
 
 interface Item {
@@ -155,6 +156,7 @@ const ACTION_PT: Record<string, string> = {
   "config.update": tr("Configuração do painel"), "config.reset": tr("Configuração restaurada"),
   "ip_rule.create": tr("Regra de IP criada"), "ip_rule.delete": tr("Regra de IP removida"), "ip_rule.expire": tr("Regra de IP expirada"),
   "waf_rule.update": tr("Regra do WAF"), "setting.update": tr("Configuração da zona"), "dns.update": "DNS",
+  "approval.request": tr("Pedido de aprovação"), "approval.approve": tr("Pedido aprovado"), "approval.reject": tr("Pedido rejeitado"),
 };
 const short = (s: string) => { try { const v = JSON.parse(s); return v === null ? "—" : typeof v === "string" ? v : JSON.stringify(v); } catch { return s; } };
 
@@ -263,7 +265,7 @@ export function PanelSettings() {
       <div className="overflow-x-auto">
         <Tabs variant="underline" value={tab} onValueChange={(v) => setTab(String(v))} tabs={[
           { value: "hunting", label: tr("Hunting e incidentes") }, { value: "dados", label: tr("Dados") },
-          { value: "acesso", label: tr("Acesso") }, { value: "ia", label: tr("IA") }, { value: "alerts", label: tr("Alertas") }, { value: "appearance", label: tr("Aparência dos relatórios") }, { value: "write", label: tr("Edição na Cloudflare") }, { value: "audit", label: tr("Auditoria") }, { value: "activity", label: tr("Atividade dos usuários") }, { value: "cfaudit", label: tr("Audit Cloudflare") },
+          { value: "acesso", label: tr("Acesso") }, { value: "ia", label: tr("IA") }, { value: "alerts", label: tr("Alertas") }, { value: "appearance", label: tr("Aparência dos relatórios") }, { value: "write", label: tr("Edição na Cloudflare") }, { value: "approvals", label: tr("Aprovações") }, { value: "audit", label: tr("Auditoria") }, { value: "activity", label: tr("Atividade dos usuários") }, { value: "cfaudit", label: tr("Audit Cloudflare") },
         ]} />
       </div>
       {(tab === "hunting" || tab === "dados" || tab === "acesso" || tab === "ia") && (
@@ -277,6 +279,7 @@ export function PanelSettings() {
       {tab === "alerts" && <AlertsTab canEdit={data.me.scope === "all"} />}
       {tab === "appearance" && <Appearance canEdit={data.me.scope === "all"} />}
       {tab === "write" && <WriteStatus w={data.write} />}
+      {tab === "approvals" && <Approvals />}
       {tab === "audit" && <Audit />}
       {tab === "activity" && <Activity canView={data.me.scope === "all"} />}
       {tab === "cfaudit" && <CfAudit />}

@@ -45,8 +45,12 @@ Dá pra rodar o painel inteiro localmente, com **D1 e R2 locais** (simulados em 
 ```bash
 git pull
 cp .dev.vars.example .dev.vars   # edite e cole o seu CF_API_TOKEN real
-npx wrangler dev
+npm run db:init:local            # cria as tabelas no D1 local (só na primeira vez)
+npx wrangler dev --infer-origin-from-routes=false
 ```
+
+- **`npm run db:init:local`**: o D1 local nasce vazio. Sem este passo, a API responde 500 com `no such table`. O comando usa `--local` e não toca no D1 de produção. O `schema.sql` usa `IF NOT EXISTS`, então repetir é seguro.
+- **`--infer-origin-from-routes=false`**: se o `wrangler.toml` tem `[[routes]]` ativo, o `wrangler dev` faz o Worker enxergar o host da rota em vez de `localhost`. O bypass do Access então não vale e o painel responde 403. A flag mantém a origem local.
 
 O `.dev.vars` nunca é commitado (está no `.gitignore`). `DEV_BYPASS_ACCESS=true` só funciona em `localhost`/`127.0.0.1` — te loga automaticamente como `dev@localhost`, sem precisar configurar Cloudflare Access. Pra testar relatórios em PDF ou o grafo de ataque com rollup no R2, descomente o bloco `[[r2_buckets]]` no `wrangler.toml` antes de rodar.
 

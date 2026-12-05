@@ -27,7 +27,7 @@ Observação do teste de fumaça: subrequisições de um Worker para a própria 
 ## Equipe: aprovar usuários e ver o que cada um fez
 
 1. **Aprovar a entrada:** no Cloudflare Zero Trust, inclua a pessoa (ou o grupo do IdP) na política *Allow* da aplicação do painel. Sem isso ela não chega ao painel.
-2. **Definir o papel:** em *Configurações do painel → Acesso* (ou `ANALYSTS` no `wrangler.toml`), liste os analistas (e-mail, `@dominio.com` ou `group:<grupo>`). Quem entra pelo Access e não está na lista é **leitor**. Com a lista vazia, todos viram analistas; para equipe, preencha.
+2. **Definir o papel:** em *Configurações do painel → Acesso* (ou `ANALYSTS` no `wrangler.toml`), liste os analistas (e-mail, `@dominio.com` ou `group:<grupo>`). Quem entra pelo Access e não está na lista é **leitor**. Com a lista vazia e a edição desligada, todos viram analistas; com `ALLOW_WRITE="true"`, a lista vazia deixa todos como leitores. Preencha sempre com e-mails explícitos.
 3. **Limitar domínios:** `ZONE_ACL` define as zonas de cada pessoa ou grupo.
 4. **Acompanhar:** em *Configurações do painel → Atividade dos usuários* (analistas com acesso a todas as zonas) há a lista de usuários (papel, último acesso, país, contagens) e a linha do tempo de ações, filtrável por usuário, tipo e período, com exportação em CSV.
 

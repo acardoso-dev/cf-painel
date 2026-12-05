@@ -15,6 +15,10 @@ export interface Env {
   ANALYSTS?: string;
   /** JSON com as zonas por usuário/grupo. Ver src/authz.ts. Vazio = todas para todos. */
   ZONE_ACL?: string;
+  /** Minutos de login recente exigidos em ações de alto risco (padrão 15; 0 desliga). Ver src/write.ts. */
+  RISKY_LOGIN_MINUTES?: string;
+  /** "false" desliga a aprovação de duas pessoas nas ações de alto risco (padrão: ligada). Ver src/approvals.ts. */
+  RISKY_APPROVAL?: string;
   RETENTION_DAYS?: string;
   BACKFILL_HOURS?: string;
   /** IPs conhecidos (separados por vírgula) excluídos do hunting — ex.: saídas corporativas, monitoração. */

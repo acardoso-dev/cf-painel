@@ -84,7 +84,8 @@ O Worker **valida a assinatura do JWT do Access** em toda requisição, inclusiv
 | `ACCESS_AUD` | AUD tag da aplicação do Access |
 | `ALLOWED_ZONES` | Lista opcional de domínios (vírgula). Restringe ainda mais o que o painel mostra, mesmo que o token veja mais |
 | `RETENTION_DAYS` | Retenção dos eventos no D1 (padrão 90 dias; os eventos têm IP e user-agent de visitantes, que são dados pessoais) |
-| `ANALYSTS` | Quem pode alterar: e-mails, `@dominio.com` ou `group:<grupo do IdP>`, separados por vírgula. Vazio = todos os usuários do Access são analistas |
+| `RISKY_APPROVAL` / `RISKY_LOGIN_MINUTES` | Ações de alto risco (liberar IP, regra "ignorar", destino DNS, SSL/TLS fraco) precisam da aprovação de outro analista (aba Aprovações) e de login no Access com menos de N minutos (padrão 15). Com um só analista em `ANALYSTS`, vale só o login recente |
+| `ANALYSTS` | Quem pode alterar: e-mails, `@dominio.com` ou `group:<grupo do IdP>`, separados por vírgula. Vazio = todos são analistas só com `ALLOW_WRITE="false"`; com a edição ligada, vazio deixa todos como leitores (falha fechado). Use e-mails explícitos |
 | `ZONE_ACL` | JSON com as zonas por usuário ou grupo, ex.: `{"group:soc":["*"],"ana@empresa.com":["exemplo.com"]}`. Vazio = todos veem todas. JSON inválido fecha tudo |
 | `BACKFILL_HOURS` | Quanto buscar para trás na primeira coleta |
 | `REPORT_UTC_OFFSET` | Fuso (horas em relação a UTC) dos relatórios PDF e do agendamento; padrão `-3` |

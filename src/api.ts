@@ -20,7 +20,9 @@ import { authAbuseReport, nocSnapshot } from "./noc";
 import { fetchAudit } from "./cfaudit";
 import { alertsView, saveAlertCfg, testAlert } from "./alerts";
 import { reputationFor } from "./reputation";
-import { auditLog, bulkIpRules, createIpRule, createWafRule, previewWafRule, deleteIpRule, deleteWafRule, updateDns, updateSetting, updateWafRule, writeCatalog } from "./write";
+import { auditLog, previewWafRule, writeCatalog } from "./write";
+import { dispatchWrite, riskOf } from "./writeRoutes";
+import { APPROVAL_TTL_HOURS, approvalRequired, decideApproval, listApprovals, queueApproval } from "./approvals";
 import { correlateAll, incidentAiPrompt, incidentDetail, listIncidents, sankeyReport, setVerdict, updateIncident } from "./incidents";
 import { addIocs, deleteIoc, listIocs, mitreHeatmap, mitreTechniqueEvents, navigatorLayer, parseIocText, playbook, retroHunt, simulateImpact, socMetrics, togglePlaybookStep } from "./soc";
 import { runFeedIocChecks, syncThreatFeeds, threatFeedsStatus } from "./community-feed";
@@ -34,7 +36,7 @@ import { buildIncidentPdf, listIncidentFiles, snapshotEvidence } from "./respond
 import { tr, getLang } from "./i18n";
 import { isImportedZone } from "./imported";
 import { addImportZone, addRows, deleteBatchStep, deleteImportZoneStep, finishBatch, importOverview, renameImportZone, startBatch } from "./import";
-import { purgeZoneStep, unblockZone } from "./zonecleanup";
+import { assertAccessLost, purgeZoneStep, unblockZone } from "./zonecleanup";
 import { volumeReport } from "./volume";
 import { dnsQueries, mailAuthReport, turnstileReport } from "./extras";
 import { clampInt, toCsv } from "../shared/util";
@@ -109,8 +111,9 @@ export async function handleApi(req: Request, env: Env, ctx: ExecutionContext, w
   // ?fresh=1 por alguns segundos após uma ação própria (ver markFresh em lib.ts), dá pra cachear essas
   // leituras pelo mesmo intervalo do ciclo de sincronização sem esconder o que o analista acabou de fazer.
   const incidentsOrSoc = /^\/api\/(incidents|soc)(\/|$)/.test(path) && !path.endsWith(".csv");
-  const ttl = incidentsOrSoc ? TTL.report
-    : /^\/api\/(config|audit|write|alerts|cf-audit|intel|reports|settings|artifacts|trusted|activity|import|search|reputation)/.test(path) || path.includes("/write/") || path.includes("/explore/saved") ? 0
+  const ttl = path === "/api/soc/ai.usage" ? 0 // por usuário (myCalls): nunca compartilhar
+    : incidentsOrSoc ? TTL.report
+    : /^\/api\/(config|audit|approvals|write|alerts|cf-audit|intel|reports|settings|artifacts|trusted|activity|import|search|reputation)/.test(path) || path.includes("/write/") || path.includes("/explore/saved") ? 0
     : /\/(summary|hunting|targets|executive|actions|sankey|advanced|events\.csv|explore|explore\.csv|posture|noc|volume|dns-queries|turnstile|mail-auth|auth-abuse|timeline|graph|geo)$/.test(path) || path.startsWith("/api/ip/") ? TTL.report
     : path.endsWith("/traffic") ? TTL.live
     : path === "/api/me" || req.method !== "GET" ? 0 : TTL.list;
@@ -253,6 +256,7 @@ async function route(req: Request, env: Env, ctx: ExecutionContext, who: Princip
   // da busca global, respondida pela IA configurada (Configurações do painel → IA). Reaproveita aiChat:
   // uma pergunta, sem histórico anterior, com o resultado da busca como contexto.
   if (parts[0] === "search" && parts[1] === "ask" && req.method === "POST") {
+    requireAnalyst(who); // consome a cota global de IA
     const b = await readJson();
     const hours = clampInt(b.hours, 168, 1, 24 * 365);
     const question = String(b.question || "").trim().slice(0, 500);
@@ -393,6 +397,15 @@ async function route(req: Request, env: Env, ctx: ExecutionContext, who: Princip
   }
   if (parts[0] === "audit" && req.method === "GET") { requireAnalyst(who); return json(await auditLog(env, allowed, url.searchParams)); }
   if (parts[0] === "write" && parts[1] === "catalog") return json(writeCatalog(env));
+  // Aprovação de duas pessoas: GET /api/approvals | POST /api/approvals/:id/(approve|reject)
+  if (parts[0] === "approvals") {
+    requireAnalyst(who);
+    if (req.method === "GET" && !parts[1]) return json({ items: await listApprovals(env, allowed), ttlHours: APPROVAL_TTL_HOURS, me: who.email });
+    if (req.method === "POST" && Number(parts[1]) > 0 && (parts[2] === "approve" || parts[2] === "reject")) {
+      return json(await decideApproval(env, who, allowed, Number(parts[1]), parts[2]));
+    }
+    return json({ error: tr("rota não encontrada") }, 404);
+  }
   // GET /api/intel/ip/:ip  |  /api/intel/asn/:asn  (Intel + Radar da Cloudflare, cache de 24 h no D1; ?refresh=1 força nova consulta)
   if (parts[0] === "intel" && (parts[1] === "ip" || parts[1] === "asn") && parts[2] && req.method === "GET") {
     requireAnalyst(who);
@@ -545,7 +558,11 @@ async function route(req: Request, env: Env, ctx: ExecutionContext, who: Princip
     requireAnalyst(who);
     if (!allZones) throw new Forbidden(tr("Remover uma zona exige acesso a todas as zonas."));
     if (req.method === "DELETE" && parts[2] === "block") return json(await unblockZone(env, who, parts[1]));
-    if (req.method === "DELETE" && !parts[2]) return json(await purgeZoneStep(env, who, parts[1]));
+    if (req.method === "DELETE" && !parts[2]) {
+      // Só enquanto a zona ainda existe localmente (passos seguintes do mesmo apagamento já passaram pela checagem).
+      if (await env.DB.prepare("SELECT 1 FROM zones WHERE id = ?").bind(parts[1]).first()) await assertAccessLost(env, parts[1]);
+      return json(await purgeZoneStep(env, who, parts[1]));
+    }
   }
   if (parts[0] === "usage") return json(await getBudget(env, env.DB));
 
@@ -573,16 +590,13 @@ async function route(req: Request, env: Env, ctx: ExecutionContext, who: Princip
   if (sub === "write") {
     requireAnalyst(who);
     const kind = parts[3], target = parts[4] || "";
-    if (kind === "ip-rules-bulk" && req.method === "POST") return json(await bulkIpRules(env, who, zoneId, await readJson()));
-    if (kind === "ip-rules" && req.method === "POST") return json(await createIpRule(env, who, zoneId, await readJson()));
-    if (kind === "ip-rules" && req.method === "DELETE" && target) return json(await deleteIpRule(env, who, zoneId, target));
     if (kind === "waf-rules" && req.method === "POST" && target === "preview") { try { return json(await previewWafRule(env, who, zoneId, await readJson())); } catch (e) { return json({ error: (e as Error).message }, 400); } }
-    if (kind === "waf-rules" && req.method === "POST" && !target) return json(await createWafRule(env, who, zoneId, await readJson()));
-    if (kind === "waf-rules" && req.method === "DELETE" && target) return json(await deleteWafRule(env, who, zoneId, target));
-    if (kind === "waf-rules" && req.method === "PATCH" && target) return json(await updateWafRule(env, who, zoneId, target, await readJson()));
-    if (kind === "settings" && req.method === "PATCH" && target) return json(await updateSetting(env, who, zoneId, target, await readJson()));
-    if (kind === "dns" && req.method === "PATCH" && target) return json(await updateDns(env, who, zoneId, target, await readJson()));
-    return json({ error: tr("rota não encontrada") }, 404);
+    const call = { kind, method: req.method, target, body: req.method === "DELETE" ? {} : await readJson() };
+    // Ação de alto risco: com 2+ analistas possíveis, só grava o pedido; outro analista aprova em /api/approvals.
+    const label = approvalRequired(env) ? await riskOf(env, zoneId, call) : null;
+    if (label) return json(await queueApproval(env, who, zoneId, label, call), 202);
+    const out = await dispatchWrite(env, who, zoneId, call);
+    return out === null ? json({ error: tr("rota não encontrada") }, 404) : json(out);
   }
 
   if (req.method === "POST" && sub === "sync") {

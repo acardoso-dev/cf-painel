@@ -2,7 +2,8 @@
 //
 // Variáveis (wrangler.toml [vars]); cada entrada é separada por vírgula:
 //   ANALYSTS  = "ana@empresa.com, @empresa.com, group:SOC"   → quem pode alterar (sincronizar, triagem, vereditos)
-//               vazio = todo usuário aprovado no Access é analista (modo de usuário único).
+//               vazio = todo usuário aprovado é analista SÓ se ALLOW_WRITE != "true" (nada a alterar na Cloudflare).
+//               Com ALLOW_WRITE="true" a lista vazia falha fechado: todos viram leitores.
 //   ZONE_ACL  = '{"group:SOC":["*"], "joao@empresa.com":["exemplo.com"]}' → zonas por usuário/grupo
 //               vazio = todos veem todas as zonas.
 // "group:<nome>" usa os grupos do IdP devolvidos por /cdn-cgi/access/get-identity.
@@ -81,7 +82,9 @@ export async function resolvePrincipal(req: Request, env: Env, who: Identity, to
     Object.keys(acl || {}).some((k) => k.trim().toLowerCase().startsWith("group:")));
   const groups = needGroups ? await fetchGroups(req, token, email) : [];
 
-  const role: Role = who.dev || !analysts.length || analysts.some((a) => matches(a, email, groups)) ? "analyst" : "viewer";
+  // Lista vazia só libera o papel de analista quando a escrita na Cloudflare está desligada.
+  const openList = !analysts.length && env.ALLOW_WRITE !== "true";
+  const role: Role = who.dev || openList || analysts.some((a) => matches(a, email, groups)) ? "analyst" : "viewer";
 
   let zoneNames: string[] | null = null;
   if (acl && !who.dev) {
@@ -106,10 +109,10 @@ export async function allowedZoneIds(env: Env, p: Principal): Promise<string[] |
 
 export const canSeeZone = (allowed: string[] | null, zoneId: string) => allowed === null || allowed.includes(zoneId);
 
-/** Chave curta que separa o cache de respostas por perfil de acesso. */
+/** Chave curta que separa o cache de respostas por perfil de acesso (papel + zonas). */
 export function cacheScope(p: Principal): string {
-  if (p.zoneNames === null) return "all";
-  return "z:" + [...p.zoneNames].sort().join("|");
+  const zones = p.zoneNames === null ? "all" : "z:" + [...p.zoneNames].sort().join("|");
+  return `${p.role}:${zones}`;
 }
 
 export class Forbidden extends Error {

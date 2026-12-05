@@ -32,7 +32,7 @@ export const CONFIG_DEFS: ConfigDef[] = [
     help: tr("Eventos mais antigos são apagados na limpeza de hora em hora. Eles têm IP e user-agent de visitantes (dados pessoais).") },
   { key: "ANALYSTS", group: "acesso", kind: "entries", def: "",
     label: tr("Analistas"),
-    help: tr("Quem pode alterar: e-mail, @dominio.com ou group:<grupo do IdP>. Um por linha. Vazio = todos os usuários do Access.") },
+    help: tr("Quem pode alterar: e-mail, @dominio.com ou group:<grupo do IdP>. Um por linha. Vazio = todos os usuários do Access, só se a edição (ALLOW_WRITE) estiver desligada; com a edição ligada, vazio deixa todos como leitores.") },
   { key: "ZONE_ACL", group: "acesso", kind: "json-acl", def: "",
     label: tr("Zonas por usuário ou grupo"),
     help: tr("JSON. Ex.: {\"group:soc\": [\"*\"], \"ana@empresa.com\": [\"exemplo.com\"]}. Vazio = todos veem todas as zonas.") },

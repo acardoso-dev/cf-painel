@@ -27,7 +27,7 @@ Smoke test note: subrequests from a Worker to its own zone may not go through th
 ## Team: approving users and seeing what each one did
 
 1. **Approve entry:** in Cloudflare Zero Trust, add the person (or IdP group) to the panel application's *Allow* policy. Without it they cannot reach the panel.
-2. **Set the role:** in *Panel settings → Access* (or `ANALYSTS` in `wrangler.toml`), list the analysts (email, `@domain.com` or `group:<group>`). Anyone who gets in through Access and is not on the list is a **viewer**. With an empty list everyone becomes an analyst; for a team, fill it in.
+2. **Set the role:** in *Panel settings → Access* (or `ANALYSTS` in `wrangler.toml`), list the analysts (email, `@domain.com` or `group:<group>`). Anyone who gets in through Access and is not on the list is a **viewer**. With an empty list and editing off, everyone becomes an analyst; with `ALLOW_WRITE="true"` an empty list makes everyone a viewer. Always fill it with explicit emails.
 3. **Limit domains:** `ZONE_ACL` sets each person's or group's zones.
 4. **Follow up:** in *Panel settings → User activity* (analysts with access to all zones) there is the list of users (role, last access, country, counts) and the action timeline, filterable by user, type and period, with CSV export.
 

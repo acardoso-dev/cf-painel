@@ -71,6 +71,34 @@ export function writeCatalog(env: Env) {
 
 // ------------------------------------------------------------------ infraestrutura comum
 
+/** Minutos de login recente exigidos para ações de alto risco (RISKY_LOGIN_MINUTES; 0 desliga). */
+function riskyLoginMinutes(env: Env) {
+  const n = Number(env.RISKY_LOGIN_MINUTES ?? 15);
+  return Number.isFinite(n) && n >= 0 ? n : 15;
+}
+
+/**
+ * Ações que desligam defesa ou desviam tráfego exigem login no Access feito há pouco (iat do token).
+ * Um cookie roubado e antigo não basta. O Access só renova o iat com um login novo.
+ */
+export function requireRecentLogin(env: Env, who: Principal, what: string) {
+  const min = riskyLoginMinutes(env);
+  if (!min || who.dev) return;
+  if (Date.now() - who.sessionStart > min * 60_000) {
+    throw Object.assign(new Error(tr("Ação de alto risco ({0}): saia e entre de novo no Access (login com menos de {1} min).", [what, min])), { status: 403 });
+  }
+}
+
+/** Valores de configuração que enfraquecem a zona (verificado no servidor, não só na tela). */
+export function isRiskySetting(id: string, value: unknown): boolean {
+  const v = String(value);
+  return (id === "ssl" && (v === "off" || v === "flexible")) ||
+    (id === "security_level" && v === "essentially_off") ||
+    (id === "min_tls_version" && (v === "1.0" || v === "1.1")) ||
+    (id === "tls_1_3" && v === "off") ||
+    (id === "always_use_https" && v === "off");
+}
+
 async function guardWrite(env: Env, who: Principal) {
   if (env.ALLOW_WRITE !== "true") throw Object.assign(new Error(tr("Edição na Cloudflare desligada (ALLOW_WRITE).")), { status: 403 });
   const since = new Date(Date.now() - 3600_000).toISOString();
@@ -147,7 +175,11 @@ export async function createIpRule(env: Env, who: Principal, zoneId: string, bod
   if (target === "asn") value = value.toUpperCase();
   if (!IP_MODES.includes(mode as any) || !IP_TARGETS.includes(target as any)) throw bad(tr("Modo ou alvo inválido."));
   validateTarget(target, value);
-  if (mode !== "whitelist") await assertNotTrusted(env, target, value);
+  if (mode === "whitelist") {
+    // Liberar um país ou ASN inteiro abre um buraco no WAF: só IP ou faixa pequena.
+    if (target !== "ip" && target !== "ip_range") throw bad(tr("Liberação (allowlist) só vale para IP ou faixa de IP."));
+    requireRecentLogin(env, who, tr("liberação de IP"));
+  } else await assertNotTrusted(env, target, value);
   const hours = body.expires_hours ? Number(body.expires_hours) : 0;
   if (hours && (!Number.isInteger(hours) || hours < 1 || hours > 24 * 90)) throw bad(tr("Validade entre 1 hora e 90 dias."));
   const notes = tr("[painel {0}] {1}", [who.email, String(body.notes || "").slice(0, 400)]).trim();
@@ -443,6 +475,12 @@ export async function previewWafRule(env: Env, _who: Principal, zoneId: string, 
 
 export async function createWafRule(env: Env, who: Principal, zoneId: string, body: any) {
   const { rule, first, enabled, action, expression, description } = wafRuleFromBody(env, body);
+  if (action === "skip") {
+    // "Ignorar" desliga defesas: exige condição de IP ou host (nunca só cabeçalho/UA, que o atacante controla).
+    const fields = (Array.isArray(body.conditions) ? body.conditions : []).map((c: any) => String(c?.field));
+    if (!fields.some((f: string) => f === "ip" || f === "host")) throw bad(tr("Regra \"ignorar\" exige ao menos uma condição de IP ou de host."));
+    requireRecentLogin(env, who, tr("regra ignorar"));
+  }
   const rs = await env.DB.prepare("SELECT id FROM rulesets WHERE zone_id = ? AND phase = ? AND kind = 'zone'")
     .bind(zoneId, CUSTOM_PHASE).first<{ id: string }>();
   const after = { action, expression, description, enabled, position: first ? "primeira" : tr("última"), ...(rule.action_parameters ? { parametros: rule.action_parameters } : {}) };
@@ -488,6 +526,7 @@ export async function updateSetting(env: Env, who: Principal, zoneId: string, se
     value = String(body.value ?? "");
     if (!def.values!.includes(value as string)) throw bad(`Valor aceito: ${def.values!.join(", ")}.`);
   }
+  if (isRiskySetting(settingId, value)) requireRecentLogin(env, who, tr("enfraquecer {0}", [def.label]));
   await run(env, who, zoneId, "setting.update", settingId, before, value, () =>
     cfWrite(env, "PATCH", `/zones/${zoneId}/settings/${settingId}`, { value }));
   return { ok: true, message: tr("{0} atualizado.", [def.label]) };
@@ -527,6 +566,7 @@ export async function updateDns(env: Env, who: Principal, zoneId: string, record
   if (!Object.keys(patch).length) return { ok: true, message: tr("Nada mudou.") };
 
   const before = { content: rec.content, proxied: !!rec.proxied, ttl: rec.ttl, comment: rec.comment };
+  if (patch.content !== undefined && patch.content !== rec.content) requireRecentLogin(env, who, tr("alterar destino DNS"));
   await run(env, who, zoneId, "dns.update", `${rec.type} ${rec.name}`, before, patch, () =>
     cfWrite(env, "PATCH", `/zones/${zoneId}/dns_records/${recordId}`, patch));
   return { ok: true, message: tr("Registro atualizado.") };

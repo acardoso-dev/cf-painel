@@ -119,8 +119,14 @@ async function reserveWorkersAi(env: Env, L: AiLimits, day: string, who: string,
   if (u.used.myCalls >= L.perUser) await deny(tr("Limite diário de resumos por usuário atingido ({0}).", [L.perUser]));
   if (u.used.calls >= L.calls) await deny(tr("Limite diário de chamadas de IA atingido ({0}).", [L.calls]));
   if ((u.used.neurons ?? 0) + est > L.neurons) await deny(tr("Limite diário de gasto da IA atingido ({0} de {1} Neurons). Zera às 00:00 UTC.", [u.used.neurons, Number.isFinite(L.neurons) ? L.neurons : "∞"]));
-  const bump = (w: string) => env.DB.prepare("INSERT INTO ai_usage (day,who,calls,neurons) VALUES (?,?,1,?) ON CONFLICT(day,who) DO UPDATE SET calls = calls + 1, neurons = neurons + excluded.neurons").bind(day, w, est);
-  await env.DB.batch([bump("*"), bump(who)]);
+  // Reserva atômica: o UPSERT do total global só atualiza se ainda couber nos tetos (changes = 0 → estourou).
+  const cap = (n: number) => (Number.isFinite(n) ? n : 1e15);
+  const g = await env.DB.prepare(
+    `INSERT INTO ai_usage (day,who,calls,neurons) VALUES (?,'*',1,?)
+     ON CONFLICT(day,who) DO UPDATE SET calls = calls + 1, neurons = neurons + excluded.neurons
+     WHERE calls < ? AND neurons + excluded.neurons <= ?`).bind(day, est, cap(L.calls), cap(L.neurons)).run();
+  if (!g.meta.changes) await deny(tr("Limite diário de chamadas ou de gasto da IA atingido. Zera às 00:00 UTC."));
+  await env.DB.prepare("INSERT INTO ai_usage (day,who,calls,neurons) VALUES (?,?,1,?) ON CONFLICT(day,who) DO UPDATE SET calls = calls + 1, neurons = neurons + excluded.neurons").bind(day, who, est).run();
   return { est, settle: async (actual: number | null) => {
     const real = actual ?? est, delta = real - est;
     await env.DB.batch(["*", who].map((w) => env.DB.prepare("UPDATE ai_usage SET neurons = MAX(0, neurons + ?) WHERE day = ? AND who = ?").bind(delta, day, w)));
@@ -146,8 +152,13 @@ async function reserveExternal(env: Env, L: AiLimits, day: string, who: string, 
   if (u.used.myCalls >= L.perUser) await deny(tr("Limite diário de resumos por usuário atingido ({0}).", [L.perUser]));
   if (u.used.calls >= L.calls) await deny(tr("Limite diário de chamadas de IA atingido ({0}).", [L.calls]));
   if ((u.used.usd ?? 0) + est > L.usdCap) await deny(tr("Limite diário de gasto da IA atingido (US$ {0} de US$ {1}). Zera às 00:00 UTC.", [(u.used.usd ?? 0).toFixed(2), Number.isFinite(L.usdCap) ? L.usdCap.toFixed(2) : "∞"]));
-  const bump = (w: string) => env.DB.prepare("INSERT INTO ai_usage_external (day,who,provider,calls,cost_usd) VALUES (?,?,?,1,?) ON CONFLICT(day,who,provider) DO UPDATE SET calls = calls + 1, cost_usd = cost_usd + excluded.cost_usd").bind(day, w, L.provider, est);
-  await env.DB.batch([bump("*"), bump(who)]);
+  const cap = (n: number) => (Number.isFinite(n) ? n : 1e15);
+  const g = await env.DB.prepare(
+    `INSERT INTO ai_usage_external (day,who,provider,calls,cost_usd) VALUES (?,'*',?,1,?)
+     ON CONFLICT(day,who,provider) DO UPDATE SET calls = calls + 1, cost_usd = cost_usd + excluded.cost_usd
+     WHERE calls < ? AND cost_usd + excluded.cost_usd <= ?`).bind(day, L.provider, est, cap(L.calls), cap(L.usdCap)).run();
+  if (!g.meta.changes) await deny(tr("Limite diário de chamadas ou de gasto da IA atingido. Zera às 00:00 UTC."));
+  await env.DB.prepare("INSERT INTO ai_usage_external (day,who,provider,calls,cost_usd) VALUES (?,?,?,1,?) ON CONFLICT(day,who,provider) DO UPDATE SET calls = calls + 1, cost_usd = cost_usd + excluded.cost_usd").bind(day, who, L.provider, est).run();
   return { est, settle: async (actual: number | null) => {
     const real = actual ?? est, delta = real - est;
     await env.DB.batch(["*", who].map((w) => env.DB.prepare("UPDATE ai_usage_external SET cost_usd = MAX(0, cost_usd + ?) WHERE day = ? AND who = ? AND provider = ?").bind(delta, day, w, L.provider)));

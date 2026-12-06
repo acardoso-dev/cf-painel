@@ -1,5 +1,5 @@
 // Gráficos compartilhados (Kumo TimeseriesChart + ECharts com tree-shaking).
-import { useMemo } from "react";
+import { useEffect, useMemo, useRef } from "react";
 import { ChartPalette, SankeyChart, TimeseriesChart } from "@cloudflare/kumo";
 import type { TimeseriesData } from "@cloudflare/kumo/components/chart";
 import * as echarts from "echarts/core";
@@ -69,6 +69,51 @@ export function ActionTimeline({ timeline, bucket, hours, dark, height = 260, ty
       <TimeseriesChart echarts={echarts as never} isDarkMode={dark} type={type} data={series} height={height}
         yAxisMinInterval={1} yAxisName={tr("Eventos")} tooltipValueFormat={(v) => fmtN(v)} />
       <Legend series={series} />
+    </>
+  );
+}
+
+function withAlpha(hex: string, a: number) {
+  const h = hex.replace("#", "");
+  const n = h.length === 3 ? h.split("").map((c) => c + c).join("") : h;
+  const r = parseInt(n.slice(0, 2), 16) || 0, g = parseInt(n.slice(2, 4), 16) || 0, b = parseInt(n.slice(4, 6), 16) || 0;
+  return `rgba(${r},${g},${b},${a})`;
+}
+
+/**
+ * Linha do tempo em "rio" — área empilhada e suavizada, com gradiente esmaecendo até transparente,
+ * no estilo de monitores de tráfego como o GlassWire. ECharts puro (o TimeseriesChart do Kumo só
+ * cobre line/bar), reaproveitando os módulos já registrados acima.
+ */
+export function FlowTimeline({ series, dark, height = 220 }: {
+  series: { name: string; color: string; data: [number, number][] }[]; dark: boolean; height?: number;
+}) {
+  const ref = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    const el = ref.current;
+    if (!el) return;
+    const chart = echarts.init(el, undefined, { renderer: "canvas" });
+    const axisColor = dark ? "#94a3b8" : "#64748b", splitColor = dark ? "#1e293b" : "#e2e8f0";
+    chart.setOption({
+      grid: { left: 8, right: 12, top: 10, bottom: 26, containLabel: true },
+      xAxis: { type: "time", axisLabel: { color: axisColor, fontSize: 11 }, axisLine: { lineStyle: { color: splitColor } }, splitLine: { show: false } },
+      yAxis: { type: "value", minInterval: 1, axisLabel: { color: axisColor, fontSize: 11 }, splitLine: { lineStyle: { color: splitColor } } },
+      tooltip: { trigger: "axis", axisPointer: { type: "line" }, valueFormatter: (v: number) => fmtN(v) },
+      series: series.map((s) => ({
+        name: s.name, type: "line", stack: "total", smooth: 0.35, symbol: "none", lineStyle: { width: 0.5, color: s.color },
+        areaStyle: { color: new echarts.graphic.LinearGradient(0, 0, 0, 1, [{ offset: 0, color: withAlpha(s.color, 0.8) }, { offset: 1, color: withAlpha(s.color, 0.05) }]) },
+        data: s.data,
+      })),
+    });
+    const ro = new ResizeObserver(() => chart.resize());
+    ro.observe(el);
+    return () => { ro.disconnect(); chart.dispose(); };
+  }, [series, dark]);
+  if (!series.length) return null;
+  return (
+    <>
+      <div ref={ref} style={{ height }} />
+      <Legend series={series.map((s) => ({ name: s.name, color: s.color, data: s.data }))} />
     </>
   );
 }

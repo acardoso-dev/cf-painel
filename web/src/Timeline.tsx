@@ -4,8 +4,8 @@
 import { useEffect, useMemo, useState } from "react";
 import { Badge, Button, Input, Select, Text } from "@cloudflare/kumo";
 import { MagnifyingGlassIcon, XIcon } from "@phosphor-icons/react";
-import { actionClass, api, fmtDt, fmtN, qs, type ActionClass } from "./lib";
-import { actionColor } from "./charts";
+import { ACTION_LABELS, actionClass, api, fmtDt, fmtN, qs, type ActionClass } from "./lib";
+import { actionColor, FlowTimeline } from "./charts";
 import { ActionBadge, ErrorBanner, Kpi, Loading, Mono, Section, useApi } from "./ui";
 import { tr, locale } from "./i18n";
 
@@ -25,24 +25,18 @@ const CLASSES: ActionClass[] = ["block", "challenge", "log", "allow", "other"];
 const hhmm = (s: string) => new Date(s).toLocaleTimeString(locale(), { hour: "2-digit", minute: "2-digit", second: "2-digit" });
 const dayOf = (s: string) => new Date(s).toLocaleDateString(locale(), { weekday: "long", day: "2-digit", month: "long" });
 
-function Histogram({ series, bucketSeconds, dark }: { series: TL["series"]; bucketSeconds: number; dark: boolean }) {
-  const bins = useMemo(() => {
-    const m = new Map<string, Record<string, number>>();
-    for (const r of series) { const o = m.get(r.t) ?? {}; const c = actionClass(r.action); o[c] = (o[c] ?? 0) + r.n; m.set(r.t, o); }
-    return [...m.entries()].map(([t, v]) => ({ t, v, total: Object.values(v).reduce((a, b) => a + b, 0) }));
-  }, [series]);
-  const max = Math.max(1, ...bins.map((b) => b.total));
-  if (!bins.length) return null;
-  return (
-    <div className="flex h-24 items-end gap-px" role="img" aria-label={tr("Eventos por intervalo")}>
-      {bins.map((b) => (
-        <div key={b.t} className="flex min-w-[3px] flex-1 flex-col-reverse" style={{ height: `${Math.max(4, (b.total / max) * 100)}%` }}
-          title={tr("{0} ({1}): {2} eventos", [fmtDt(b.t), bucketSeconds >= 86400 ? "dia" : bucketSeconds >= 3600 ? "hora" : "5 min", fmtN(b.total)])}>
-          {CLASSES.filter((c) => b.v[c]).map((c) => <div key={c} style={{ flex: b.v[c], background: actionColor(c, dark) }} />)}
-        </div>
-      ))}
-    </div>
-  );
+/** Linha do tempo em "rio" (área empilhada e suavizada), no estilo de monitores de tráfego como o GlassWire. */
+function FlowHistogram({ series, dark }: { series: TL["series"]; dark: boolean }) {
+  const flow = useMemo(() => {
+    const times = [...new Set(series.map((r) => Date.parse(r.t)))].sort((a, b) => a - b);
+    const acc = Object.fromEntries(CLASSES.map((c) => [c, new Map<number, number>()])) as Record<ActionClass, Map<number, number>>;
+    for (const r of series) { const t = Date.parse(r.t); const c = actionClass(r.action); acc[c].set(t, (acc[c].get(t) ?? 0) + r.n); }
+    return CLASSES.filter((c) => acc[c].size > 0).map((c) => ({
+      name: ACTION_LABELS[c], color: actionColor(c, dark),
+      data: times.map((t) => [t, acc[c].get(t) ?? 0] as [number, number]),
+    }));
+  }, [series, dark]);
+  return <FlowTimeline series={flow} dark={dark} height={160} />;
 }
 
 export function Timeline({ zoneId, hours, dark = true, onInvestigate, fixedIp, compact }: {
@@ -100,7 +94,7 @@ export function Timeline({ zoneId, hours, dark = true, onInvestigate, fixedIp, c
             </div>
           )}
           <Section title={tr("Volume no período")} description={filtersOn ? `Filtro: ${[ip && `IP ${ip}`, asn && tr("AS{0}", [asn]), action].filter(Boolean).join(" · ")}` : undefined}>
-            <Histogram series={data.series} bucketSeconds={data.bucketSeconds} dark={dark} />
+            <FlowHistogram series={data.series} dark={dark} />
           </Section>
           <Section title={tr("Eventos em ordem cronológica (mais recentes primeiro)")} flush
             description={data.truncated ? tr("Mostrando os {0} mais recentes. Refine por IP, ASN ou ação para ver o restante.", [data.events.length]) : undefined}>

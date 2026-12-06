@@ -1,11 +1,11 @@
 // Mapa-múndi: origem do tráfego e das ameaças por país, com métricas selecionáveis e detalhe por país.
 
 import { useMemo, useRef, useState } from "react";
-import { geoNaturalEarth1, geoPath } from "d3-geo";
+import { geoCentroid, geoNaturalEarth1, geoPath } from "d3-geo";
 import { feature } from "topojson-client";
 import type { FeatureCollection, Geometry } from "geojson";
 import atlas from "world-atlas/countries-110m.json";
-import { Button, Select, Text } from "@cloudflare/kumo";
+import { Button, Select, Switch, Text } from "@cloudflare/kumo";
 import { CornersOutIcon } from "@phosphor-icons/react";
 import { api, fmtN, qs, type Filters } from "./lib";
 import { COUNTRIES } from "./countries";
@@ -30,9 +30,24 @@ const world = feature(atlas as any, (atlas as any).objects.countries) as unknown
 const projection = geoNaturalEarth1().fitSize([W, H], world);
 const toPath = geoPath(projection);
 const SHAPES = world.features.map((f) => ({ id: String(f.id ?? ""), cc: NUM2CC.get(Number(f.id)), d: toPath(f) ?? "", name: (f.properties as any)?.name as string }));
+// Centroide geográfico de cada país (para desenhar as linhas de conexão animadas), já projetado em coordenadas de tela.
+const CENTROIDS = new Map<string, [number, number]>(
+  world.features.map((f) => { const cc = NUM2CC.get(Number(f.id)); return cc ? [cc, projection(geoCentroid(f)) as [number, number]] : null; }).filter((x): x is [string, [number, number]] => x !== null),
+);
+// Ponto de destino das linhas é só visual (meio do Atlântico) — não representa a localização real de nenhuma origin,
+// já que a Cloudflare serve cada zona pela borda mais próxima do visitante, não de um servidor único.
+const DEST: [number, number] = projection([-28, 12]) as [number, number];
+
+/** Curva (Bézier quadrática) arqueada entre dois pontos de tela — visual de "linha de voo", como em mapas de ataque. */
+function arcPath([x1, y1]: [number, number], [x2, y2]: [number, number]) {
+  const dist = Math.hypot(x2 - x1, y2 - y1);
+  const cx = (x1 + x2) / 2, cy = (y1 + y2) / 2 - Math.min(dist * 0.3, 140);
+  return `M${x1},${y1} Q${cx},${cy} ${x2},${y2}`;
+}
 
 export function WorldMap({ zoneId, hours, onInvestigate, onFilter }: { zoneId: string; hours: number; onInvestigate: (ip: string) => void; onFilter: (f: Filters, h?: number) => void }) {
   const [metric, setMetric] = useState("blocked");
+  const [liveConn, setLiveConn] = useState(true);
   const [sel, setSel] = useState<string | null>(null);
   const [tip, setTip] = useState<{ x: number; y: number; cc: string } | null>(null);
   const [view, setView] = useState({ k: 1, x: 0, y: 0 });
@@ -59,6 +74,7 @@ export function WorldMap({ zoneId, hours, onInvestigate, onFilter }: { zoneId: s
       <div className="flex flex-wrap items-center gap-3">
         <Select aria-label={tr("Métrica do mapa")} className="w-72" value={metric} onValueChange={(v) => v && setMetric(v)} items={Object.fromEntries(Object.entries(METRICS).map(([k, v]) => [k, v.label]))} />
         <Button size="sm" variant="secondary" icon={<CornersOutIcon />} onClick={() => setView({ k: 1, x: 0, y: 0 })}>{tr("Reiniciar zoom")}</Button>
+        <Switch size="sm" checked={liveConn} onCheckedChange={setLiveConn} label={tr("Conexões animadas")} />
         <Text variant="secondary" size="xs">{tr("Cor mais forte = mais volume. Clique em um país para ver os IPs, ASNs e caminhos.")}</Text>
       </div>
       {loading && !data ? <Loading /> : error ? <ErrorBanner message={error} /> : data && (
@@ -83,6 +99,7 @@ export function WorldMap({ zoneId, hours, onInvestigate, onFilter }: { zoneId: s
                 onPointerUp={() => { setTimeout(() => { drag.current = null; }, 0); }}
                 onMouseLeave={() => setTip(null)}>
                 <svg viewBox={`0 0 ${W} ${H}`} className="block w-full" role="img" aria-label={tr("Mapa-múndi com a origem dos eventos por país")}>
+                  <style>{"@keyframes map-flow { to { stroke-dashoffset: -32; } } @keyframes map-pulse { 0% { r: 3; stroke-opacity: 0.9; } 100% { r: 17; stroke-opacity: 0; } }"}</style>
                   <g transform={`translate(${view.x},${view.y}) scale(${view.k})`}>
                     {SHAPES.map((s) => {
                       const r = s.cc ? byCc.get(s.cc) : undefined; const v = r ? m.get(r) : 0;
@@ -96,6 +113,32 @@ export function WorldMap({ zoneId, hours, onInvestigate, onFilter }: { zoneId: s
                           onClick={() => { if (drag.current?.moved) return; if (s.cc && r) setSel(sel === s.cc ? null : s.cc); }} />
                       );
                     })}
+                    {liveConn && ranked.map((r) => {
+                      const o = CENTROIDS.get(r.cc);
+                      if (!o) return null;
+                      const v = m.get(r), frac = Math.sqrt(v / max);
+                      const d = arcPath(o, DEST);
+                      const dur = (2.6 - frac * 1.4).toFixed(2); // mais eventos = pulso mais rápido
+                      return (
+                        <g key={`conn-${r.cc}`} pointerEvents="none">
+                          <path d={d} fill="none" stroke={m.color} strokeOpacity={0.12 + frac * 0.18} strokeWidth={0.6 + frac * 1.4} />
+                          <path d={d} fill="none" stroke={m.color} strokeOpacity={0.5 + frac * 0.4} strokeWidth={0.8 + frac * 1.2}
+                            strokeDasharray="1.5 14" strokeLinecap="round" style={{ animation: `map-flow ${dur}s linear infinite` }} />
+                          <circle cx={o[0]} cy={o[1]} r={2.2 + frac * 2.2} fill={m.color} />
+                          <circle cx={o[0]} cy={o[1]} r={3} fill="none" stroke={m.color} strokeWidth={1.4}
+                            style={{ animation: `map-pulse ${(1.4 - frac * 0.5).toFixed(2)}s ease-out infinite`, transformOrigin: `${o[0]}px ${o[1]}px` }} />
+                        </g>
+                      );
+                    })}
+                    {liveConn && ranked.length > 0 && (
+                      <g pointerEvents="none">
+                        <title>{tr("Ponto de chegada ilustrativo — a Cloudflare atende cada visitante pela borda mais próxima dele, não por um servidor único.")}</title>
+                        <circle cx={DEST[0]} cy={DEST[1]} r={5} fill="#fff" stroke="#0f172a" strokeWidth={1.5} />
+                        <circle cx={DEST[0]} cy={DEST[1]} r={9} fill="none" stroke="#fff" strokeOpacity={0.6} strokeWidth={1}
+                          style={{ animation: "map-pulse 1.8s ease-out infinite", transformOrigin: `${DEST[0]}px ${DEST[1]}px` }} />
+                        <text x={DEST[0]} y={DEST[1] - 12} textAnchor="middle" fontSize={10} fontWeight={600} fill="#fff" stroke="#0f172a" strokeWidth={2.5} paintOrder="stroke">{tr("Seu site")}</text>
+                      </g>
+                    )}
                   </g>
                 </svg>
                 {tip && byCc.get(tip.cc) && (

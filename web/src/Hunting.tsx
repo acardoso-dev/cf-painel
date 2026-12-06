@@ -52,6 +52,20 @@ function ScoreBadge({ n }: { n: number | null }) {
   return <Badge variant={n <= 20 ? "red" : n <= 50 ? "orange" : "neutral"}>{n}</Badge>;
 }
 
+/**
+ * Confiança do user-agent reportado, a partir da diversidade de UAs sob a MESMA impressão JA4 (TLS).
+ * O user-agent é um cabeçalho que o próprio cliente declara — trivial de falsificar (curl -A, sqlmap
+ * --user-agent, bibliotecas como fake-useragent). O JA4 vem do handshake TLS da biblioteca/stack real
+ * por trás da requisição e é bem mais caro de imitar. Se a mesma impressão JA4 aparece se dizendo
+ * Chrome, Firefox e Safari em eventos diferentes, não é o mesmo navegador — é uma ferramenta/script
+ * trocando de identidade a cada requisição.
+ */
+function UaTrust({ uas }: { uas: number }) {
+  if (uas <= 1) return <Badge variant="success">{tr("Consistente")}</Badge>;
+  if (uas === 2) return <Badge variant="orange">{tr("Atenção")}</Badge>;
+  return <Badge variant="red">{tr("Provável spoof")}</Badge>;
+}
+
 function SignalCoverage({ c, f }: { c: HuntData["signalCoverage"]; f: HuntData["signalFields"] }) {
   const items: [string, number][] = [
     ["WAF Attack Score", c.attack], ["Bot Score", c.bot], ["JA4", c.ja4], [tr("Classe do IP"), c.ipClass], ["Credenciais vazadas", c.leaked],
@@ -327,7 +341,7 @@ export function Hunting({ zoneId, hours, dark, onInvestigate }: { zoneId: string
           />
         </Section>
 
-        <Section title={tr("Impressões JA4 (TLS)")} description={tr("A mesma impressão vinda de vários IPs indica a mesma ferramenta ou botnet, mesmo trocando user-agent.")} flush>
+        <Section title={tr("Impressões JA4 (TLS) · confiança do user-agent")} description={tr("A mesma impressão TLS vinda de vários IPs indica a mesma ferramenta ou botnet. Se essa impressão também aparece com vários user-agents diferentes, o cabeçalho está sendo trocado a cada requisição — o UA sozinho não identifica o cliente, só o que ele diz ser.")} flush>
           <DataTable
             rows={data.ja4}
             empty={tr("Nenhuma impressão JA4 relevante. O sinal depende do plano da zona.")}
@@ -336,6 +350,7 @@ export function Hunting({ zoneId, hours, dark, onInvestigate }: { zoneId: string
               { key: "ips", label: tr("IPs"), num: true },
               { key: "events", label: tr("Eventos"), num: true, render: (r) => fmtN(r.events) },
               { key: "uas", label: tr("User-agents"), num: true },
+              { key: "trust", label: tr("Confiança do UA"), render: (r) => <UaTrust uas={r.uas} /> },
               { key: "mitigated", label: tr("% mitigado"), num: true, render: (r) => pct(r.mitigated, r.events) },
               { key: "min_score", label: tr("Bot score"), render: (r) => <ScoreBadge n={r.min_score} /> },
             ]}

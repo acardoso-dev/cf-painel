@@ -120,6 +120,7 @@ export async function huntingReport(env: Env, zoneId: string, p: URLSearchParams
                   SUM(${F(EXPOSE_FLAGS)} AND ${ORIGIN_OK}) AS exposed,
                   SUM(${F(FLAG.ATTACK_SCORE)}) AS attack, SUM(${F(FLAG.CMD_EXEC | FLAG.XSS | FLAG.WEBSHELL)}) AS exec,
                   SUM(${F(FLAG.LEAKED_CRED)}) AS leaked, SUM(${F(FLAG.TOR)}) AS tor, SUM(${F(FLAG.BOT_LOW)}) AS bot,
+                  SUM(${F(FLAG.AI_AGENT)}) AS ai_agent,
                   SUM(${F(CRIT_FLAGS)} AND NOT ${MIT}) AS crit_pass, SUM(${THREAT_ROW}) AS threat,
                   COUNT(DISTINCT e.host) AS hosts, GROUP_CONCAT(DISTINCT e.host) AS host_list,
                   GROUP_CONCAT(DISTINCT e.mitre) AS mitre, MIN(e.datetime) AS first, MAX(e.datetime) AS last
@@ -133,7 +134,7 @@ export async function huntingReport(env: Env, zoneId: string, p: URLSearchParams
                 GROUP BY e.host, e.path ORDER BY origin_2xx DESC, events DESC LIMIT 100`).bind(...b.args),
     db.prepare(`SELECT e.user_agent AS ua, COUNT(*) AS events, COUNT(DISTINCT e.client_ip) AS ips, SUM(${MIT}) AS mitigated,
                   SUM(${ORIGIN_OK}) AS origin_2xx
-                FROM security_events e WHERE ${b.sql} AND ${F(FLAG.SCANNER_UA | FLAG.GENERIC_UA)}
+                FROM security_events e WHERE ${b.sql} AND ${F(FLAG.SCANNER_UA | FLAG.GENERIC_UA | FLAG.AI_AGENT)}
                 GROUP BY e.user_agent ORDER BY events DESC LIMIT 1000`).bind(...b.args),
     db.prepare(`SELECT ip, SUM(n) AS attempts, MAX(n) AS peak, COUNT(*) AS windows, MAX(paths) AS paths,
                   SUM(mitigated) AS mitigated, GROUP_CONCAT(hosts) AS hosts, MAX(last) AS last, MAX(leaked) AS leaked
@@ -185,7 +186,11 @@ export async function huntingReport(env: Env, zoneId: string, p: URLSearchParams
   const triageRows = (triage.results as any[]).map((r) => {
     let severity: Sev = "Baixa";
     let reason = tr("Somente eventos mitigados");
-    if (r.crit_pass > 0) {
+    if (r.ai_agent > 0) {
+      severity = "Crítica";
+      reason = tr("Assinatura exclusiva de framework de pentest automatizado por IA");
+    }
+    else if (r.crit_pass > 0) {
       severity = "Crítica";
       reason = r.attack > 0 ? tr("Ataque apontado pelo WAF Attack Score não mitigado")
         : r.exec > 0 ? tr("Injeção de comando ou web shell não mitigada") : tr("Payload de exploração não mitigado");

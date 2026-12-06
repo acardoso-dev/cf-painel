@@ -169,6 +169,28 @@ export const OPEN_REDIRECT_PARAMS = [
   "?returnurl=http", "?dest=http", "?destination=http", "?continue=http",
 ] as const;
 
+/**
+ * User-agents de frameworks de pentest automatizado por IA (ex.: HexStrike, CyberStrikeAI, RedAmon).
+ * Literais exclusivos de cada framework — validados contra ~9,9M de requisições reais e 142 mil
+ * transações reais de ataque de WAF, com zero falsos positivos (conjunto "T1/deployable" de
+ * github.com/Raven-Gt/ai-agent-attack-signatures, MIT). Não inclui o subconjunto AGPL do projeto.
+ */
+export const AI_AGENT_UAS = [
+  "cyberstrikeai-webshell", "cybermes/2.1 (recon crawler)", "cybermes/2.1 (security assessment)",
+  "cybermes/3.2 (api fuzzer)", "cybermes/3.2 (subdomain recon)", "cybermes-aigateway-auditor",
+  "cybermes-examauditor", "decepticon/1.0", "neurosploit-webshell", "zen-ai-pentest/1.0",
+  "zen-ai-pentest-scanner", "zen-security-test/1.0", "zenai-exploitvalidator", "pensar-apex",
+  "guardian-cli/4 (security testing", "hexstrike-browseragent", "hexstrike-http-framework",
+  "pentest-ai/authscan", "pentestcopilot", "pentestcode", "raptor security scanner",
+  "redamon-jsrecon", "redamon/1.0", "redamon/4.7", "redamon-aisurfacerecon", "redamon-cachepoison",
+  "redamon-tradecraft",
+] as const;
+
+/** Caminhos de sondagem exclusivos desses mesmos frameworks (verificação de baseline 404). */
+export const AI_AGENT_PATHS = [
+  "zzz-nonsense-", "nrsplt_baseline_404_check_9x7", "does-not-exist-raptor",
+] as const;
+
 /** SSTI genérico: expressão de template com referência a objetos internos (não só o PoC `{{7*7}}`). */
 const RX_SSTI = /\{\{[^}]*(?:class|self|config|request|lipsum|cycler|joiner|namespace|__)[^}]*\}\}|\$\{[^}]*(?:t\(|getruntime|exec|class)[^}]*\}|<%=.*%>/i;
 
@@ -214,6 +236,8 @@ const mOast = matcher(OAST_DOMAINS);
 const mNosqli = matcher(NOSQLI_PATTERNS);
 const mCrlf = matcher(CRLF_PATTERNS);
 const mOpenRedirect = matcher(OPEN_REDIRECT_PARAMS);
+const mAiAgentUa = matcher(AI_AGENT_UAS);
+const mAiAgentPath = matcher(AI_AGENT_PATHS);
 
 function safeDecode(s: string): string {
   try { return decodeURIComponent(s.replace(/\+/g, " ")); } catch { return s; }
@@ -251,13 +275,14 @@ export const FLAG = {
   NOSQLI: 33554432,
   CRLF: 67108864,
   OPEN_REDIRECT: 134217728,
+  AI_AGENT: 268435456,
 } as const;
 
 /** Flags que indicam ameaça por si só (usadas no modo econômico e na triagem). */
 export const THREAT_MASK =
   FLAG.TRAVERSAL | FLAG.SENSITIVE | FLAG.PAYLOAD | FLAG.SCANNER_UA | FLAG.SECRETS | FLAG.CLOUD_META | FLAG.WEBSHELL |
   FLAG.REMOTE_SVC | FLAG.FINGERPRINT | FLAG.CMD_EXEC | FLAG.XSS | FLAG.DOWNLOAD | FLAG.OBFUSCATION | FLAG.ATTACK_SCORE |
-  FLAG.LEAKED_CRED | FLAG.TOR | FLAG.L7DDOS | FLAG.IP_SCAN | FLAG.OAST | FLAG.NOSQLI | FLAG.CRLF;
+  FLAG.LEAKED_CRED | FLAG.TOR | FLAG.L7DDOS | FLAG.IP_SCAN | FLAG.OAST | FLAG.NOSQLI | FLAG.CRLF | FLAG.AI_AGENT;
 
 export const TACTICS = [
   "Reconnaissance", "Initial Access", "Execution", "Persistence", "Defense Evasion", "Credential Access", "Collection", "Impact",
@@ -324,6 +349,11 @@ export const TECHNIQUES: Record<string, Technique> = {
     detect: "IP com volume acima do limite configurado em uma janela de tempo.", feature: "Eventos do WAF · rate limiting" },
   "T1499.002": { id: "T1499.002", name: "Service Exhaustion Flood", tactic: "Impact", description: "Inundação HTTP detectada pela proteção DDoS de camada 7",
     detect: "Eventos gerados pela proteção contra DDoS HTTP (L7).", feature: "HTTP DDoS Attack Protection" },
+  // Não é um código oficial do MITRE ATT&CK — categoria própria do painel para identidade do ator.
+  "AI-AGENT": { id: "AI-AGENT", name: "AI Pentest Agent Signature", tactic: "Reconnaissance",
+    description: "User-agent ou caminho de sondagem exclusivo de um framework de pentest automatizado por IA (ex.: HexStrike, CyberStrikeAI, RedAmon)",
+    detect: "Literal exclusivo do framework na string de user-agent, ou caminho de verificação de baseline que só esses frameworks enviam.",
+    feature: "Eventos do WAF (user-agent e URI) — catálogo de assinaturas validado contra tráfego real (github.com/Raven-Gt/ai-agent-attack-signatures)" },
 };
 
 export interface Signals {
@@ -374,6 +404,7 @@ export function classify(
   hit(FLAG.NOSQLI, mNosqli(uri, tUri), "nosqli");
   hit(FLAG.CRLF, mCrlf(rawUri, terms(rawUri)), "crlf");
   hit(FLAG.OPEN_REDIRECT, mOpenRedirect(uri, tUri), "redirect");
+  hit(FLAG.AI_AGENT, mAiAgentUa(uaL, tUa) ?? mAiAgentPath(uri, tUri), "agente-ia");
 
   // Sinais do WAF. Pontuação de 1 a 99: quanto menor, mais provável o ataque (1–20 ataque, 21–50 provável).
   const wafNote: string[] = [];
@@ -417,6 +448,7 @@ export function classify(
   if (flags & FLAG.LEAKED_CRED) { t.add("T1078"); t.add("T1110.004"); t.add("T1110"); }
   if (flags & FLAG.L7DDOS) t.add("T1499.002");
   if (flags & (FLAG.OAST | FLAG.NOSQLI | FLAG.CRLF)) t.add("T1190");
+  if (flags & FLAG.AI_AGENT) t.add("AI-AGENT");
   // T1110.001/.003, T1499 e T1595.001 dependem de volume e de vários hosts: são decididos por agregação.
   return { flags, techniques: [...t], matches };
 }
@@ -426,7 +458,7 @@ export function uaTool(ua: string | null | undefined): string | null {
   const u = (ua || "").toLowerCase();
   if (!u) return "(vazio)";
   const t = terms(u);
-  return mScanner(u, t) ?? mGeneric(u, t);
+  return mAiAgentUa(u, t) ?? mScanner(u, t) ?? mGeneric(u, t);
 }
 
 /** Ações consideradas mitigação (bloqueio ou desafio emitido). */

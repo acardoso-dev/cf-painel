@@ -7,7 +7,7 @@ import type { Env } from "./env";
 import type { Principal } from "./authz";
 import { cfWrite, writeStatus } from "./cf";
 import { syncZoneConfig } from "./sync";
-import { notifyAudit } from "./alerts";
+import { MODE_PT, notifyAudit } from "./alerts";
 import { tr } from "./i18n";
 
 const bad = (m: string) => Object.assign(new Error(m), { status: 400 });
@@ -166,6 +166,20 @@ function validateTarget(target: string, value: string) {
   throw bad(tr("Valor inválido para o alvo escolhido."));
 }
 
+// A Cloudflare aceita uma só regra por valor na zona e recusa a segunda com o código 10009.
+const DUPLICATE_RULE = /\b10009:/;
+const duplicateRule = (value: string, mode?: string) => bad(mode
+  ? tr("Já existe uma regra de IP para {0} nesta zona, no modo {1}. Para mudar, edite ou remova essa regra.", [value, MODE_PT[mode] || mode])
+  : tr("Já existe uma regra de IP para {0} nesta zona. Para mudar, edite ou remova essa regra.", [value]));
+
+/** Recusa antes de chamar a Cloudflare quando a cópia sincronizada já tem regra da zona para o valor.
+ *  Regras da conta ficam de fora: uma regra da zona pode sobrepor a da conta. */
+async function assertNoIpRule(env: Env, zoneId: string, value: string) {
+  const r = await env.DB.prepare("SELECT mode FROM ip_access_rules WHERE zone_id = ? AND value = ? COLLATE NOCASE AND COALESCE(scope, 'zone') = 'zone' LIMIT 1")
+    .bind(zoneId, value).first<{ mode: string }>();
+  if (r) throw duplicateRule(value, r.mode);
+}
+
 export async function createIpRule(env: Env, who: Principal, zoneId: string, body: any) {
   const mode = String(body.mode || "");
   const target = String(body.target || "");
@@ -180,14 +194,17 @@ export async function createIpRule(env: Env, who: Principal, zoneId: string, bod
     if (target !== "ip" && target !== "ip_range") throw bad(tr("Liberação (allowlist) só vale para IP ou faixa de IP."));
     requireRecentLogin(env, who, tr("liberação de IP"));
   } else await assertNotTrusted(env, target, value);
+  await assertNoIpRule(env, zoneId, value);
   const hours = body.expires_hours ? Number(body.expires_hours) : 0;
   if (hours && (!Number.isInteger(hours) || hours < 1 || hours > 24 * 90)) throw bad(tr("Validade entre 1 hora e 90 dias."));
   const notes = tr("[painel {0}] {1}", [who.email, String(body.notes || "").slice(0, 400)]).trim();
   const incidentId = await incidentIn(env, zoneId, body.incident_id);
   const after = { mode, target, value, notes, expires_hours: hours || null };
 
+  // A cópia sincronizada atrasa até o próximo cron: o 10009 da Cloudflare ainda chega, e vira a mesma mensagem.
   const created = await run(env, who, zoneId, "ip_rule.create", `${target}:${value}`, null, after, () =>
-    cfWrite<{ id: string }>(env, "POST", `/zones/${zoneId}/firewall/access_rules/rules`, { mode, configuration: { target, value }, notes }),
+    cfWrite<{ id: string }>(env, "POST", `/zones/${zoneId}/firewall/access_rules/rules`, { mode, configuration: { target, value }, notes })
+      .catch((e: Error) => { throw DUPLICATE_RULE.test(e.message) ? duplicateRule(value) : e; }),
   incidentId);
   if (hours && created?.id) {
     await env.DB.prepare("INSERT OR REPLACE INTO ip_rule_expiry (zone_id, rule_id, expires_at, created_by) VALUES (?,?,?,?)")

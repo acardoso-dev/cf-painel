@@ -95,13 +95,14 @@ function DecoderTool() {
 interface Sim { days: number; matched: number; ips: number; alreadyMitigated: number; newlyAffected: number; likelyFalsePositives: number; legitimateLooking: number;
   topIps: { k: string; n: number }[]; topHosts: { k: string; n: number }[]; benignPaths: { k: string; n: number }[]; verdict: string; note: string }
 
-export function SimulateInline({ zoneId, field, value, op = "in" }: { zoneId: string; field: string; value: string; op?: string }) {
+/** Simula uma regra sobre os eventos retidos; onResult avisa o pai para alargar o diálogo. */
+export function SimulateInline({ zoneId, field, value, op = "in", onResult }: { zoneId: string; field: string; value: string; op?: string; onResult?: () => void }) {
   const [res, setRes] = useState<Sim | null>(null);
   const [err, setErr] = useState("");
   const [busy, setBusy] = useState(false);
   const run = async () => {
     setBusy(true); setErr("");
-    try { setRes(await post<Sim>("/api/soc/simulate", { zone_id: zoneId, conditions: [{ field, op, value: field === "asn" ? value.replace(/AS/gi, "") : value }] })); }
+    try { setRes(await post<Sim>("/api/soc/simulate", { zone_id: zoneId, conditions: [{ field, op, value: field === "asn" ? value.replace(/AS/gi, "") : value }] })); onResult?.(); }
     catch (e) { setErr((e as Error).message); } finally { setBusy(false); }
   };
   return (

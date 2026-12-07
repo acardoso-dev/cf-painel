@@ -71,7 +71,7 @@ export function Confirm({ open, onOpenChange, title, children, confirmLabel = tr
   useEffect(() => { if (open) setErr(undefined); }, [open]);
   return (
     <Dialog.Root open={open} onOpenChange={(o) => !busy && onOpenChange(o)}>
-      <Dialog size={wide ? "xl" : "sm"} className="p-6">
+      <Dialog size={wide ? "xl" : "base"} className="p-6">
         <Dialog.Title className="text-lg font-semibold">{title}</Dialog.Title>
         <div className="mt-3 flex flex-col gap-3 text-sm">{children}</div>
         <Text variant="secondary" size="xs">{tr("A alteração vai direto para a Cloudflare e fica registrada na auditoria.")}</Text>
@@ -112,10 +112,11 @@ export function IpRuleDialog({ open, onOpenChange, zoneId, zoneName, initial, in
   const [value, setValue] = useState("");
   const [notes, setNotes] = useState("");
   const [hours, setHours] = useState("24");
+  const [simulated, setSimulated] = useState(false); // o resultado da simulação não cabe em 288 px
   useEffect(() => {
     if (!open) return;
     setMode(initial?.mode || "block"); setTarget(initial?.target || "ip");
-    setValue(initial?.value || ""); setNotes(initial?.notes || ""); setHours("24");
+    setValue(initial?.value || ""); setNotes(initial?.notes || ""); setHours("24"); setSimulated(false);
   }, [open]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const modes = Object.fromEntries((c?.ipModes || ["block"]).map((m) => [m, MODE_PT[m] || m]));
@@ -123,7 +124,7 @@ export function IpRuleDialog({ open, onOpenChange, zoneId, zoneName, initial, in
   const ph: Record<string, string> = { ip: "203.0.113.10", ip_range: "203.0.113.0/24", asn: "AS64500", country: "CN" };
   return (
     <Confirm open={open} onOpenChange={onOpenChange} title={tr("Nova regra de IP{0}", [zoneName ? ` em ${zoneName}` : ""])}
-      confirmLabel={MODE_PT[mode] || tr("Criar")} danger={mode === "block"}
+      confirmLabel={MODE_PT[mode] || tr("Criar")} danger={mode === "block"} wide={simulated}
       onConfirm={async () => {
         await write(`/api/zones/${zoneId}/write/ip-rules`, "POST", {
           mode, target, value, notes, expires_hours: hours === "0" ? null : Number(hours), incident_id: incidentId,
@@ -141,7 +142,7 @@ export function IpRuleDialog({ open, onOpenChange, zoneId, zoneName, initial, in
       {mode !== "whitelist" && findTrusted(trustedList, target === "asn" ? null : value.split("/")[0], target === "asn" ? value : null) && (
         <Banner variant="alert" icon={<WarningIcon weight="fill" />} title={tr("Origem do inventário confiável")} description={tr("Este valor faz parte do inventário confiável. O servidor vai recusar o bloqueio.")} />
       )}
-      <SimulateInline zoneId={zoneId} field={target === "ip_range" ? "ip" : target} value={value} />
+      <SimulateInline zoneId={zoneId} field={target === "ip_range" ? "ip" : target} value={value} onResult={() => setSimulated(true)} />
       {target === "country" && mode === "block" && (
         <Banner variant="alert" icon={<WarningIcon weight="fill" />} title={tr("Bloqueio de país inteiro")}
           description={tr("Confirme que nenhum usuário legítimo acessa o site a partir desse país.")} />

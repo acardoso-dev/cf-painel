@@ -616,6 +616,8 @@ export const EN: Record<string, string> = {
   "Informe ao menos um IP.": "Provide at least one IP.",
   "No máximo 25 IPs por lote.": "At most 25 IPs per batch.",
   "já existe uma regra para este IP": "a rule already exists for this IP",
+  "Já existe uma regra de IP para {0} nesta zona, no modo {1}. Para mudar, edite ou remova essa regra.": "An IP rule for {0} already exists in this zone, in {1} mode. To change it, edit or remove that rule.",
+  "Já existe uma regra de IP para {0} nesta zona. Para mudar, edite ou remova essa regra.": "An IP rule for {0} already exists in this zone. To change it, edit or remove that rule.",
   "{0} de {1} IPs seriam bloqueados.": "{0} of {1} IPs would be blocked.",
   "{0} regra(s) criada(s){1}.": "{0} rule(s) created{1}.",
   ", {0} com erro": ", {0} with errors",

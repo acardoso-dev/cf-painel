@@ -362,7 +362,7 @@ const ACTION_PT: Record<string, string> = {
   "alerts.update": tr("Configuração de alertas alterada"),
 };
 
-const MODE_PT: Record<string, string> = {
+export const MODE_PT: Record<string, string> = {
   block: tr("Bloqueio"), challenge: tr("Desafio"), js_challenge: tr("Desafio JS"), managed_challenge: tr("Desafio gerenciado"), whitelist: tr("Liberação (allowlist)"),
 };
 const TARGET_PT: Record<string, string> = { ip: "IP", ip_range: "Faixa de IPs", ip6: "IPv6", asn: "ASN", country: tr("País") };

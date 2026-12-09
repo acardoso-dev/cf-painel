@@ -1,5 +1,8 @@
 // Utilidades pequenas usadas no Worker e no navegador. Um só lugar para cada uma, com testes.
 
+/** Máximo de incidentes numa ação em lote. A tela bloqueia a seleção além disso; o Worker recusa. */
+export const INCIDENT_BULK_MAX = 100;
+
 /** Lê um inteiro de um parâmetro de URL, limitado a [min, max]; vazio ou inválido volta o padrão. */
 export const clampInt = (v: string | null, def: number, min: number, max: number): number => {
   const n = Number(v);

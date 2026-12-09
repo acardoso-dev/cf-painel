@@ -23,7 +23,7 @@ import { reputationFor } from "./reputation";
 import { auditLog, previewWafRule, writeCatalog } from "./write";
 import { dispatchWrite, riskOf } from "./writeRoutes";
 import { APPROVAL_TTL_HOURS, approvalRequired, decideApproval, listApprovals, queueApproval } from "./approvals";
-import { correlateAll, incidentAiPrompt, incidentDetail, listIncidents, sankeyReport, setVerdict, updateIncident } from "./incidents";
+import { correlateAll, incidentAiPrompt, incidentDetail, listIncidents, sankeyReport, setVerdict, updateIncident, updateIncidentsBulk } from "./incidents";
 import { addIocs, deleteIoc, listIocs, mitreHeatmap, mitreTechniqueEvents, navigatorLayer, parseIocText, playbook, retroHunt, simulateImpact, socMetrics, togglePlaybookStep } from "./soc";
 import { runFeedIocChecks, syncThreatFeeds, threatFeedsStatus } from "./community-feed";
 import { addTrusted, deleteTrusted, importTrusted, listTrusted, trustedCsv, updateTrusted } from "./trusted";
@@ -39,7 +39,7 @@ import { addImportZone, addRows, deleteBatchStep, deleteImportZoneStep, finishBa
 import { assertAccessLost, purgeZoneStep, unblockZone } from "./zonecleanup";
 import { volumeReport } from "./volume";
 import { dnsQueries, mailAuthReport, turnstileReport } from "./extras";
-import { clampInt, toCsv } from "../shared/util";
+import { INCIDENT_BULK_MAX, clampInt, toCsv } from "../shared/util";
 import { assertPdfBytes, buildReportModel, buildReportPdf, emailReport, loadReportCfg, persistReport, reportRateLimit, reportsView, saveReportCfg } from "./reports";
 import { brandingView, logoRow, MAX_LOGO_BYTES, removeLogo, setFont, uploadLogo } from "./branding";
 import { auditAccess, deleteFile, getRow, listReports, requireStorage, storageReady, streamFile, visibleTo } from "./storage";
@@ -214,20 +214,13 @@ async function route(req: Request, env: Env, ctx: ExecutionContext, who: Princip
       const b = await readBody();
       const ids = [...new Set((Array.isArray(b.ids) ? b.ids : []).map((x: unknown) => Number(x)).filter((n: number) => Number.isInteger(n) && n > 0))] as number[];
       if (!ids.length) return json({ error: tr("informe ao menos um incidente") }, 400);
-      if (ids.length > 100) return json({ error: tr("no máximo 100 incidentes por vez") }, 400);
+      if (ids.length > INCIDENT_BULK_MAX) return json({ error: tr("no máximo {0} incidentes por vez", [INCIDENT_BULK_MAX]) }, 400);
       const patchBody: Record<string, unknown> = {};
       if (b.status !== undefined) patchBody.status = b.status;
       if (b.classification !== undefined) patchBody.classification = b.classification;
       if (!Object.keys(patchBody).length) return json({ error: tr("nada para alterar") }, 400);
-      let changed = 0; const denied: number[] = [];
-      for (const iid of ids) {
-        const o = await db.prepare("SELECT zone_id FROM incidents WHERE id = ?").bind(iid).first<{ zone_id: string }>();
-        if (!o || !canSeeZone(allowed, o.zone_id)) { denied.push(iid); continue; }
-        const r = await updateIncident(env, iid, who.email, patchBody);
-        const rb = await r.clone().json().catch(() => null) as { changed?: boolean } | null;
-        if (rb?.changed) changed++;
-      }
-      return json({ ok: true, changed, denied, total: ids.length });
+      const r = await updateIncidentsBulk(env, ids, who.email, patchBody, (z) => canSeeZone(allowed, z));
+      return "error" in r ? json({ error: r.error }, 400) : json(r);
     }
     const id = Number(parts[1]);
     if (!Number.isInteger(id) || id <= 0) return json({ error: tr("id inválido") }, 400);

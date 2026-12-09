@@ -9,6 +9,7 @@ import {
   ArrowLeftIcon, ArrowsClockwiseIcon, ChatCircleTextIcon, InfoIcon, ShieldWarningIcon, SirenIcon,
 } from "@phosphor-icons/react";
 import { ACTION_LABELS, actionClass, api, fmtDt, fmtN, markFresh, qs, type ActionClass, type Filters } from "./lib";
+import { INCIDENT_BULK_MAX } from "../../shared/util";
 import { ActionBadge, DataTable, ErrorBanner, Heat, IpLink, Kpi, Loading, Mono, Section, SeverityBadge, pct, useAnalyst, useApi } from "./ui";
 import { MultiSeries, SankeyFlow, actionColor, type SankeyData } from "./charts";
 import { RepBadge, useReputation } from "./Reputation";
@@ -36,7 +37,7 @@ const patch = (id: number, body: Record<string, unknown>) =>
   api(`/api/incidents/${id}`, { method: "PATCH", body: JSON.stringify(body), headers: { "Content-Type": "application/json" } }).then((r) => { markFresh(); return r; });
 
 const bulkPatch = (ids: number[], body: Record<string, unknown>) =>
-  api<{ ok: boolean; changed: number; denied: number[]; total: number }>("/api/incidents/bulk", { method: "PATCH", body: JSON.stringify({ ids, ...body }), headers: { "Content-Type": "application/json" } }).then((r) => { markFresh(); return r; });
+  api<{ ok: boolean; changed: number; denied: number[]; total: number; evidencePending: number }>("/api/incidents/bulk", { method: "PATCH", body: JSON.stringify({ ids, ...body }), headers: { "Content-Type": "application/json" } }).then((r) => { markFresh(); return r; });
 
 export function Incidents({ zoneId, dark, onInvestigate, onFilter, openId }: {
   zoneId: string; dark: boolean; onInvestigate: (ip: string) => void; onFilter: (f: Filters, hours?: number) => void;
@@ -83,12 +84,24 @@ export function Incidents({ zoneId, dark, onInvestigate, onFilter, openId }: {
   const rows = data || [];
   const open = rows.filter((r) => r.status !== "resolved");
   const bySev = (s: string) => open.filter((r) => r.severity === s).length;
-  const toggleSel = (id: number) => setSel((s) => { const n = new Set(s); n.has(id) ? n.delete(id) : n.add(id); return n; });
+  const atLimit = sel.size >= INCIDENT_BULK_MAX;
+  // O Worker recusa lotes acima do limite: a tela para a seleção ali e avisa, em vez de falhar no envio.
+  const toggleSel = (id: number) => {
+    if (!sel.has(id) && atLimit) {
+      toasts.add({ title: tr("Limite da seleção atingido"), variant: "error",
+        description: tr("A ação em lote aceita até {0} incidentes. Aplique a ação ou desmarque algum para selecionar outro.", [INCIDENT_BULK_MAX]) });
+      return;
+    }
+    setSel((s) => { const n = new Set(s); n.has(id) ? n.delete(id) : n.add(id); return n; });
+  };
   const applyBulk = async () => {
     setBulkBusy(true);
     try {
       const r = await bulkPatch([...sel], { status: bulkStatus });
-      toasts.add({ title: tr("Ação em lote concluída"), description: tr("{0} de {1} incidente(s) atualizado(s).", [r.changed, r.total]) });
+      const done = tr("{0} de {1} incidente(s) atualizado(s).", [r.changed, r.total]);
+      // O lote preserva evidências só dos primeiros resolvidos; os demais têm o botão no próprio incidente.
+      const pending = r.evidencePending ? " " + tr("Evidências não preservadas em {0}: use \"Preservar evidências\" em cada um.", [r.evidencePending]) : "";
+      toasts.add({ title: tr("Ação em lote concluída"), description: done + pending });
       setSel(new Set()); setReload((x) => x + 1);
     } catch (e) { toasts.add({ title: tr("Falha na ação em lote"), description: (e as Error).message }); }
     finally { setBulkBusy(false); }
@@ -123,12 +136,13 @@ export function Incidents({ zoneId, dark, onInvestigate, onFilter, openId }: {
       </div>
 
       {view === "list" && analyst && sel.size > 0 && (
-        <Banner variant="default" title={tr("{0} incidente(s) selecionado(s)", [sel.size])} description={
+        <Banner variant={atLimit ? "alert" : "default"} title={tr("{0} de {1} incidente(s) selecionado(s)", [sel.size, INCIDENT_BULK_MAX])} description={
           <div className="mt-1 flex flex-wrap items-center gap-2">
             <Select aria-label={tr("Novo status")} size="sm" className="w-44" value={bulkStatus} onValueChange={(v) => setBulkStatus(String(v))}
               items={{ new: STATUS_PT.new, active: STATUS_PT.active, resolved: STATUS_PT.resolved }} />
             <Button size="sm" variant="primary" loading={bulkBusy} onClick={applyBulk}>{tr("Aplicar a todos")}</Button>
             <Button size="sm" variant="secondary" onClick={() => setSel(new Set())}>{tr("Limpar seleção")}</Button>
+            {atLimit && <Text size="sm">{tr("Limite atingido: desmarque algum incidente para selecionar outro.")}</Text>}
           </div>
         } />
       )}

@@ -421,11 +421,10 @@ export function incidentAiPrompt(d: Awaited<ReturnType<typeof incidentDetail>>):
   ].join("\n");
 }
 
-export async function updateIncident(env: Env, id: number, actor: string, body: any) {
-  const db = env.DB;
-  const inc = await db.prepare("SELECT * FROM incidents WHERE id = ?").bind(id).first<any>();
-  if (!inc) return json({ error: tr("incidente não encontrado") }, 404);
-  const now = nowIso();
+/** Calcula as gravações de uma alteração de incidente, sem gravar. Base do PATCH único e do lote. */
+function planIncidentUpdate(db: D1Database, inc: any, actor: string, body: any, now: string):
+  { error: string } | { stmts: D1PreparedStatement[]; resolving: boolean } {
+  const id = inc.id;
   const sets: string[] = [];
   const args: unknown[] = [];
   const acts: D1PreparedStatement[] = [];
@@ -433,12 +432,12 @@ export async function updateIncident(env: Env, id: number, actor: string, body: 
     "INSERT INTO incident_activity (incident_id, at, actor, type, text) VALUES (?,?,?,?,?)").bind(id, now, actor, type, text.slice(0, 2000)));
 
   if (body.status !== undefined && body.status !== inc.status) {
-    if (!STATUS.includes(body.status)) return json({ error: tr("status inválido") }, 400);
+    if (!STATUS.includes(body.status)) return { error: tr("status inválido") };
     sets.push("status = ?"); args.push(body.status);
     act("status", tr("Status: {0} → {1}", [STATUS_PT[inc.status], STATUS_PT[body.status]]));
   }
   if (body.classification !== undefined && (body.classification || null) !== inc.classification) {
-    if (!CLASS.includes(body.classification)) return json({ error: tr("classificação inválida") }, 400);
+    if (!CLASS.includes(body.classification)) return { error: tr("classificação inválida") };
     sets.push("classification = ?"); args.push(body.classification || null);
     act("classification", tr("Classificação: {0}", [CLASS_PT[body.classification || ""]]));
   }
@@ -448,17 +447,59 @@ export async function updateIncident(env: Env, id: number, actor: string, body: 
     act("assign", who ? tr("Atribuído a {0}", [who]) : tr("Atribuição removida"));
   }
   if (body.comment) act("comment", String(body.comment));
-  if (!sets.length && !acts.length) return json({ ok: true, changed: false });
   const stmts: D1PreparedStatement[] = [];
   if (sets.length) stmts.push(db.prepare(`UPDATE incidents SET ${sets.join(", ")}, updated_at = ? WHERE id = ?`).bind(...args, now, id));
   stmts.push(...acts);
-  await db.batch(stmts);
-  // Ao resolver, preserva as evidências no R2 (melhor esforço).
-  if (body.status === "resolved" && inc.status !== "resolved" && env.REPORTS) {
-    const { snapshotEvidence } = await import("./respond");
-    await snapshotEvidence(env, id, actor, "resolução").catch((e) => console.error("evidências:", (e as Error).message));
-  }
+  return { stmts, resolving: body.status === "resolved" && inc.status !== "resolved" };
+}
+
+/** Ao resolver, preserva as evidências no R2 (melhor esforço). Custa ~6 subrequests por incidente. */
+async function preserveOnResolve(env: Env, id: number, actor: string) {
+  if (!env.REPORTS) return;
+  const { snapshotEvidence } = await import("./respond");
+  await snapshotEvidence(env, id, actor, "resolução").catch((e) => console.error("evidências:", (e as Error).message));
+}
+
+export async function updateIncident(env: Env, id: number, actor: string, body: any) {
+  const db = env.DB;
+  const inc = await db.prepare("SELECT * FROM incidents WHERE id = ?").bind(id).first<any>();
+  if (!inc) return json({ error: tr("incidente não encontrado") }, 404);
+  const plan = planIncidentUpdate(db, inc, actor, body, nowIso());
+  if ("error" in plan) return json({ error: plan.error }, 400);
+  if (!plan.stmts.length) return json({ ok: true, changed: false });
+  await db.batch(plan.stmts);
+  if (plan.resolving) await preserveOnResolve(env, id, actor);
   return json({ ok: true, changed: true });
+}
+
+// O plano Free permite 50 subrequests por requisição, e cada chamada ao D1 ou ao R2 conta.
+// O lote lê todos os incidentes numa consulta e grava tudo num só batch: 2 subrequests até INCIDENT_BULK_MAX.
+// A preservação de evidências não cabe nesse orçamento para todos: o lote preserva só as primeiras.
+const BULK_EVIDENCE_MAX = 4;
+
+/** Altera status/classificação de vários incidentes. canSee filtra as zonas do usuário. */
+export async function updateIncidentsBulk(env: Env, ids: number[], actor: string, body: any, canSee: (zoneId: string) => boolean) {
+  const db = env.DB;
+  const rows = (await db.prepare(`SELECT * FROM incidents WHERE id IN (${ids.map(() => "?").join(",")})`).bind(...ids).all<any>()).results;
+  const byId = new Map(rows.map((r) => [r.id as number, r]));
+  const now = nowIso();
+  const denied: number[] = [];
+  const stmts: D1PreparedStatement[] = [];
+  const resolved: number[] = [];
+  let changed = 0;
+  for (const id of ids) {
+    const inc = byId.get(id);
+    if (!inc || !canSee(inc.zone_id)) { denied.push(id); continue; }
+    const plan = planIncidentUpdate(db, inc, actor, body, now);
+    if ("error" in plan) return { error: plan.error };
+    if (!plan.stmts.length) continue;
+    stmts.push(...plan.stmts); changed++;
+    if (plan.resolving) resolved.push(id);
+  }
+  if (stmts.length) await db.batch(stmts);
+  const preserve = env.REPORTS ? resolved.slice(0, BULK_EVIDENCE_MAX) : [];
+  for (const id of preserve) await preserveOnResolve(env, id, actor);
+  return { ok: true, changed, denied, total: ids.length, evidencePending: env.REPORTS ? resolved.length - preserve.length : 0 };
 }
 
 export async function setVerdict(env: Env, id: number, actor: string, body: any) {

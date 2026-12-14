@@ -212,7 +212,9 @@ export function assertPdfBytes(bytes: Uint8Array) {
   if (bytes.length < 1000 || head !== "%PDF-" || !tail.includes("%%EOF")) throw new Error(tr("PDF inválido ou vazio ({0} bytes); e-mail não enviado", [bytes.length]));
 }
 
-export async function emailReport(env: Env, to: string[], from: string, model: ReportModel, bytes: Uint8Array, filename: string, panelUrl: string, encoding: "base64" | "binary" = "base64") {
+// O anexo vai em bytes (ArrayBuffer). Em texto base64, o Email Service tratou o conteúdo como texto,
+// codificou de novo em quoted-printable e o PDF chegou ilegível. "base64" fica só para o diagnóstico.
+export async function emailReport(env: Env, to: string[], from: string, model: ReportModel, bytes: Uint8Array, filename: string, panelUrl: string, encoding: "base64" | "binary" = "binary") {
   const mail = env.EMAIL;
   if (!mail) throw new Error(tr("binding EMAIL não configurado no wrangler.toml"));
   assertPdfBytes(bytes);

@@ -479,12 +479,12 @@ async function route(req: Request, env: Env, ctx: ExecutionContext, who: Princip
       if (req.method === "PUT") return json(await saveReportCfg(env, who.email, await readJson()));
       return json({ error: tr("rota não encontrada") }, 404);
     }
-    // POST /api/reports/test-email?encoding=base64|binary — gera o semanal e envia só para quem está logado (diagnóstico do anexo).
+    // POST /api/reports/test-email?encoding=binary|base64 — gera o semanal e envia só para quem está logado (diagnóstico do anexo).
     if (parts[1] === "test-email" && req.method === "POST") {
       requireAnalyst(who);
       if (!allZones) throw new Forbidden(tr("Só quem vê todas as zonas pode enviar o teste do relatório."));
       await reportRateLimit(env, who);
-      const encoding = url.searchParams.get("encoding") === "binary" ? "binary" : "base64";
+      const encoding = url.searchParams.get("encoding") === "base64" ? "base64" : "binary";
       const cfg = await loadReportCfg(env);
       if (!cfg.from) return json({ error: tr("remetente de e-mail não configurado") }, 400);
       const r = await buildReportPdf(env, { kind: "weekly", mode: "rolling", end: null, zones: "all", allowed: null, lang: getLang() });
